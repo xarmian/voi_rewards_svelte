@@ -173,7 +173,14 @@ export async function fetchOutgoingApprovals(walletAddress: string): Promise<Tok
 	}
 
 	const data = await response.json();
-	if (!Array.isArray(data?.approvals)) {
+	if (
+		!Array.isArray(data?.approvals) ||
+		data.approvals.some(
+			(approval: { amount?: unknown }) =>
+				typeof approval?.amount !== 'string' || !/^\d+$/.test(approval.amount)
+		)
+	) {
+		// A malformed entry fails the whole lookup: dropping it would hide a live approval.
 		throw new Error('Malformed approvals response');
 	}
 	return data.approvals

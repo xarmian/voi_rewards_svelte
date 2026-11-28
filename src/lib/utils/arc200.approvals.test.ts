@@ -41,6 +41,17 @@ test.each([[{}], [{ approvals: null }], [{ approvals: 'none' }], [null]])(
 	}
 );
 
+test.each([['abc'], ['1.5'], [''], [undefined], [5]])(
+	'an approval whose amount is not an integer string (%j) fails the lookup, never a hidden row',
+	async (amount) => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockResolvedValue(Response.json({ approvals: [live, { ...live, amount }] }))
+		);
+		await expect(fetchOutgoingApprovals('OWNER')).rejects.toThrow();
+	}
+);
+
 test('a successful answer lists the live approvals, and an empty one is []', async () => {
 	vi.stubGlobal(
 		'fetch',
