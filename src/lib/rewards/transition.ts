@@ -59,6 +59,7 @@ export function warningText(name: string, phase: TransitionPhase): string {
 		: `${name} isn't earning real-time rewards.`;
 }
 
-const balanceRange = `${(BLOCK_REWARD_MIN_MICROVOI / 1e6).toLocaleString('en-US')} and ${(BLOCK_REWARD_MAX_MICROVOI / 1e6).toLocaleString('en-US')} VOI`;
+export const BALANCE_RANGE = `${(BLOCK_REWARD_MIN_MICROVOI / 1e6).toLocaleString('en-US')} to ${(BLOCK_REWARD_MAX_MICROVOI / 1e6).toLocaleString('en-US')} VOI`;
+const balanceRange = BALANCE_RANGE.replace(' to ', ' and ');
 export const BALANCE_LABEL = `Balance between ${balanceRange}`;
 export const BALANCE_RULE = `Eligibility needs an account balance between ${balanceRange}.`;
