@@ -391,7 +391,7 @@ describe('fetchTokenTransfers', () => {
 		});
 	});
 	it.each(['native', 'arc200', 'vsa'] as const)(
-		'returns an empty %s page without appending and clears hasMore',
+		'returns an empty %s page without appending or name lookup and preserves branch pagination',
 		async (type) => {
 			query.do.mockResolvedValue({
 				transactions: [],
@@ -407,8 +407,175 @@ describe('fetchTokenTransfers', () => {
 			});
 			expect(result.transfers).toEqual([]);
 			expect(previous).toEqual([arcTransfer]);
-			expect(result.hasMore).toBe(false);
+			expect(result.hasMore).toBe(type === 'vsa');
+			expect(result.nextToken).toBe(type === 'vsa' ? 'next' : undefined);
 			expect(getEnvoiNames).not.toHaveBeenCalled();
+		}
+	);
+	it('preserves the fifth native cursor when five pages yield no wallet transfers', async () => {
+		for (let page = 1; page <= 5; page++) {
+			query.do.mockResolvedValueOnce({
+				nextToken: `cursor-${page}`,
+				transactions: [
+					{
+						...transaction,
+						sender: 'other',
+						txType: 'pay',
+						paymentTransaction: { receiver: 'another', amount: 200n }
+					}
+				]
+			});
+		}
+		const result = await fetchTokenTransfers({ token, walletId: 'wallet' });
+		expect(result).toEqual({ transfers: [], hasMore: true, nextToken: 'cursor-5' });
+		expect(query.do).toHaveBeenCalledTimes(5);
+		expect(getEnvoiNames).not.toHaveBeenCalled();
+	});
+	it('includes nested native inner payments with root metadata', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					id: 'root',
+					sender: 'other',
+					txType: 'appl',
+					innerTxns: [
+						{
+							txType: 'appl',
+							innerTxns: [
+								{
+									txType: 'pay',
+									sender: 'other',
+									note: new TextEncoder().encode('inner memo'),
+									paymentTransaction: { receiver: 'wallet', amount: 125n }
+								}
+							]
+						}
+					]
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({ token, walletId: 'wallet' });
+		expect(result.transfers).toHaveLength(1);
+		expect(result.transfers[0]).toMatchObject({
+			from: 'other',
+			to: 'wallet',
+			amount: '1.25',
+			type: 'inner-payment',
+			parentTxId: 'root',
+			transactionid: '',
+			round: 10,
+			timestamp: 20,
+			note: 'inner memo',
+			fee: 0
+		});
+	});
+	it('includes only matching wallet inner VSA transfers recursively and preserves root rows', async () => {
+		const inner = {
+			id: 'incoming',
+			txType: 'axfer',
+			sender: 'other',
+			note: new TextEncoder().encode('asset memo'),
+			assetTransferTransaction: { assetId: 1n, receiver: 'wallet', amount: 125n }
+		};
+		query.do.mockResolvedValueOnce({
+			nextToken: 'next',
+			transactions: [
+				{
+					...transaction,
+					id: 'root',
+					txType: 'appl',
+					innerTxns: [
+						inner,
+						{
+							...inner,
+							assetTransferTransaction: { ...inner.assetTransferTransaction, assetId: 2n }
+						},
+						{
+							...inner,
+							assetTransferTransaction: { ...inner.assetTransferTransaction, receiver: 'another' }
+						},
+						{
+							txType: 'appl',
+							innerTxns: [
+								{
+									...inner,
+									id: undefined,
+									sender: 'wallet',
+									assetTransferTransaction: { assetId: 1n, receiver: 'other', amount: 250n }
+								}
+							]
+						}
+					]
+				},
+				{
+					...transaction,
+					id: 'plain',
+					sender: 'other',
+					txType: 'axfer',
+					assetTransferTransaction: { assetId: 1n, receiver: 'another', amount: 300n }
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, type: 'vsa' },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toHaveLength(3);
+		expect(result.transfers).toMatchObject([
+			{
+				from: 'other',
+				to: 'wallet',
+				amount: '1.25',
+				transactionid: 'incoming',
+				type: 'inner-payment',
+				parentTxId: 'root',
+				round: 10,
+				timestamp: 20,
+				note: 'asset memo'
+			},
+			{
+				from: 'wallet',
+				to: 'other',
+				amount: '2.5',
+				transactionid: '',
+				type: 'inner-payment',
+				parentTxId: 'root',
+				round: 10,
+				timestamp: 20,
+				note: 'asset memo'
+			},
+			{
+				from: 'other',
+				to: 'another',
+				amount: '3',
+				transactionid: 'plain',
+				round: 10,
+				timestamp: 20,
+				note: 'memo'
+			}
+		]);
+		expect(result.transfers[2].type).toBeUndefined();
+		expect(result).toMatchObject({ nextToken: 'next', hasMore: true });
+	});
+	it.each(['incoming', 'outgoing'] as const)(
+		'does not label a plain %s LP transfer as liquidity',
+		async (direction) => {
+			const transfer =
+				direction === 'incoming' ? arcTransfer : { ...arcTransfer, from: 'wallet', to: 'other' };
+			fetchMock.mockResolvedValueOnce(Response.json({ data: [transfer] }));
+			const address = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ';
+			const log = Buffer.concat([
+				Buffer.from('79f88824', 'hex'),
+				ABIType.from('(address,address,uint256)').encode([address, address, 200n])
+			]);
+			vi.mocked(algodIndexer.lookupTransactionByID).mockReturnValue({
+				do: vi.fn().mockResolvedValue({ transaction: { logs: [log] } })
+			} as unknown as ReturnType<typeof algodIndexer.lookupTransactionByID>);
+			const result = await fetchTokenTransfers({ token: lp, walletId: 'wallet' });
+			expect(result.transfers).toHaveLength(1);
+			expect(result.transfers[0].isLpExchange).toBeUndefined();
+			expect(result.transfers[0].lpExchangeType).toBeUndefined();
 		}
 	);
 });

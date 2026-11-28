@@ -31,9 +31,13 @@ function modal(fetchTokenTransfers = vi.fn().mockResolvedValue(page)) {
 		nextToken: undefined,
 		applyFilters: vi.fn()
 	});
-	const functions = ['fetchTransfers', 'handleScroll', 'retryTransfers', 'retryLpLabels'].map(
-		(name) => source.match(new RegExp(`\\t(?:async )?function ${name}\\([^]*?\\n\\t\\}`))?.[0]
-	);
+	const functions = [
+		'fetchTransfers',
+		'handleScroll',
+		'retryTransfers',
+		'retryLpLabels',
+		'loadMore'
+	].map((name) => source.match(new RegExp(`\\t(?:async )?function ${name}\\([^]*?\\n\\t\\}`))?.[0]);
 	expect(functions[0], 'Extract fetchTransfers from the actual modal').toBeDefined();
 	expect(functions[1], 'Extract handleScroll from the actual modal').toBeDefined();
 	runInContext(
@@ -168,3 +172,25 @@ test('non-ARC-200 scrolling retains cursor pagination and offset', async () => {
 	);
 	expect(run('offset')).toBe(0);
 });
+
+test('an empty page preserves hasMore and loadMore requests an append', async () => {
+	const { fetch, run, load } = modal(vi.fn().mockResolvedValue({ transfers: [], hasMore: true }));
+	await fetch();
+	expect(run('transfers')).toEqual([]);
+	expect(run('hasMore')).toBe(true);
+	run('loadMore()');
+	expect(load).toHaveBeenCalledTimes(2);
+	expect(load.mock.calls[1][0]).toMatchObject({ append: true, offset: 50 });
+	await vi.waitFor(() => expect(run('isLoading')).toBe(false));
+});
+
+test.each(['isLoading = true', 'hasMore = false', 'error = "unavailable"'])(
+	'loadMore does nothing when %s',
+	(state) => {
+		const { run, load } = modal();
+		run(state);
+		run('loadMore()');
+		expect(load).not.toHaveBeenCalled();
+		expect(run('offset')).toBe(0);
+	}
+);
