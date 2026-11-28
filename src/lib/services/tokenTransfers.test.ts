@@ -580,6 +580,15 @@ describe('fetchTokenTransfers', () => {
 			expect(result.transfers[0].lpExchangeType).toBeUndefined();
 		}
 	);
+	it('keeps the liquidity label for a compact Deposit event whose amounts do not decode', async () => {
+		fetchMock.mockResolvedValueOnce(Response.json({ data: [arcTransfer] }));
+		const compactDeposit = Buffer.concat([Buffer.from('3d013e7d', 'hex'), Buffer.alloc(40)]);
+		vi.mocked(algodIndexer.lookupTransactionByID).mockReturnValue({
+			do: vi.fn().mockResolvedValue({ transaction: { logs: [compactDeposit] } })
+		} as unknown as ReturnType<typeof algodIndexer.lookupTransactionByID>);
+		const result = await fetchTokenTransfers({ token: lp, walletId: 'wallet' });
+		expect(result.transfers[0]).toMatchObject({ isLpExchange: true, lpExchangeType: 'add' });
+	});
 });
 
 describe('fetchCurrentPoolBalance', () => {

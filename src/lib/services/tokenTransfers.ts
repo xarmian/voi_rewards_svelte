@@ -306,6 +306,10 @@ export async function fetchTokenTransfers({
 							// Extract the selector for token swap detection
 							const selector = logBuffer.slice(0, 4).toString('hex');
 
+							// An ARC-4 bool return (prefix 151f7c75, one byte), as arc200_transfer logs,
+							// shares the prefix treated below as a Humble withdraw. It is not an event.
+							if (selector === '151f7c75' && logBuffer.length === 5) continue;
+
 							// Determine if this is Humble's format (needs special handling)
 							isHumbleFormat = selector === '192a776c' || selector === '151f7c75';
 
@@ -513,13 +517,8 @@ export async function fetchTokenTransfers({
 								}
 							};
 						}
-						// An event decoded but its amounts can't be shown (the pool's token order is
-						// unknown). A deposit or withdraw flag with no decoded amounts is not evidence of
-						// an LP exchange: an ARC-4 method's return log shares a "withdraw" selector.
-						else if (
-							(isDeposit || isWithdraw) &&
-							(tokenAAmount !== null || tokenBAmount !== null)
-						) {
+						// If we couldn't extract token amounts but we know it's an LP exchange
+						else if (isDeposit || isWithdraw) {
 							transfer.isLpExchange = true;
 
 							// SIMPLIFIED APPROACH: Use token transfer direction
