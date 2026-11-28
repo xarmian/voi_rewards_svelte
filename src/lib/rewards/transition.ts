@@ -1,0 +1,59 @@
+import { BLOCK_REWARD_MIN_MICROVOI, BLOCK_REWARD_MAX_MICROVOI } from './blockRewardConstants';
+import type { BlockRewardStatus } from './blockRewardStatus';
+
+/** First instant of real-time-only rewards: the end of the final weekly epoch (2026-12-02 to 2026-12-08). */
+export const REALTIME_ONLY_FROM = Date.UTC(2026, 11, 9);
+export type TransitionPhase = 'before' | 'after';
+
+export function transitionPhase(now: number): TransitionPhase {
+	return now < REALTIME_ONLY_FROM ? 'before' : 'after';
+}
+
+/** Floors the remaining time; minutes are shown only under one day. */
+export function countdownText(now: number): string | null {
+	if (transitionPhase(now) === 'after') return null;
+	const minutes = Math.floor((REALTIME_ONLY_FROM - now) / 60000);
+	if (minutes < 1) return 'less than a minute left';
+	const hours = Math.floor(minutes / 60);
+	if (hours >= 24) return `${Math.floor(hours / 24)}d ${hours % 24}h left`;
+	if (hours > 0) return `${hours}h ${minutes % 60}m left`;
+	return `${minutes}m left`;
+}
+
+/** A node is online or still holds participation keys, including suspended/expired keys. */
+export function isNodeAccount(account: {
+	isParticipating: boolean;
+	voteLastValid: number | null;
+}): boolean {
+	return account.isParticipating || account.voteLastValid !== null;
+}
+
+/** Known unregistered nodes, owner first. Unknown eligibility and plain holders are excluded. */
+export function ineligibleNodeAccounts<
+	T extends {
+		isParticipating: boolean;
+		voteLastValid: number | null;
+		health?: { eligibility: { status: BlockRewardStatus } | null } | null;
+	}
+>(owner: T | null, contracts: T[]): T[] {
+	return [...(owner ? [owner] : []), ...contracts].filter(
+		(account) => isNodeAccount(account) && account.health?.eligibility?.status.registered === false
+	);
+}
+
+export const BANNER_BUTTON = 'Check my account';
+export function bannerText(phase: TransitionPhase): string {
+	return phase === 'before'
+		? 'Weekly rewards end December 8. To keep earning, your account must be eligible for real-time rewards.'
+		: 'Weekly rewards have ended. Only accounts eligible for real-time rewards earn now.';
+}
+
+export function warningText(name: string, phase: TransitionPhase): string {
+	return phase === 'before'
+		? `${name} won't earn rewards after December 8 unless it's eligible for real-time rewards.`
+		: `${name} isn't earning real-time rewards.`;
+}
+
+const balanceRange = `${(BLOCK_REWARD_MIN_MICROVOI / 1e6).toLocaleString('en-US')} and ${(BLOCK_REWARD_MAX_MICROVOI / 1e6).toLocaleString('en-US')} VOI`;
+export const BALANCE_LABEL = `Balance between ${balanceRange}`;
+export const BALANCE_RULE = `Eligibility needs an account balance between ${balanceRange}.`;

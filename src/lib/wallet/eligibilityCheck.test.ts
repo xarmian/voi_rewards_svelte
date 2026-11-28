@@ -32,8 +32,8 @@ function account(overrides: Partial<modelsv2.Account> = {}): modelsv2.Account {
 		incentiveEligible: true,
 		amount: BigInt(BLOCK_REWARD_MIN_MICROVOI),
 		round: 10000n,
-		lastProposed: 9990n,
-		lastHeartbeat: 9995n,
+		lastProposed: 9990,
+		lastHeartbeat: 9995,
 		participation: { voteLastValid: 20000n },
 		...overrides
 	} as modelsv2.Account;
@@ -119,9 +119,7 @@ describe('checkEligibility', () => {
 		expect(accounts[0].lines[2].detail).toContain(BALANCE_RULE);
 	});
 	it('links overdue nodes to the guide', async () => {
-		vi.mocked(requireAccountInfo).mockResolvedValue(
-			account({ lastProposed: 1n, lastHeartbeat: 2n })
-		);
+		vi.mocked(requireAccountInfo).mockResolvedValue(account({ lastProposed: 1, lastHeartbeat: 2 }));
 		const { accounts } = await checkEligibility(address);
 		expect(accounts[0].lines[3]).toMatchObject({
 			ok: false,

@@ -22,6 +22,8 @@
 	import { WalletContractsPanel } from '$lib/ds/WalletContractsPanel';
 	import { WalletAvatar } from '$lib/ds/WalletAvatar';
 	import { shortAddr, comma } from '$lib/ds/format';
+	import { ineligibleNodeAccounts, transitionPhase, warningText } from '$lib/rewards/transition';
+	import { BLOCK_REWARD_REASON_SHORT } from '$lib/rewards/blockRewardStatus';
 	import { WALLET_TABS } from '$lib/ds/Tabs/hash';
 	import { retryKeepingFocus } from '$lib/ds/retryFocus';
 	import type { DataState } from '$lib/ds/types';
@@ -147,6 +149,7 @@
 		parentWalletId || !snapshotMatches || ownerLookup !== 'ok' ? null : (snapshot?.owner ?? null)
 	);
 	const viewAccount = $derived(viewOwner ?? viewContracts[0] ?? null);
+	const transitionWarning = $derived(ineligibleNodeAccounts(viewOwner, viewContracts)[0]);
 	const dataState = $derived(
 		loadState === 'ready' && snapshot && now - Date.parse(snapshot.asOf) > 300000
 			? 'stale'
@@ -448,6 +451,21 @@
 		aria-label="Wallet section"
 	>
 		{#if walletId}{#key walletId}
+				{#if loadState !== 'loading' && transitionWarning}
+					<div class="mb-4">
+						<InlineAlert
+							tone="warn"
+							message={`${warningText(transitionWarning === viewOwner ? 'This account' : 'A staking contract on this account', transitionPhase(now))} ${transitionWarning.health!.eligibility!.status.reasons.map(({ code }) => BLOCK_REWARD_REASON_SHORT[code]).join(', ')}`}
+						/>
+						<p class="mt-2 text-sm">
+							<a
+								class="text-accent underline"
+								href={transitionWarning === viewOwner ? '#overview' : '#contracts'}
+								>{transitionWarning === viewOwner ? 'See node health' : 'See contracts'}</a
+							>
+						</p>
+					</div>
+				{/if}
 				{#if tabs.current === 'overview'}
 					<WalletOverview
 						{summary}

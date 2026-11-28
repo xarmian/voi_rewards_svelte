@@ -1,0 +1,149 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { isValidAddress } from 'algosdk';
+	import { Card } from '$lib/ds/Card';
+	import { Button } from '$lib/ds/Button';
+	import { InlineAlert } from '$lib/ds/InlineAlert';
+	import { BlockRewardStatusPill } from '$lib/ds/BlockRewardStatusPill';
+	import { shortAddr } from '$lib/ds/format';
+	import { BALANCE_RULE, transitionPhase } from '$lib/rewards/transition';
+	import { checkEligibility, type EligibilityCheck } from '$lib/wallet/eligibilityCheck';
+
+	let address = $state('');
+	let now = $state(Date.now());
+	let checkState = $state<'idle' | 'loading' | 'error' | 'result'>('idle');
+	let invalid = $state(false);
+	let result = $state.raw<EligibilityCheck | null>(null);
+	let generation = 0;
+	const title = $derived(
+		transitionPhase(now) === 'before'
+			? 'Will your account keep earning after December 8?'
+			: 'Is your account earning real-time rewards?'
+	);
+
+	async function check() {
+		const requested = address.trim();
+		const current = ++generation;
+		invalid = !isValidAddress(requested);
+		result = null;
+		if (invalid) {
+			checkState = 'idle';
+			return;
+		}
+		address = requested;
+		checkState = 'loading';
+		try {
+			const checked = await checkEligibility(requested);
+			if (current !== generation) return;
+			result = checked;
+			checkState = 'result';
+		} catch {
+			if (current === generation) checkState = 'error';
+		}
+	}
+
+	onMount(() => {
+		const pasted = new URL(window.location.href).searchParams.get('address');
+		if (pasted && isValidAddress(pasted)) {
+			address = pasted;
+			void check();
+		}
+		const timer = setInterval(() => {
+			now = Date.now();
+		}, 60000);
+		return () => {
+			clearInterval(timer);
+			generation++;
+		};
+	});
+</script>
+
+<Card id="check-eligibility" {title}>
+	<p class="text-sm text-ink-muted">{BALANCE_RULE}</p>
+	<form
+		class="mt-4 flex flex-wrap items-end gap-3"
+		onsubmit={(event) => {
+			event.preventDefault();
+			void check();
+		}}
+	>
+		<div class="min-w-0 flex-1 basis-full sm:basis-auto">
+			<label for="eligibility-address" class="mb-1 block text-sm font-bold">Voi address</label>
+			<input
+				id="eligibility-address"
+				type="text"
+				bind:value={address}
+				maxlength="58"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				aria-invalid={invalid}
+				aria-describedby={invalid ? 'eligibility-address-error' : undefined}
+				class="min-h-11 w-full rounded-ds-sm border border-line bg-surface px-3 py-2 text-sm text-ink"
+			/>
+		</div>
+		<Button type="submit" disabled={checkState === 'loading'}>Check</Button>
+	</form>
+	{#if invalid}<p
+			id="eligibility-address-error"
+			role="alert"
+			class="mt-2 rounded-ds-sm bg-danger-soft p-3 text-sm text-danger"
+		>
+			Enter a valid 58-character Voi address.
+		</p>{/if}
+	<div
+		class="mt-4"
+		tabindex="-1"
+		role="region"
+		aria-label="Eligibility results"
+		aria-busy={checkState === 'loading'}
+	>
+		{#if checkState === 'loading'}
+			<p role="status" class="text-sm text-ink-muted">Checking account eligibility…</p>
+		{:else if checkState === 'error'}
+			<InlineAlert message="Couldn't check this account right now." onretry={() => void check()} />
+		{:else if result}
+			<div class="space-y-6">
+				{#each result.accounts as account (account.address)}
+					<section
+						class="min-w-0"
+						aria-label={account.contractId === null
+							? `Account ${shortAddr(account.address)}`
+							: `Staking contract ${account.contractId}`}
+					>
+						<div class="mb-3 flex flex-wrap items-center gap-3">
+							<h3 class="font-bold">
+								{account.contractId === null
+									? `Account ${shortAddr(account.address)}`
+									: `Staking contract ${account.contractId}`}
+							</h3>
+							<BlockRewardStatusPill status={account.status} />
+						</div>
+						<ul class="space-y-3">
+							{#each account.lines as line (line.key)}
+								<li class="flex items-start gap-3 text-sm">
+									<span class="font-bold"
+										><span aria-hidden="true">{line.ok === null ? '–' : line.ok ? '✓' : '✗'}</span
+										><span class="sr-only"
+											>{line.ok === null ? 'Unknown' : line.ok ? 'Passed' : 'Failed'}</span
+										></span
+									>
+									<div class="min-w-0">
+										<p class="font-bold">{line.label}</p>
+										<p class="text-ink-muted">{line.detail}</p>
+										{#if line.fix}<a href={line.fix.href} class="text-accent underline"
+												>{line.fix.text}</a
+											>{/if}
+									</div>
+								</li>
+							{/each}
+						</ul>
+					</section>
+				{/each}
+			</div>
+			{#if result.contracts === 'unavailable'}<p class="mt-4 text-sm text-ink-muted">
+					Staking contracts couldn't be loaded; check them from the wallet page.
+				</p>{/if}
+		{/if}
+	</div>
+</Card>
