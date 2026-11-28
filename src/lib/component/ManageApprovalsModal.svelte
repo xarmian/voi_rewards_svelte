@@ -55,7 +55,11 @@
 	// Convert the entered amount to base units, or null when it is not a positive amount the token
 	// can hold exactly (never truncated).
 	function parseTokenAmount(amount: string, decimals: number): bigint | null {
-		const cleanAmount = amount.replace(/,/g, '').trim();
+		const trimmed = amount.trim();
+		// A comma is accepted only as a thousands separator in the whole part ('1,000.5'), never as a
+		// decimal comma: '1,5' must not sign 15.
+		if (trimmed.includes(',') && !/^\d{1,3}(?:,\d{3})+(?:\.\d*)?$/.test(trimmed)) return null;
+		const cleanAmount = trimmed.replace(/,/g, '');
 		if (!isDecimalAmount(cleanAmount)) return null;
 		const fraction = cleanAmount.split('.')[1] ?? '';
 		if (/[1-9]/.test(fraction.slice(decimals))) return null;

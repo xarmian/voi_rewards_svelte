@@ -33,6 +33,14 @@ test('bad JSON is a failure, not an empty list', async () => {
 	await expect(fetchOutgoingApprovals('OWNER')).rejects.toThrow();
 });
 
+test.each([[{}], [{ approvals: null }], [{ approvals: 'none' }], [null]])(
+	'a 200 answer without an approvals array (%j) is a failure, not an empty list',
+	async (body) => {
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body)));
+		await expect(fetchOutgoingApprovals('OWNER')).rejects.toThrow();
+	}
+);
+
 test('a successful answer lists the live approvals, and an empty one is []', async () => {
 	vi.stubGlobal(
 		'fetch',

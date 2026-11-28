@@ -26,6 +26,7 @@ function approve(amount: string, decimals: number) {
 test.each([
 	['0.29', 2, 29n],
 	['1,000.5', 6, 1000500000n],
+	['12,345,678', 0, 12345678n],
 	['1.10', 1, 11n],
 	['42', 0, 42n]
 ])('%s at %i decimals approves %s base units', async (amount, decimals, units) => {
@@ -44,7 +45,15 @@ test.each([
 	['abc', 6],
 	['1e3', 6],
 	['-1', 6],
-	[',', 6]
+	[',', 6],
+	// A comma is only a thousands separator: '1,5' (a decimal comma) must never sign 15.
+	['1,5', 6],
+	['1,2', 0],
+	['1,0000', 0],
+	['1,000,00', 0],
+	[',100', 0],
+	['100,', 0],
+	['1,000.5,0', 6]
 ])('%s at %i decimals is refused in the form and never signed', async (amount, decimals) => {
 	const { h, arc200Approve, done } = approve(amount, decimals);
 	await done;

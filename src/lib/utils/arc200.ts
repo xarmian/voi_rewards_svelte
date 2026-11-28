@@ -173,7 +173,10 @@ export async function fetchOutgoingApprovals(walletAddress: string): Promise<Tok
 	}
 
 	const data = await response.json();
-	return (data.approvals || [])
+	if (!Array.isArray(data?.approvals)) {
+		throw new Error('Malformed approvals response');
+	}
+	return data.approvals
 		.map((approval: TokenApproval) => ({
 			contractId: approval.contractId,
 			owner: approval.owner,
