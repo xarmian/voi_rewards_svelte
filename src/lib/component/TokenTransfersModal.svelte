@@ -172,12 +172,17 @@
 		});
 	}
 
+	function loadMore() {
+		if (isLoading || !hasMore || error) return;
+		fetchTransfers(true, token.type === 'arc200' ? offset + limit : offset);
+	}
+
 	function handleScroll(e: Event) {
 		const target = e.target as HTMLDivElement;
 		const bottom = target.scrollHeight - target.scrollTop - target.clientHeight < 50;
 
-		if (bottom && !isLoading && hasMore && !error) {
-			fetchTransfers(true, token.type === 'arc200' ? offset + limit : offset);
+		if (bottom) {
+			loadMore();
 		}
 	}
 
@@ -369,7 +374,18 @@
 					<div
 						class="text-gray-500 dark:text-gray-400 text-center py-4 bg-gray-50 dark:bg-gray-700/50 rounded-lg"
 					>
-						No transfers found
+						{hasMore ? 'No transfers in the transactions checked so far.' : 'No transfers found'}
+					</div>
+				{/if}
+				{#if hasMore && !isLoading && !error}
+					<div class="flex justify-center py-4">
+						<button
+							type="button"
+							class="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700"
+							on:click={loadMore}
+						>
+							Load more
+						</button>
 					</div>
 				{/if}
 				{#if error && failedRequest?.append}
