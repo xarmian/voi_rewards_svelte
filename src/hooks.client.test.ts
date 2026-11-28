@@ -42,7 +42,9 @@ describe('hooks.client Buffer global', () => {
 	});
 
 	it('keeps an existing Buffer global', async () => {
-		const sentinel = function SentinelBuffer() {};
-		expect(await importHooksWith(sentinel)).toBe(sentinel);
+		// A subclass, not a bare function: until the helper restores the global, the worker may
+		// still decode an RPC message with it, so it has to keep Buffer's statics.
+		class SentinelBuffer extends Buffer {}
+		expect(await importHooksWith(SentinelBuffer)).toBe(SentinelBuffer);
 	});
 });
