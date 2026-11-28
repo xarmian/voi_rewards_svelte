@@ -131,7 +131,12 @@
 						<ul class="space-y-3">
 							{#each account.lines as line (line.key)}
 								<li class="flex items-start gap-3 text-sm">
-									<span class="font-bold"
+									<span
+										class="w-4 shrink-0 text-center font-bold {line.ok === null
+											? 'text-ink-muted'
+											: line.ok
+												? 'text-ok'
+												: 'text-danger'}"
 										><span aria-hidden="true">{line.ok === null ? '–' : line.ok ? '✓' : '✗'}</span
 										><span class="sr-only"
 											>{line.ok === null ? 'Unknown' : line.ok ? 'Passed' : 'Failed'}</span
