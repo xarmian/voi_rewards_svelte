@@ -8,6 +8,8 @@
 	import type { FungibleTokenType, TokenApproval } from '$lib/types/assets';
 	import { arc200Approve, arc200RevokeApproval, fetchOutgoingApprovals } from '$lib/utils/arc200';
 	import { connectedWallets, signTransactions, capturePageSigner } from '$lib/chain/wallet.svelte';
+	import { decimalToBaseUnits, exactBalance } from '$lib/chain/baseUnits';
+	import { baseUnitsToDecimal, isDecimalAmount } from '$lib/chain/sendAmounts';
 	import algosdk from 'algosdk';
 	import WalletSearch from './WalletSearch.svelte';
 	import ResolvedAddress from './ResolvedAddress.svelte';
@@ -27,6 +29,7 @@
 	let approvalSuccess = false;
 	let successTxId: string | null = null;
 	let isRefreshing = false;
+	let loadFailed = false; // The last lookup failed, so the list is unknown rather than empty
 
 	let spenderAddress = '';
 	let spenderText = '';
@@ -40,22 +43,24 @@
 	$: tokenSymbol = token.symbol;
 	$: tokenDecimals = token.decimals;
 
-	// Format approval amount with proper decimals
-	function formatTokenAmount(amount: string, decimals: number): string {
-		if (!amount) return '0';
-		const amountNum = Number(amount);
-		return (amountNum / Math.pow(10, decimals)).toLocaleString('en-US', {
-			minimumFractionDigits: 2,
-			maximumFractionDigits: decimals
-		});
+	// Format base units exactly, with thousands separators and at least two decimals where the
+	// token has them.
+	function formatTokenAmount(units: bigint, decimals: number): string {
+		const [whole, fraction = ''] = baseUnitsToDecimal(units, decimals).split('.');
+		const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+		const shown = fraction.padEnd(Math.min(2, decimals), '0');
+		return shown ? `${grouped}.${shown}` : grouped;
 	}
 
-	// Convert entered amount to raw token units
-	function parseTokenAmount(amount: string, decimals: number): bigint {
-		if (!amount) return BigInt(0);
-		const cleanAmount = amount.replace(/,/g, '');
-		const floatAmount = parseFloat(cleanAmount);
-		return BigInt(Math.floor(floatAmount * Math.pow(10, decimals)));
+	// Convert the entered amount to base units, or null when it is not a positive amount the token
+	// can hold exactly (never truncated).
+	function parseTokenAmount(amount: string, decimals: number): bigint | null {
+		const cleanAmount = amount.replace(/,/g, '').trim();
+		if (!isDecimalAmount(cleanAmount)) return null;
+		const fraction = cleanAmount.split('.')[1] ?? '';
+		if (/[1-9]/.test(fraction.slice(decimals))) return null;
+		const units = decimalToBaseUnits(cleanAmount, decimals);
+		return units > 0n ? units : null;
 	}
 
 	// Format date for display
@@ -78,6 +83,7 @@
 
 		isLoading = true;
 		approvalError = null;
+		loadFailed = false;
 
 		try {
 			// Fetch outgoing approvals for this token
@@ -87,7 +93,8 @@
 			);
 		} catch (error) {
 			console.error('Error loading approvals:', error);
-			approvalError = error instanceof Error ? error.message : 'Failed to load approvals';
+			outgoingApprovals = [];
+			loadFailed = true;
 		} finally {
 			isLoading = false;
 		}
@@ -124,6 +131,9 @@
 
 			// Parse amount
 			const rawAmount = parseTokenAmount(approvalAmount, tokenDecimals);
+			if (rawAmount === null) {
+				throw new Error('Invalid amount');
+			}
 
 			// Call API to create approval
 			const result = await arc200Approve(
@@ -329,7 +339,7 @@
 										</span>
 									</div>
 									<p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-										Your balance: {formatTokenAmount(token.balance.toString(), tokenDecimals)}
+										Your balance: {formatTokenAmount(exactBalance(token), tokenDecimals)}
 										{tokenSymbol}
 									</p>
 								</div>
@@ -381,6 +391,20 @@
 									class="w-6 h-6 border-t-2 border-r-2 border-blue-500 rounded-full animate-spin"
 								></div>
 							</div>
+						{:else if loadFailed}
+							<div
+								class="p-3 bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300 rounded-lg text-center text-sm"
+								role="alert"
+							>
+								<p>Approvals couldn't be loaded.</p>
+								<button
+									on:click={refreshApprovals}
+									class="mt-2 font-medium underline hover:text-red-800 dark:hover:text-red-200 disabled:opacity-50 disabled:cursor-not-allowed"
+									disabled={isLoading || isRefreshing}
+								>
+									Retry
+								</button>
+							</div>
 						{:else if outgoingApprovals.length === 0}
 							<p class="text-gray-500 dark:text-gray-400 text-center py-4">
 								No approvals found for this token.
@@ -404,7 +428,7 @@
 											<div>
 												<span class="text-gray-500 dark:text-gray-400">Amount:</span>
 												<span class="text-gray-700 dark:text-gray-200 ml-1">
-													{formatTokenAmount(approval.amount, tokenDecimals)}
+													{formatTokenAmount(BigInt(approval.amount), tokenDecimals)}
 													{tokenSymbol}
 												</span>
 											</div>
