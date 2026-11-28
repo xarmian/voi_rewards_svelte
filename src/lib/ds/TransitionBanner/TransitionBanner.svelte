@@ -1,12 +1,13 @@
 <script module lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
 	import {
 		checkEligibility,
 		eligibilityWalletLink,
 		type EligibilityCheck,
 		type AccountCheck
 	} from '$lib/wallet/eligibilityCheck';
-	const checks = new Map<string, Promise<EligibilityCheck>>();
-	let warningDismissed = $state(false);
+	const checks = new Map<string, { at: number; request: Promise<EligibilityCheck> }>();
+	const dismissedWarnings = new SvelteSet<string>();
 	const dismissalKey = 'voirewards:realtime-banner-dismissed';
 </script>
 
@@ -27,7 +28,10 @@
 	let mounted = $state(false);
 	let now = $state(0);
 	let dismissed = $state(false);
-	let warning = $state.raw<AccountCheck | null>(null);
+	let checkedWarning = $state.raw<AccountCheck | null>(null);
+	const warning = $derived(
+		checkedWarning && !dismissedWarnings.has(checkedWarning.address) ? checkedWarning : null
+	);
 	const phase = $derived(transitionPhase(now));
 	const countdown = $derived(countdownText(now));
 	const checkHref = $derived(
@@ -52,21 +56,24 @@
 
 	$effect(() => {
 		const address = $selectedWallet?.address;
-		warning = null;
+		// Revisit the cache on every clock tick as well as on account changes.
+		void now;
+		checkedWarning = null;
 		if (!mounted || !address) return;
 		let active = true;
-		let request = checks.get(address);
-		if (!request) {
-			request = checkEligibility(address);
-			checks.set(address, request);
+		let entry = checks.get(address);
+		if (!entry || Date.now() - entry.at >= 5 * 60 * 1000) {
+			entry = { at: Date.now(), request: checkEligibility(address) };
+			checks.set(address, entry);
 		}
-		void request
+		void entry.request
 			.then((result) => {
 				if (active)
-					warning =
+					checkedWarning =
 						result.accounts.find((account) => account.isNode && !account.status.registered) ?? null;
 			})
 			.catch(() => {
+				if (checks.get(address) === entry) checks.delete(address);
 				/* Keep the default notice on failed reads. */
 			});
 		return () => {
@@ -76,7 +83,7 @@
 
 	function dismiss() {
 		if (warning) {
-			warningDismissed = true;
+			dismissedWarnings.add(warning.address);
 			return;
 		}
 		dismissed = true;
@@ -88,7 +95,7 @@
 	}
 </script>
 
-{#if mounted && (warning ? !warningDismissed : !dismissed)}
+{#if mounted && (warning || !dismissed)}
 	<div
 		role="region"
 		aria-label="Rewards change notice"
