@@ -1,6 +1,7 @@
 export const BREAK_EVEN_SEARCH_LIMIT = 10_000_000;
 // In units of 100 VOI: absorbs floating-point noise so an exact multiple (101,000) is not rounded up to 101,100.
 const BREAK_EVEN_ROUNDING_EPSILON = 1e-9;
+const MONTHLY_EPOCHS = 30.44 / 7;
 
 export type EstimateInput = {
 	stake: number; // VOI to estimate
@@ -133,13 +134,8 @@ export function estimateRewards(input: EstimateInput): Estimate | null {
 		weeklyReward = shareOfStake * epochRewards[0];
 		weeklyRewardUSD = weeklyReward * effectivePrice;
 
-		// Monthly reward (approximately 4.33 weeks)
-		const monthlyEpochs = 30.44 / 7;
-		monthlyReward = 0;
-		for (let i = 0; i < monthlyEpochs && i < epochRewards.length; i++) {
-			const epochReward = calculateEpochReward(shareOfStake, epochRewards[i]);
-			monthlyReward += epochReward;
-		}
+		// Monthly reward (approximately 4.35 weeks)
+		monthlyReward = shareOfStake * sumEpochPools(epochRewards, MONTHLY_EPOCHS);
 		monthlyRewardUSD = monthlyReward * effectivePrice;
 
 		// Calculate node cost based on type
@@ -199,6 +195,20 @@ function calculateEpochReward(shareOfStake: number, epochRewardPool: number): nu
 	return shareOfStake * epochRewardPool;
 }
 
+// Sum of the first `epochCount` weekly pools: whole pools, then the fractional share of the next one.
+function sumEpochPools(epochRewards: number[], epochCount: number): number {
+	const fullEpochs = Math.floor(epochCount);
+	let total = 0;
+	for (let i = 0; i < fullEpochs && i < epochRewards.length; i++) {
+		total += epochRewards[i];
+	}
+	const partial = epochCount - fullEpochs;
+	if (partial > 0 && fullEpochs < epochRewards.length) {
+		total += epochRewards[fullEpochs] * partial;
+	}
+	return total;
+}
+
 function breakEvenRevenue(amount: number, input: EstimateInput) {
 	const {
 		rewardStake,
@@ -211,12 +221,7 @@ function breakEvenRevenue(amount: number, input: EstimateInput) {
 	const testShareOfStake = amount / (rewardStake / 1e6);
 
 	// Calculate monthly rewards at test amount
-	let testMonthlyReward = 0;
-	const monthlyEpochs = 30.44 / 7;
-
-	for (let i = 0; i < monthlyEpochs && i < epochRewards.length; i++) {
-		testMonthlyReward += testShareOfStake * epochRewards[i];
-	}
+	const testMonthlyReward = testShareOfStake * sumEpochPools(epochRewards, MONTHLY_EPOCHS);
 
 	const monthlyRevenueAtTest = testMonthlyReward * effectivePrice;
 	const testNodeCost = isPercentageBased ? monthlyRevenueAtTest * (costPercentage / 100) : nodeCost;
