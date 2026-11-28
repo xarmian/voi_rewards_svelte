@@ -61,16 +61,12 @@ export async function checkEligibility(address: string): Promise<EligibilityChec
 	}
 
 	async function readAccount(address: string, lock: LockContract | null): Promise<AccountCheck> {
-		const [account, incentive] = await Promise.all([
+		const [account, application] = await Promise.all([
 			bounded(requireAccountInfo(address)),
-			lock === null
-				? null
-				: contractIncentiveOf(
-						async () =>
-							(await bounded(algodClient.getApplicationByID(lock.contractId).do())).params
-								?.approvalProgram
-					)
+			lock === null ? null : bounded(algodClient.getApplicationByID(lock.contractId).do())
 		]);
+		const program = application?.params?.approvalProgram;
+		const incentive = lock === null ? null : await contractIncentiveOf(async () => program);
 		const identity = {
 			address,
 			contractId: lock?.contractId ?? null,
@@ -96,7 +92,9 @@ export async function checkEligibility(address: string): Promise<EligibilityChec
 			({ code }) => code === 'below-range' || code === 'above-range'
 		);
 		const healthOk =
-			!online || !heartbeat || heartbeat.overdue === null ? null : !heartbeat.overdue;
+			!online || !heartbeat || heartbeat.overdueAfter === null
+				? null
+				: heartbeat.silentRounds <= heartbeat.overdueAfter;
 		const ages = [heartbeat?.lastProposedSeconds, heartbeat?.lastHeartbeatSeconds].filter(
 			(age): age is number => age != null
 		);
@@ -162,11 +160,17 @@ export async function checkEligibility(address: string): Promise<EligibilityChec
 		};
 	}
 
+	const seen = new Set<number>();
+	const uniqueLocks = locks.filter(({ contractId }) => {
+		if (seen.has(contractId)) return false;
+		seen.add(contractId);
+		return true;
+	});
 	const accounts = pastedContract
 		? [await readAccount(address, pastedContract)]
 		: await Promise.all([
 				readAccount(address, null),
-				...locks.map((lock) => readAccount(lock.contractAddress, lock))
+				...uniqueLocks.map((lock) => readAccount(lock.contractAddress, lock))
 			]);
 	return { accounts, contracts };
 }

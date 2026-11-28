@@ -56,7 +56,7 @@ beforeEach(() => {
 	} as unknown as ReturnType<typeof algodClient.getApplicationByID>);
 	vi.mocked(contractIncentiveOf).mockImplementation(async (read) => {
 		try {
-			return (await read()) ? 'capable' : 'unverified';
+			return (await read())?.length ? 'capable' : 'unverified';
 		} catch {
 			return 'unverified';
 		}
@@ -129,6 +129,19 @@ describe('checkEligibility', () => {
 			'It has been silent longer than expected; check the node is running and synced.'
 		);
 	});
+	it('fails health for a silent online node even without the incentive fee', async () => {
+		vi.mocked(requireAccountInfo).mockResolvedValue(
+			account({ incentiveEligible: false, lastProposed: 1, lastHeartbeat: 2 })
+		);
+		const { accounts } = await checkEligibility(address);
+		expect(accounts[0].lines[3]).toMatchObject({
+			ok: false,
+			fix: { text: 'Node setup guide', href: '/how_to_node' }
+		});
+		expect(accounts[0].lines[3].detail).toContain(
+			'It has been silent longer than expected; check the node is running and synced.'
+		);
+	});
 	it('checks only a pasted contract and links fixes to its owner', async () => {
 		vi.mocked(getLockContractByAddress).mockResolvedValue(lock);
 		vi.mocked(requireAccountInfo).mockResolvedValue(account({ incentiveEligible: false }));
@@ -159,19 +172,37 @@ describe('checkEligibility', () => {
 		});
 		expect(accounts[0].lines[1].fix).toBeUndefined();
 	});
-	it('does not register a contract whose program cannot be read', async () => {
+	it.each([undefined, new Uint8Array()])(
+		'does not register a contract whose program is absent or empty (%s)',
+		async (approvalProgram) => {
+			vi.mocked(getLockContractByAddress).mockResolvedValue(lock);
+			appRead.mockResolvedValue({ params: { approvalProgram } });
+			const { accounts } = await checkEligibility(lock.contractAddress);
+			expect(accounts[0].status).toMatchObject({
+				registered: false,
+				reasons: [{ code: 'contract' }]
+			});
+		}
+	);
+	it('rejects a contract program read failure', async () => {
 		vi.mocked(getLockContractByAddress).mockResolvedValue(lock);
 		appRead.mockRejectedValue(new Error('unavailable'));
-		const { accounts } = await checkEligibility(lock.contractAddress);
-		expect(accounts[0].status).toMatchObject({
-			registered: false,
-			reasons: [{ code: 'contract' }]
-		});
+		await expect(checkEligibility(lock.contractAddress)).rejects.toThrow('unavailable');
 	});
 	it('keeps the owner before its contracts', async () => {
 		vi.mocked(getLockContractsByOwner).mockResolvedValue([lock]);
 		const { accounts } = await checkEligibility(address);
 		expect(accounts.map((entry) => entry.address)).toEqual([address, lock.contractAddress]);
+	});
+	it.each([
+		['identical', { ...lock }],
+		['conflicting', { ...lock, contractAddress: 'later-contract' }]
+	] as const)('reads only the first of %s duplicate contract rows', async (_, duplicate) => {
+		vi.mocked(getLockContractsByOwner).mockResolvedValue([lock, duplicate]);
+		const { accounts } = await checkEligibility(address);
+		expect(accounts.map((entry) => entry.address)).toEqual([address, lock.contractAddress]);
+		expect(requireAccountInfo).toHaveBeenCalledTimes(2);
+		expect(appRead).toHaveBeenCalledOnce();
 	});
 	it.each(['address', 'owner'])(
 		'keeps the account when the %s contract lookup fails',
