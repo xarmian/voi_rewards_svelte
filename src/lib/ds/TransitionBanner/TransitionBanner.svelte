@@ -28,9 +28,13 @@
 	let mounted = $state(false);
 	let now = $state(0);
 	let dismissed = $state(false);
-	let checkedWarning = $state.raw<AccountCheck | null>(null);
+	let checkedAddress: string | undefined;
+	let checkedAccounts = $state.raw<AccountCheck[]>([]);
 	const warning = $derived(
-		checkedWarning && !dismissedWarnings.has(checkedWarning.address) ? checkedWarning : null
+		checkedAccounts.find(
+			(account) =>
+				account.isNode && !account.status.registered && !dismissedWarnings.has(account.address)
+		) ?? null
 	);
 	const phase = $derived(transitionPhase(now));
 	const countdown = $derived(countdownText(now));
@@ -58,7 +62,10 @@
 		const address = $selectedWallet?.address;
 		// Revisit the cache on every clock tick as well as on account changes.
 		void now;
-		checkedWarning = null;
+		if (!address || address !== checkedAddress) {
+			checkedAddress = address;
+			checkedAccounts = [];
+		}
 		if (!mounted || !address) return;
 		let active = true;
 		let entry = checks.get(address);
@@ -68,13 +75,11 @@
 		}
 		void entry.request
 			.then((result) => {
-				if (active)
-					checkedWarning =
-						result.accounts.find((account) => account.isNode && !account.status.registered) ?? null;
+				if (active) checkedAccounts = result.accounts;
 			})
 			.catch(() => {
 				if (checks.get(address) === entry) checks.delete(address);
-				/* Keep the default notice on failed reads. */
+				/* Keep the previous warning, or the default notice, on failed reads. */
 			});
 		return () => {
 			active = false;
