@@ -9,7 +9,8 @@ import {
 	BALANCE_RULE,
 	bannerText,
 	warningText,
-	BANNER_BUTTON
+	BANNER_BUTTON,
+	reasonsText
 } from './transition';
 
 describe('real-time rewards transition', () => {
@@ -85,5 +86,16 @@ describe('real-time rewards transition', () => {
 		expect(BALANCE_RULE).toBe(
 			'Eligibility needs an account balance between 30,000 and 70,000,000 VOI.'
 		);
+	});
+	it('lists short reasons as a sentence after a warning', () => {
+		expect(
+			reasonsText({
+				registered: false,
+				reasons: [
+					{ code: 'not-opted-in', text: '' },
+					{ code: 'below-range', text: '' }
+				]
+			})
+		).toBe('Why: No incentive fee, Below 30,000 VOI.');
 	});
 });

@@ -15,11 +15,11 @@
 	import { Button } from '$lib/ds/Button';
 	import { shortAddr } from '$lib/ds/format';
 	import { toneClasses } from '$lib/ds/types';
-	import { BLOCK_REWARD_REASON_SHORT } from '$lib/rewards/blockRewardStatus';
 	import {
 		BANNER_BUTTON,
 		bannerText,
 		countdownText,
+		reasonsText,
 		transitionPhase,
 		warningText
 	} from '$lib/rewards/transition';
@@ -98,10 +98,10 @@
 			<p class="min-w-0 basis-full md:flex-1 md:basis-auto">
 				{#if warning}
 					{warningText(
-						warning.contractId === null ? shortAddr(warning.address) : 'a staking contract',
+						warning.contractId === null ? shortAddr(warning.address) : 'A staking contract',
 						phase
 					)}
-					{warning.status.reasons.map(({ code }) => BLOCK_REWARD_REASON_SHORT[code]).join(', ')}
+					{reasonsText(warning.status)}
 				{:else}
 					{bannerText(phase)}
 					{#if countdown}<span class="whitespace-nowrap font-bold">{countdown}</span>{/if}

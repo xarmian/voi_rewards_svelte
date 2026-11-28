@@ -1,5 +1,10 @@
 import { BLOCK_REWARD_MIN_MICROVOI, BLOCK_REWARD_MAX_MICROVOI } from './blockRewardConstants';
-import type { BlockRewardStatus } from './blockRewardStatus';
+import { BLOCK_REWARD_REASON_SHORT, type BlockRewardStatus } from './blockRewardStatus';
+
+/** The short reasons, as a sentence to follow a warning: "Why: Offline, Keys expired." */
+export function reasonsText(status: BlockRewardStatus): string {
+	return `Why: ${status.reasons.map(({ code }) => BLOCK_REWARD_REASON_SHORT[code]).join(', ')}.`;
+}
 
 /** First instant of real-time-only rewards: the end of the final weekly epoch (2026-12-02 to 2026-12-08). */
 export const REALTIME_ONLY_FROM = Date.UTC(2026, 11, 9);

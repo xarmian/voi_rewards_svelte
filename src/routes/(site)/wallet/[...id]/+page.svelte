@@ -22,8 +22,12 @@
 	import { WalletContractsPanel } from '$lib/ds/WalletContractsPanel';
 	import { WalletAvatar } from '$lib/ds/WalletAvatar';
 	import { shortAddr, comma } from '$lib/ds/format';
-	import { ineligibleNodeAccounts, transitionPhase, warningText } from '$lib/rewards/transition';
-	import { BLOCK_REWARD_REASON_SHORT } from '$lib/rewards/blockRewardStatus';
+	import {
+		ineligibleNodeAccounts,
+		reasonsText,
+		transitionPhase,
+		warningText
+	} from '$lib/rewards/transition';
 	import { WALLET_TABS } from '$lib/ds/Tabs/hash';
 	import { retryKeepingFocus } from '$lib/ds/retryFocus';
 	import type { DataState } from '$lib/ds/types';
@@ -455,7 +459,7 @@
 					<div class="mb-4">
 						<InlineAlert
 							tone="warn"
-							message={`${warningText(transitionWarning === viewOwner ? 'This account' : 'A staking contract on this account', transitionPhase(now))} ${transitionWarning.health!.eligibility!.status.reasons.map(({ code }) => BLOCK_REWARD_REASON_SHORT[code]).join(', ')}`}
+							message={`${warningText(transitionWarning === viewOwner ? 'This account' : 'A staking contract on this account', transitionPhase(now))} ${reasonsText(transitionWarning.health!.eligibility!.status)}`}
 						/>
 						<p class="mt-2 text-sm">
 							<a

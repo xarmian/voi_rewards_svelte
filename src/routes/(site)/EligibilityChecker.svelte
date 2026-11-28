@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { page } from '$app/state';
 	import { isValidAddress } from 'algosdk';
 	import { Card } from '$lib/ds/Card';
 	import { Button } from '$lib/ds/Button';
@@ -42,12 +43,20 @@
 		}
 	}
 
-	onMount(() => {
-		const pasted = new URL(window.location.href).searchParams.get('address');
-		if (pasted && isValidAddress(pasted)) {
+	// The banner links here with ?address=; on the home page that navigation keeps this component
+	// mounted, so the prefill follows the URL rather than running once on mount.
+	let prefilled: string | null = null;
+	$effect(() => {
+		const pasted = page.url.searchParams.get('address');
+		if (!pasted || pasted === prefilled || !isValidAddress(pasted)) return;
+		prefilled = pasted;
+		untrack(() => {
 			address = pasted;
 			void check();
-		}
+		});
+	});
+
+	onMount(() => {
 		const timer = setInterval(() => {
 			now = Date.now();
 		}, 60000);
