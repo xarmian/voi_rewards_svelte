@@ -8,13 +8,14 @@ describe('TASK-29 public HTTP cache policy', () => {
 		});
 	});
 
-	it('freezes exactly the 14 endpoint policies with positive, ordered TTLs', () => {
+	it('freezes exactly the 15 endpoint policies with positive, ordered TTLs', () => {
 		expect(Object.keys(CACHE_TTL).sort()).toEqual(
 			[
 				'markets',
 				'price-history',
 				'ohlcv',
 				'voi-price',
+				'eligibility-count',
 				'mimir',
 				'token-analytics',
 				'pool-analytics',

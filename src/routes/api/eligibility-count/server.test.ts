@@ -1,0 +1,81 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const countEligibility = vi.hoisted(() => vi.fn());
+vi.mock('$lib/server/eligibilityCount', () => ({ countEligibility }));
+
+const count = {
+	asOf: '2026-11-28T12:00:00.000Z',
+	round: 24000000,
+	online: 166,
+	eligible: 68,
+	inBand: 128,
+	eligibleInBand: 63
+};
+
+async function load() {
+	vi.resetModules();
+	return (await import('./+server')).GET;
+}
+
+describe('/api/eligibility-count', () => {
+	beforeEach(() => countEligibility.mockReset());
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	it('returns the count with the public cache policy', async () => {
+		countEligibility.mockResolvedValue(count);
+		const GET = await load();
+		const response = await GET({} as never);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual(count);
+		expect(response.headers.get('Cache-Control')).toBe(
+			'public, max-age=0, s-maxage=3600, stale-while-revalidate=3600'
+		);
+	});
+
+	it('reuses the completed count for ten minutes then refreshes', async () => {
+		vi.useFakeTimers();
+		countEligibility.mockResolvedValue(count);
+		const GET = await load();
+		await GET({} as never);
+		vi.advanceTimersByTime(10 * 60 * 1000 - 1);
+		await GET({} as never);
+		expect(countEligibility).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(1);
+		const refreshed = { ...count, eligibleInBand: 64 };
+		countEligibility.mockResolvedValue(refreshed);
+		expect(await (await GET({} as never)).json()).toEqual(refreshed);
+		expect(countEligibility).toHaveBeenCalledTimes(2);
+	});
+
+	it('shares an in-flight count across concurrent requests', async () => {
+		let finish!: (value: typeof count) => void;
+		countEligibility.mockReturnValue(
+			new Promise((resolve) => {
+				finish = resolve;
+			})
+		);
+		const GET = await load();
+		const requests = [GET({} as never), GET({} as never)];
+		expect(countEligibility).toHaveBeenCalledTimes(1);
+		finish(count);
+		for (const response of await Promise.all(requests))
+			expect(await response.json()).toEqual(count);
+	});
+
+	it('logs failure, returns 502 with no-store, and allows the next request to retry', async () => {
+		const error = new Error('algod unavailable');
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		countEligibility.mockRejectedValueOnce(error).mockResolvedValueOnce(count);
+		const GET = await load();
+		const response = await GET({} as never);
+		expect(response.status).toBe(502);
+		expect(await response.json()).toEqual({ error: 'Eligibility count unavailable' });
+		expect(response.headers.get('Cache-Control')).toBe('no-store');
+		expect(log).toHaveBeenCalledWith(expect.any(String), error);
+		expect((await GET({} as never)).status).toBe(200);
+		expect(countEligibility).toHaveBeenCalledTimes(2);
+	});
+});
