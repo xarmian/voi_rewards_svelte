@@ -569,8 +569,10 @@ describe('fetchTokenTransfers', () => {
 				Buffer.from('79f88824', 'hex'),
 				ABIType.from('(address,address,uint256)').encode([address, address, 200n])
 			]);
+			// arc200_transfer(address,uint256)bool also logs its ARC-4 return value: prefix 151f7c75, then true.
+			const returned = Buffer.from('151f7c7580', 'hex');
 			vi.mocked(algodIndexer.lookupTransactionByID).mockReturnValue({
-				do: vi.fn().mockResolvedValue({ transaction: { logs: [log] } })
+				do: vi.fn().mockResolvedValue({ transaction: { logs: [log, returned] } })
 			} as unknown as ReturnType<typeof algodIndexer.lookupTransactionByID>);
 			const result = await fetchTokenTransfers({ token: lp, walletId: 'wallet' });
 			expect(result.transfers).toHaveLength(1);

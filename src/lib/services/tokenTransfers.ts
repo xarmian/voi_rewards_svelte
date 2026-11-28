@@ -513,8 +513,13 @@ export async function fetchTokenTransfers({
 								}
 							};
 						}
-						// If we couldn't extract token amounts but we know it's an LP exchange
-						else if (isDeposit || isWithdraw) {
+						// An event decoded but its amounts can't be shown (the pool's token order is
+						// unknown). A deposit or withdraw flag with no decoded amounts is not evidence of
+						// an LP exchange: an ARC-4 method's return log shares a "withdraw" selector.
+						else if (
+							(isDeposit || isWithdraw) &&
+							(tokenAAmount !== null || tokenBAmount !== null)
+						) {
 							transfer.isLpExchange = true;
 
 							// SIMPLIFIED APPROACH: Use token transfer direction
