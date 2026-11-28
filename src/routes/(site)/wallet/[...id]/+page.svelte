@@ -22,9 +22,15 @@
 	import { WalletContractsPanel } from '$lib/ds/WalletContractsPanel';
 	import { WalletAvatar } from '$lib/ds/WalletAvatar';
 	import { shortAddr, comma } from '$lib/ds/format';
+	import {
+		ineligibleNodeAccounts,
+		reasonsText,
+		transitionPhase,
+		warningText
+	} from '$lib/rewards/transition';
 	import { WALLET_TABS } from '$lib/ds/Tabs/hash';
 	import { retryKeepingFocus } from '$lib/ds/retryFocus';
-	import type { DataState } from '$lib/ds/types';
+	import { glyphs, toneClasses, type DataState } from '$lib/ds/types';
 	import { createWalletRouteSync } from '$lib/wallet/routeSync.svelte';
 	import { createWalletIdentity } from '$lib/wallet/identity.svelte';
 	import { summarizeWallet } from '$lib/wallet/summary';
@@ -147,6 +153,7 @@
 		parentWalletId || !snapshotMatches || ownerLookup !== 'ok' ? null : (snapshot?.owner ?? null)
 	);
 	const viewAccount = $derived(viewOwner ?? viewContracts[0] ?? null);
+	const transitionWarning = $derived(ineligibleNodeAccounts(viewOwner, viewContracts)[0]);
 	const dataState = $derived(
 		loadState === 'ready' && snapshot && now - Date.parse(snapshot.asOf) > 300000
 			? 'stale'
@@ -448,6 +455,22 @@
 		aria-label="Wallet section"
 	>
 		{#if walletId}{#key walletId}
+				{#if loadState !== 'loading' && transitionWarning}
+					<!-- InlineAlert's look, with the link inside the box: below it, the link sat on the hero's edge. -->
+					<div
+						role="status"
+						class="mb-4 flex flex-wrap items-center gap-2 rounded-ds-sm p-3 text-sm {toneClasses.warn}"
+					>
+						<span aria-hidden="true">{glyphs.warn.pill}</span><span
+							>{`${warningText(viewOwner === null ? 'This staking contract' : transitionWarning === viewOwner ? 'This account' : 'A staking contract on this account', transitionPhase(now))} ${reasonsText(transitionWarning.health!.eligibility!.status)}`}</span
+						>
+						<a
+							class="font-bold underline"
+							href={transitionWarning === viewOwner ? '#overview' : '#contracts'}
+							>{transitionWarning === viewOwner ? 'See node health' : 'See contracts'}</a
+						>
+					</div>
+				{/if}
 				{#if tabs.current === 'overview'}
 					<WalletOverview
 						{summary}
