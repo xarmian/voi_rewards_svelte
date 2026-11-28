@@ -166,11 +166,16 @@ export async function checkEligibility(address: string): Promise<EligibilityChec
 		seen.add(contractId);
 		return true;
 	});
-	const accounts = pastedContract
-		? [await readAccount(address, pastedContract)]
-		: await Promise.all([
-				readAccount(address, null),
-				...uniqueLocks.map((lock) => readAccount(lock.contractAddress, lock))
-			]);
+	if (pastedContract) return { accounts: [await readAccount(address, pastedContract)], contracts };
+
+	const [account, contractResults] = await Promise.all([
+		readAccount(address, null),
+		Promise.allSettled(uniqueLocks.map((lock) => readAccount(lock.contractAddress, lock)))
+	]);
+	const accounts = [account];
+	for (const result of contractResults) {
+		if (result.status === 'fulfilled') accounts.push(result.value);
+		else contracts = 'unavailable';
+	}
 	return { accounts, contracts };
 }

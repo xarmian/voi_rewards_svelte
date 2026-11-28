@@ -194,6 +194,27 @@ describe('checkEligibility', () => {
 		const { accounts } = await checkEligibility(address);
 		expect(accounts.map((entry) => entry.address)).toEqual([address, lock.contractAddress]);
 	});
+	it.each(['program', 'account'])(
+		'keeps the owner and other contracts when one %s read fails',
+		async (read) => {
+			const otherLock = { ...lock, contractId: 8, contractAddress: 'other-contract' };
+			vi.mocked(getLockContractsByOwner).mockResolvedValue([lock, otherLock]);
+			if (read === 'program') {
+				appRead.mockRejectedValueOnce(new Error('program unavailable'));
+			} else {
+				vi.mocked(requireAccountInfo).mockImplementation(async (requestedAddress) => {
+					if (requestedAddress === lock.contractAddress) throw new Error('account unavailable');
+					return account();
+				});
+			}
+			const result = await checkEligibility(address);
+			expect(result.contracts).toBe('unavailable');
+			expect(result.accounts.map((entry) => entry.address)).toEqual([
+				address,
+				otherLock.contractAddress
+			]);
+		}
+	);
 	it.each([
 		['identical', { ...lock }],
 		['conflicting', { ...lock, contractAddress: 'later-contract' }]
@@ -216,8 +237,12 @@ describe('checkEligibility', () => {
 			expect(result.accounts[0].address).toBe(address);
 		}
 	);
-	it('rejects an account read failure', async () => {
-		vi.mocked(requireAccountInfo).mockRejectedValue(new Error('account unavailable'));
+	it('rejects an owner account read failure even when its contract can be read', async () => {
+		vi.mocked(getLockContractsByOwner).mockResolvedValue([lock]);
+		vi.mocked(requireAccountInfo).mockImplementation(async (requestedAddress) => {
+			if (requestedAddress === address) throw new Error('account unavailable');
+			return account();
+		});
 		await expect(checkEligibility(address)).rejects.toThrow('account unavailable');
 	});
 	it('rejects unavailable supply', async () => {
