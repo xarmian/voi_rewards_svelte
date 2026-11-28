@@ -160,31 +160,38 @@ export async function arc200RevokeApproval(
  * Fetches active approvals for tokens owned by the specified address
  * @param walletAddress The wallet address to check for approvals
  * @returns List of active approvals where the specified address is the owner
+ * @throws When the lookup fails (network error, non-OK response or bad JSON), so a failure is
+ * never mistaken for an account with no approvals
  */
 export async function fetchOutgoingApprovals(walletAddress: string): Promise<TokenApproval[]> {
-	try {
-		const url = new URL('https://voi-mainnet-mimirapi.voirewards.com/arc200/approvals');
-		url.searchParams.append('owner', walletAddress);
+	const url = new URL('https://voi-mainnet-mimirapi.voirewards.com/arc200/approvals');
+	url.searchParams.append('owner', walletAddress);
 
-		const response = await fetch(url.toString());
-		if (!response.ok) {
-			throw new Error('Failed to fetch outgoing approvals');
-		}
-
-		const data = await response.json();
-		return (data.approvals || [])
-			.map((approval: TokenApproval) => ({
-				contractId: approval.contractId,
-				owner: approval.owner,
-				spender: approval.spender,
-				amount: approval.amount,
-				timestamp: approval.timestamp,
-				round: approval.round,
-				transactionId: approval.transactionId
-			}))
-			.filter((approval: TokenApproval) => approval.amount !== '0');
-	} catch (error) {
-		console.error('Error fetching outgoing approvals:', error);
-		return [];
+	const response = await fetch(url.toString());
+	if (!response.ok) {
+		throw new Error('Failed to fetch outgoing approvals');
 	}
+
+	const data = await response.json();
+	if (
+		!Array.isArray(data?.approvals) ||
+		data.approvals.some(
+			(approval: { amount?: unknown }) =>
+				typeof approval?.amount !== 'string' || !/^\d+$/.test(approval.amount)
+		)
+	) {
+		// A malformed entry fails the whole lookup: dropping it would hide a live approval.
+		throw new Error('Malformed approvals response');
+	}
+	return data.approvals
+		.map((approval: TokenApproval) => ({
+			contractId: approval.contractId,
+			owner: approval.owner,
+			spender: approval.spender,
+			amount: approval.amount,
+			timestamp: approval.timestamp,
+			round: approval.round,
+			transactionId: approval.transactionId
+		}))
+		.filter((approval: TokenApproval) => approval.amount !== '0');
 }
