@@ -67,6 +67,7 @@
 		"@vercel/analytics": "^1.1.1",
 		"algosdk": "3.9.0",
 		"avm-wallet-svelte": "3.2.4",
+		"buffer": "^6.0.3",
 		"canvas-confetti": "^1.9.3",
 		"compare-versions": "^6.1.0",
 		"d3-scale": "^4.0.2",
