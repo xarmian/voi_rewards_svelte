@@ -30,55 +30,101 @@ const irregularInput: EstimateInput = {
 };
 
 const breakEvenCases = [
-	{ nodeCost: 5, price: 0.001, threshold: 101_000 },
-	{ nodeCost: 50, price: 0.001, threshold: 1_010_000 },
-	{ nodeCost: 604, price: 0.1, threshold: 122_100 },
+	// ceil((5 * 1.01) / (0.001 * (1000 * 30.44 / 7) / 100000) / 100) * 100 = 116200.
+	{ nodeCost: 5, price: 0.001, threshold: 116_200 },
+	// ceil((50 * 1.01) / (0.001 * (1000 * 30.44 / 7) / 100000) / 100) * 100 = 1161400.
+	{ nodeCost: 50, price: 0.001, threshold: 1_161_400 },
+	// ceil((604 * 1.01) / (0.1 * (1000 * 30.44 / 7) / 100000) / 100) * 100 = 140300.
+	{ nodeCost: 604, price: 0.1, threshold: 140_300 },
+	// ceil((0 * 1.01) / (0.01 * (1000 * 30.44 / 7) / 100000) / 100) * 100 = 0.
 	{ nodeCost: 0, price: 0.01, threshold: 0 }
 ];
+
+function monthlyPoolSum(pools: number[]): number {
+	const window = 30.44 / 7;
+	return pools.reduce(
+		(sum, pool, index) => sum + pool * Math.max(0, Math.min(1, window - index)),
+		0
+	);
+}
 
 test('calculates hand-checkable rewards and compounds the yearly balance', () => {
 	const result = estimateRewards(input)!;
 	// share = 1000 / (100_000_000_000 / 1e6) = 0.01; weekly = 0.01 * 1000 = 10.
-	// Monthly i < 30.44 / 7 (4.348...) visits i = 0..4: five rewards, without compounding.
+	// Monthly window = four whole rewards plus 30.44 / 7 - 4 of the fifth, without compounding.
 	// APR = (share * 1000 / 1000) * 52 * 100 = 52 percent.
 	expect(result.weeklyReward).toBe(10);
 	expect(result.weeklyRewardUSD).toBe(0.1);
-	expect(result.monthlyReward).toBe(10 * 5);
+	expect(result.monthlyReward).toBeCloseTo(10 * (30.44 / 7), 9);
+	expect(result.balanceAfterMonth).toBeCloseTo(1000 + 10 * (30.44 / 7), 9);
 	expect(result.apr).toBe(((0.01 * 1000) / 1000) * 52 * 100);
 	expect(result.yearlyReward).toBeGreaterThan(52 * result.weeklyReward);
 	expect(result.balanceAfterWeek).toBe(1010);
 });
 
+test('sums only the available four pools for a monthly reward', () => {
+	const result = estimateRewards({ ...input, epochRewards: [1000, 1000, 1000, 1000] })!;
+	expect(result.monthlyReward).toBeCloseTo(10 * 4, 9);
+});
+
+test('sums only the available three unequal pools for a monthly reward', () => {
+	const result = estimateRewards({ ...input, epochRewards: [1000, 900, 800] })!;
+	expect(result.monthlyReward).toBeCloseTo(0.01 * 2700, 9);
+});
+
+test('includes only the fractional fifth unequal pool in a monthly reward', () => {
+	const result = estimateRewards({ ...input, epochRewards: [1000, 900, 800, 700, 600] })!;
+	expect(result.monthlyReward).toBeCloseTo(
+		0.01 * (1000 + 900 + 800 + 700 + 600 * (30.44 / 7 - 4)),
+		9
+	);
+});
+
+test('raises fixed-cost break-even by the ratio of five pools to the monthly window', () => {
+	const target = input.nodeCost * 1.01;
+	const rewardStake = input.rewardStake / 1e6;
+	const oldExact = target / ((input.price * 1000 * 5) / rewardStake);
+	const newExact = target / ((input.price * (1000 * (30.44 / 7))) / rewardStake);
+	expect(oldExact).toBeCloseTo(20_200, 9);
+	expect(newExact).toBeCloseTo(23_226.018396846255, 9);
+	expect(newExact / oldExact).toBeCloseTo(5 / (30.44 / 7), 9);
+	expect(newExact).toBeGreaterThan(oldExact);
+	expect(estimateRewards(input)!.profitabilityThreshold).toBe(Math.ceil(newExact / 100) * 100);
+});
+
 test('preserves every output for an irregular descending epoch pool', () => {
 	const result = estimateRewards(irregularInput)!;
-	// Threshold uses the direct solve; all other values are from the pre-extraction implementation.
-	// First five pools sum to 14_126_597: 18.0083 / (0.003721 * 14_126_597 / 987654321)
-	// = 338361.1241473446 VOI, rounded up to 338400 instead of the search's 338500.
+	// Hand sum: 3000000 + 2910000 + 2822700 + 2738019 + 2655878 * (30.44 / 7 - 4)
+	// = 12396482.188571429. Threshold = 18.0083 / (0.003721 * pool / 987654321)
+	// = 385584.4882916208 VOI, rounded up to 385600.
 	const exact =
 		(irregularInput.nodeCost * 1.01) /
-		((irregularInput.price * irregularInput.epochRewards.slice(0, 5).reduce((a, b) => a + b, 0)) /
+		((irregularInput.price * monthlyPoolSum(irregularInput.epochRewards)) /
 			(irregularInput.rewardStake / 1e6));
-	expect(Math.ceil(exact / 100) * 100).toBe(338400);
+	expect(Math.ceil(exact / 100) * 100).toBe(385600);
 	const expected: Estimate = {
 		expectedWeeklyBlocks: 21.6,
 		expectedMonthlyBlocks: 93.92914285714286,
 		expectedYearlyBlocks: 1127.057142857143,
 		apr: 15.794999999802561,
 		apy: 8.372165173820312,
-		profitabilityThreshold: 338400,
+		profitabilityThreshold: 385600,
 		breakEvenReached: true,
 		weeklyReward: 374.9999965828125,
 		weeklyRewardUSD: 1.3953749872846453,
-		monthlyReward: 1765.824608908923,
-		monthlyRewardUSD: 6.5706333697501025,
-		monthlyProfit: -11.259366630249897,
-		monthlyProfitPercentage: -63.14843875630902,
+		// Reward = (123456.789 / 987654321) * pool; USD = reward * 0.003721.
+		monthlyReward: 1549.5602594510606,
+		monthlyRewardUSD: 5.765913725417397,
+		// Profit = USD - 17.83; percentage = (profit / 17.83) * 100.
+		monthlyProfit: -12.064086274582602,
+		monthlyProfitPercentage: -67.66172896569043,
 		yearlyReward: 10336.006293374774,
 		yearlyRewardUSD: 38.460279417647534,
 		yearlyProfit: -175.49972058235244,
 		yearlyProfitPercentage: -82.02454691641076,
 		balanceAfterWeek: 123831.78899658282,
-		balanceAfterMonth: 125222.61360890893,
+		// Balance = 123456.789 + monthlyReward.
+		balanceAfterMonth: 125006.34925945106,
 		balanceAfterYear: 133792.79529337483
 	};
 	expect(Object.keys(result).sort()).toEqual(Object.keys(expected).sort());
@@ -99,7 +145,7 @@ test.each([
 	irregularInput,
 	input
 ])('covers the closed-form cost within 100 VOI for cost $nodeCost and price $price', (fixture) => {
-	const monthlyPool = fixture.epochRewards.slice(0, 5).reduce((sum, reward) => sum + reward, 0);
+	const monthlyPool = monthlyPoolSum(fixture.epochRewards);
 	const exact =
 		(fixture.nodeCost * 1.01) / ((fixture.price * monthlyPool) / (fixture.rewardStake / 1e6));
 	const threshold = estimateRewards(fixture)!.profitabilityThreshold;
@@ -235,8 +281,8 @@ test('reports when a high node cost at a low price cannot break even within the 
 test('reports a reached break-even at the directly solved normal threshold', () => {
 	const result = estimateRewards(input)!;
 	expect(result.breakEvenReached).toBe(true);
-	// Direct solve: 10.1 / (0.05 * 0.01) = 20_200, replacing the search's 20_300.
-	expect(result.profitabilityThreshold).toBe(20200);
+	// Direct solve: 10.1 / (0.01 * (1000 * 30.44 / 7) / 100000) = 23226.0184..., rounded up.
+	expect(result.profitabilityThreshold).toBe(23300);
 });
 
 test.each([0.001, 0.01, 1000])('a 100 percent node cost cannot break even at price %s', (price) => {
@@ -260,9 +306,9 @@ test.each([
 	{ factor: 1 - 1e-8, reached: true },
 	{ factor: 1 + 1e-8, reached: false }
 ])('checks revenue at the limit despite the rounded threshold: $reached', ({ factor, reached }) => {
-	// Five monthly epochs in this fixture; scale cost either side of revenue at the limit.
+	// A 30.44 / 7 epoch monthly window; scale cost either side of revenue at the limit.
 	const revenueAtLimit =
-		(BREAK_EVEN_SEARCH_LIMIT / (input.rewardStake / 1e6)) * 1000 * 5 * input.price;
+		(BREAK_EVEN_SEARCH_LIMIT / (input.rewardStake / 1e6)) * 1000 * (30.44 / 7) * input.price;
 	const nodeCost = (revenueAtLimit / 1.01) * factor;
 	const result = estimateRewards({ ...input, nodeCost })!;
 	// Both thresholds round to the limit, so the threshold alone cannot distinguish them.

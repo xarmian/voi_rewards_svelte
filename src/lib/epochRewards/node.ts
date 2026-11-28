@@ -79,6 +79,6 @@ export function projectEpochRewards({
 	return {
 		perDay: calculateRewardsForPeriod(1 / 7), // 1/7 of a week
 		perWeek: calculateRewardsForPeriod(1),
-		perMonth: calculateRewardsForPeriod(30.44 / 7) // ~4.33 weeks
+		perMonth: calculateRewardsForPeriod(30.44 / 7) // ~4.35 weeks
 	};
 }
