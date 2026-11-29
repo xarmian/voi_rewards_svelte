@@ -10,7 +10,7 @@ export function faqHighlights(
 	questions: readonly string[]
 ): { question: string; slug: string; excerpt: string }[] {
 	return questions.flatMap((question) => {
-		const item = items.find((item) => item.question === question);
+		const item = items.find((item) => item.anchor === faqSlug(question));
 		if (!item) return [];
 
 		const paragraphs = item.answer.trim().split(/\r?\n\s*\r?\n/);
@@ -28,6 +28,6 @@ export function faqHighlights(
 				)
 				.find(Boolean) ?? (item.answer ? '…' : '');
 		const excerpt = text.length > 240 ? text.slice(0, 239).trimEnd() + '…' : text;
-		return [{ question: item.question, slug: faqSlug(item.question), excerpt }];
+		return [{ question: item.question, slug: item.anchor, excerpt }];
 	});
 }

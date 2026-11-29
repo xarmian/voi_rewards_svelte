@@ -8,7 +8,7 @@
 	import { page } from '$app/state';
 	import { onMount, tick } from 'svelte';
 	import type { PageData } from './$types';
-	import { copyUrl, filterGroups, slugify, visibleAfterResolve } from './faqView';
+	import { copyUrl, filterGroups, visibleAfterResolve } from './faqView';
 
 	let { data }: { data: PageData } = $props();
 	let selectedCategory = $state('All');
@@ -20,7 +20,7 @@
 	let resultCount = $derived(
 		Object.values(groups).reduce((count, items) => count + items.length, 0)
 	);
-	let expandAll = $derived(data.faqData.every((item) => openIds.has(slugify(item.question))));
+	let expandAll = $derived(data.faqData.every((item) => openIds.has(item.anchor)));
 
 	function clearFilters() {
 		selectedCategory = 'All';
@@ -30,7 +30,7 @@
 	// One set controls both bulk and individual toggles. Closing one after Expand all
 	// removes just that ID; Collapse all empties the set, including individually opened items.
 	function toggleAll() {
-		openIds = expandAll ? new Set() : new Set(data.faqData.map((item) => slugify(item.question)));
+		openIds = expandAll ? new Set() : new Set(data.faqData.map((item) => item.anchor));
 	}
 
 	function toggleQuestion(id: string, open: boolean) {
@@ -52,17 +52,17 @@
 		searchQuery = result.query;
 		questionNotFound = Boolean(hash && !result.faq);
 		if (!result.faq) return;
-		openIds = new Set([slugify(result.faq.question)]);
+		openIds = new Set([result.faq.anchor]);
 		await tick();
 		if (location.hash !== hash) return;
-		const element = document.getElementById(slugify(result.faq.question));
+		const element = document.getElementById(result.faq.anchor);
 		element?.scrollIntoView({ block: 'start' });
 		element?.querySelector('summary')?.focus({ preventScroll: true });
 	}
 
-	function selectRecent(event: MouseEvent, question: string) {
+	function selectRecent(event: MouseEvent, anchor: string) {
 		event.preventDefault();
-		const hash = `#${slugify(question)}`;
+		const hash = `#${anchor}`;
 		// Re-selecting the current hash must also reveal a filtered or closed question.
 		if (location.hash === hash) void arriveAtHash();
 		else location.hash = hash;
@@ -145,10 +145,9 @@
 					{#each items as item (item.question)}
 						<div class="relative min-w-0 py-4">
 							<details
-								id={slugify(item.question)}
-								open={openIds.has(slugify(item.question))}
-								ontoggle={(event) =>
-									toggleQuestion(slugify(item.question), event.currentTarget.open)}
+								id={item.anchor}
+								open={openIds.has(item.anchor)}
+								ontoggle={(event) => toggleQuestion(item.anchor, event.currentTarget.open)}
 								class="min-w-0 scroll-mt-6"
 							>
 								<summary class="cursor-pointer break-words pr-14 text-body font-bold">
@@ -165,7 +164,7 @@
 							</details>
 							<div class="absolute right-0 top-3">
 								<CopyButton
-									text={copyUrl(page.url.origin, page.url.pathname, item.question)}
+									text={copyUrl(page.url.origin, page.url.pathname, item.anchor)}
 									what="link to this question"
 								/>
 							</div>
@@ -188,8 +187,8 @@
 				{#each data.recentFAQs as faq (faq.question)}
 					<li class="min-w-0">
 						<a
-							href={`#${slugify(faq.question)}`}
-							onclick={(event) => selectRecent(event, faq.question)}
+							href={`#${faq.anchor}`}
+							onclick={(event) => selectRecent(event, faq.anchor)}
 							class="break-words text-body text-accent underline underline-offset-4"
 						>
 							{#each faq.question.split('**') as part, index}

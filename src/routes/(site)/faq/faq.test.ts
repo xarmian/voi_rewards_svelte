@@ -62,7 +62,7 @@ it('provides navigation, persistent filter labels, recovery and a live result co
 it('renders each answer and its legacy id through a single details template', () => {
 	expect([...source.matchAll(/<details\b/g)]).toHaveLength(1);
 	expect([...source.matchAll(/\bid=\{/g)]).toHaveLength(1);
-	expect(source).toMatch(/<details\b[^>]*id=\{slugify\(item.question\)\}/);
+	expect(source).toMatch(/<details\b[^>]*id=\{item.anchor\}/);
 	expect([...source.matchAll(/<Markdown\b[^>]*source=\{[^}]*answer\}/g)]).toHaveLength(1);
 	expect(source).not.toMatch(/\{#if\s+highlightedFAQ|highlightedFAQ\.answer/);
 });

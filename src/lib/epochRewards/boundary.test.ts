@@ -77,7 +77,7 @@ test('code outside the module reaches epoch rewards only through its public entr
 				violations.push(`${path}: ${spec} moved into $lib/epochRewards`);
 			if (!spec.startsWith('$lib/epochRewards/')) continue;
 			const entry = spec.slice('$lib/epochRewards/'.length);
-			if (entry === 'components' || entry === 'client') continue;
+			if (entry === 'components' || entry === 'client' || entry === 'config') continue;
 			if (entry === 'home.server' && path.startsWith('src/lib/server/')) continue;
 			// Tests mock and fixture whichever module file they exercise.
 			if (isTest(path)) continue;
@@ -178,4 +178,8 @@ test('the layout and header import only the public entry, never the client one',
 			.map((spec) => `${path}: ${spec}`)
 	);
 	expect(reached).toEqual([]);
+});
+
+test('the copy switch is a dependency-free leaf entry', () => {
+	expect(specifiers(readFileSync(join(root, moduleDir, 'config.ts'), 'utf8'))).toEqual([]);
 });
