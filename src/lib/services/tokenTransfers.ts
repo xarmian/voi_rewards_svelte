@@ -292,7 +292,6 @@ export async function fetchTokenTransfers({
 						let isWithdraw = false;
 						let tokenAAmount: bigint | null = null;
 						let tokenBAmount: bigint | null = null;
-						let lpTokenAmount: bigint | null = null;
 						for (const log of txInfo.transaction.logs) {
 							const logBuffer = Buffer.from(log);
 							const { isDeposit: d, isWithdraw: w } = isDepositOrWithdrawEvent(logBuffer);
@@ -303,7 +302,6 @@ export async function fetchTokenTransfers({
 								if (depositData) {
 									tokenAAmount = depositData.inAmts[0];
 									tokenBAmount = depositData.inAmts[1];
-									lpTokenAmount = depositData.outLpt;
 								}
 							} else if (w) {
 								isDeposit = false;
@@ -312,8 +310,6 @@ export async function fetchTokenTransfers({
 								if (withdrawData) {
 									tokenAAmount = withdrawData.outAmts[0];
 									tokenBAmount = withdrawData.outAmts[1];
-									// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Retain the decoded LP amount alongside the pool amounts.
-									lpTokenAmount = withdrawData.inLpt;
 								}
 							}
 						}
