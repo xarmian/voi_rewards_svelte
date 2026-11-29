@@ -1,6 +1,6 @@
 import { writable } from 'svelte/store';
 import { EPOCH_REWARDS_ENABLED } from '../config';
-import { epochHistory } from '../source';
+import { epochHistory, EPOCH_SNAPSHOT_URL } from '../source';
 import { epochSeries, type EpochResource, type Range } from './series';
 
 export type EpochAnalyticsState = {
@@ -12,7 +12,7 @@ export type EpochAnalyticsState = {
 
 /** The analytics page's epoch charts: one read of the epoch stats, and the APR range. */
 export function createEpochAnalytics(
-	deps: { fetch?: typeof globalThis.fetch; now?: () => number } = {}
+	deps: { fetch?: typeof globalThis.fetch; now?: () => number; statsUrl?: string } = {}
 ) {
 	const fetch = deps.fetch ?? globalThis.fetch;
 	const now = deps.now ?? Date.now;
@@ -28,7 +28,7 @@ export function createEpochAnalytics(
 		publish({ busy: true });
 		let input: unknown = null;
 		try {
-			const response = await fetch(epochHistory.statsUrl(), {
+			const response = await fetch(deps.statsUrl ?? epochHistory.statsUrl(), {
 				signal: AbortSignal.timeout(10_000)
 			});
 			if (response.ok) input = await response.json();
@@ -55,4 +55,11 @@ export type EpochAnalytics = ReturnType<typeof createEpochAnalytics>;
 /** The analytics page's epoch half, or null when epoch rewards are off (then nothing is read). */
 export function epochAnalytics(deps?: Parameters<typeof createEpochAnalytics>[0]) {
 	return EPOCH_REWARDS_ENABLED ? createEpochAnalytics(deps) : null;
+}
+
+/** Fixed aggregate history, loaded only after weekly rewards are disabled. */
+export function pastEpochAnalytics(deps?: Parameters<typeof createEpochAnalytics>[0]) {
+	return EPOCH_REWARDS_ENABLED
+		? null
+		: createEpochAnalytics({ ...deps, statsUrl: EPOCH_SNAPSHOT_URL });
 }

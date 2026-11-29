@@ -112,20 +112,14 @@ test('the home page shows the non-epoch tiles and cards, with no empty slot left
 		'Epoch'
 	])
 		expect(html).not.toContain(text);
-	// The side cards take the full width; the three tiles share the row.
-	expect(html).toMatch(
-		/class="min-w-0 lg:col-span-12 md:col-span-2 grid md:grid-cols-2 gap-bento"/
-	);
-	expect(html.match(/class="grid min-w-0 md:col-span-\d lg:col-span-4"/g)).toHaveLength(3);
-	// Each grid row fills, in tile order: at lg one row of 4 + 4 + 4; at md (two columns)
-	// a row of 1 + 1, then the last tile across the full row.
+	expect(html).toContain('Real-time APR');
 	const spans = [...html.matchAll(/class="grid min-w-0 md:col-span-(\d) lg:col-span-(\d+)"/g)];
 	expect(spans.map(([, md, lg]) => [Number(md), Number(lg)])).toEqual([
-		[1, 4],
-		[1, 4],
-		[2, 4]
+		[1, 3],
+		[1, 3],
+		[1, 3],
+		[1, 3]
 	]);
-	expect(html).not.toContain('lg:col-span-3');
 	expect(html).not.toMatch(/<section\b[^>]*>\s*<\/section>/);
 	expect(html).not.toMatch(/<(div|section)\b[^>]*\bp-card\b[^>]*>\s*<\/\1>/);
 	// No hero card is left in the overlap row.

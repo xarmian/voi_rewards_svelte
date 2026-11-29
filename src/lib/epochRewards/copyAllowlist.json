@@ -1,0 +1,641 @@
+{
+	"static/content/faq/what-is-voi-locking.md": {
+		"tag": "switched",
+		"lines": [
+			"Locking in Voi refers to the process of locking up your VOI tokens in a Smart Contract until a specified date and vesting period. By Locking tokens, you will earn an up-front bonus on the locked tokens, and the full future value of your tokens may be used to Stake on the network and earn epoch rewards. For additional information on the Voi Staking Program, please refer to the [Voi Foundation Medium Article](https://medium.com/@voifoundation/vois-staking-program-140mm-voi-4cbfd3a27f63) on the Voi Staking Program."
+		]
+	},
+	"static/content/faq/what-is-voi-vesting.md": {
+		"tag": "switched",
+		"lines": [
+			"All tokens in the locked contract can be staked, and any epoch rewards earned from staking will be added to the contract's balance. This allows your vested tokens to automatically compound, and earned rewards above your locked and/or un-vested balance are available for withdrawal at any time."
+		]
+	},
+	"static/content/faq/voi-staking-program.md": {
+		"tag": "switched",
+		"lines": [
+			"2. Staking for network security: By staking your locked and bonus tokens on a node, you contribute to network security and earn epoch rewards.",
+			"- Incentivized early lockup with decreasing weekly bonuses",
+			"- Weekly cap of 50 million tokens with an overflow mechanism",
+			"- Immediate bonus and epoch rewards"
+		]
+	},
+	"static/content/faq/realtime/voi-staking-program.md": {
+		"tag": "n/a",
+		"lines": [
+			"- Incentivized early lockup with decreasing weekly bonuses",
+			"- Weekly cap of 50 million tokens with an overflow mechanism"
+		]
+	},
+	"static/content/faq/what-is-there-to-do.md": {
+		"tag": "switched",
+		"lines": [
+			"You can also stake your Voi and operate a node to earn Voi as a reward each week, participate in Decentralized Finance (DeFi), purchase and trade NFTs, and more."
+		]
+	},
+	"static/content/faq/can-locked-voi-earn-rewards.md": {
+		"tag": "switched",
+		"lines": [
+			"question: Can **Locked** or Non-vested Voi tokens earn epoch rewards?",
+			"Yes, tokens locked in a Voi Locking and Vesting Contract can earn epoch rewards by staking the contract's account on a node. This allows the contract's Voi tokens to contribute to the network's security, and for each block proposed by the contract's account the contract will receive a portion of the epoch rewards.",
+			"All tokens in the locked contract can be staked, and any epoch rewards earned from staking will be added to the contract's balance. This allows your vested tokens to automatically compound, and earned rewards above your locked and/or un-vested balance are available for withdrawal at any time."
+		]
+	},
+	"src/routes/ds/fixtures.ts": {
+		"tag": "n/a",
+		"lines": [
+			"epoch: 104,",
+			"export function epochRange(epoch: number): string {",
+			"const start = new Date(Date.UTC(2026, 9, 21) + (epoch - 104) * 7 * 86_400_000);",
+			"export const aprEpochs = [",
+			"epoch: 79,",
+			"epoch: 80,",
+			"epoch: 81,",
+			"epoch: 82,",
+			"epoch: 83,",
+			"epoch: 84,",
+			"epoch: 85,",
+			"epoch: 86,",
+			"epoch: 87,",
+			"epoch: 88,",
+			"epoch: 89,",
+			"epoch: 90,",
+			"epoch: 91,",
+			"epoch: 92,",
+			"epoch: 93,",
+			"epoch: 94,",
+			"epoch: 95,",
+			"epoch: 96,",
+			"epoch: 97,",
+			"epoch: 98,",
+			"epoch: 99,",
+			"epoch: 100,",
+			"epoch: 101,",
+			"epoch: 102,",
+			"epoch: 103,",
+			"// Synthetic low epoch: the snapshot has no epoch below 85% of expected.",
+			"row.epoch === 99 ? { ...row, blocks: 12000 } : { ...row }"
+		]
+	},
+	"src/routes/ds/+page.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"epochRange,",
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards';",
+			"import { EpochStepper } from '$lib/epochRewards/components';",
+			"let currentEpoch = $state(104);",
+			"let firstEpoch = $state(1);",
+			"let simpleEpoch = $state(103);",
+			"header: 'Blocks this epoch',",
+			"aprEpochs,",
+			"let shownApr = $derived(aprEpochs.slice(-Number(aprRange)));",
+			"columns: ['Epoch', 'APR', 'Wallets'],",
+			"rows: shownApr.map((row) => [row.epoch, row.apr, row.wallets]),",
+			"caption: 'Network APR (%) and earning wallets by epoch'",
+			"columns: ['Epoch', 'Blocks', 'Expected', 'Est. VOI'],",
+			"rows: history.map((row) => [row.epoch, row.blocks, row.expected, row.est]),",
+			"return `Epoch ${row.epoch}: ${comma(row.blocks)} blocks vs ${comma(row.expected)} expected (${Math.round((row.blocks / row.expected) * 100)}%) \u00b7 est. ${compact(row.est, 1)} VOI`;",
+			"label=\"Blocks this epoch\"",
+			"detail=\"{comma(network.projected_blocks)} projected \u00b7 Epoch {network.epoch}\"",
+			"label: 'Blocks against epoch projection'",
+			"<Card title=\"This epoch\" headingLevel={3} variant=\"hero\" span={{ lg: 6, md: 1 }}",
+			"><p class=\"num text-hero-num\">{network.epoch}</p>",
+			"<Card title=\"Who's earning this epoch\" headingLevel={3} id=\"gallery-proposers\">",
+			"caption=\"Who's earning this epoch\"",
+			"{#if EPOCH_REWARDS_ENABLED}",
+			"<section aria-labelledby=\"gallery-epoch-stepper\">",
+			"<h2 id=\"gallery-epoch-stepper\" class=\"mb-4 text-h2\">EpochStepper</h2>",
+			"<Card title=\"Current epoch \u00b7 URL sync\" headingLevel={3} id=\"gallery-current-epoch\">",
+			"<EpochStepper",
+			"bind:epoch={currentEpoch}",
+			"rangeLabel={epochRange}",
+			"id=\"gallery-epoch-current\"",
+			"<p class=\"mt-2 text-label text-ink-muted\">Selected: {currentEpoch}</p>",
+			"<Card title=\"First epoch\" headingLevel={3} id=\"gallery-first-epoch\">",
+			"bind:epoch={firstEpoch}",
+			"id=\"gallery-epoch-first\"",
+			"<p class=\"mt-2 text-label text-ink-muted\">Selected: {firstEpoch}</p>",
+			"<Card title=\"Epoch without jump\" headingLevel={3} id=\"gallery-simple-epoch\">",
+			"bind:epoch={simpleEpoch}",
+			"id=\"gallery-epoch-simple\"",
+			"<p class=\"mt-2 text-label text-ink-muted\">Selected: {simpleEpoch}</p>",
+			"{ value: '12', label: '12 epochs' },",
+			"{ value: '26', label: '26 epochs' },",
+			">Selected: {selectedRange === 'all' ? 'All' : `${selectedRange} epochs`}</span",
+			"title=\"APR by epoch\"",
+			"summary=\"Network APR by epoch, with the offline-stake event marked at epoch 102.\"",
+			"x={{ kind: 'band', values: shownApr.map((row) => row.epoch) }}",
+			"annotations={annotationsFor('apr', 'epoch')}",
+			"{ value: '26', label: '26 epochs' }",
+			"points={shownApr.map((row) => ({ x: row.epoch, y: row.apr }))}",
+			"summary=\"Produced blocks exceeded stake-weighted expectations, reaching 148% in epoch 102.\"",
+			"x={{ kind: 'band', values: blockHistory.map((row) => row.epoch) }}",
+			"annotations={annotationsFor('blocksVsExpected', 'epoch')}",
+			"x: row.epoch,",
+			"title=\"Blocks vs expected (illustrative low epoch)\"",
+			"summary=\"Synthetic example: epoch 99 is below 85% of expected blocks, demonstrating the warning style.\"",
+			"x={{ kind: 'band', values: illustrativeLowBlocks.map((row) => row.epoch) }}",
+			"label: 'Synthetic low epoch',",
+			"'Illustrative data: epoch 99 was changed to 12,000 blocks to demonstrate a ratio below 85%.',",
+			"summary=\"Network APR by epoch.\""
+		]
+	},
+	"src/lib/faqData.ts": {
+		"tag": "n/a",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			".map(({ realtime, ...base }) => ({ ...base, ...(!EPOCH_REWARDS_ENABLED && realtime) }))"
+		]
+	},
+	"src/routes/(site)/+page.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import { epochHomeData } from '$lib/epochRewards';",
+			"import { HomeRewards } from '$lib/epochRewards/components';",
+			"let epoch = $derived(epochHomeData(data));",
+			"let flow = $derived(epoch ? 'flex flex-col' : 'grid md:grid-cols-2');",
+			"{#if epoch}",
+			"initial={epoch.rewards}",
+			"currentEpoch={epoch.currentEpoch}",
+			"initialEpoch={epoch.rewardsEpoch}",
+			"<div class=\"min-w-0 {epoch ? 'lg:col-span-4' : 'lg:col-span-12'} md:col-span-2 {flow} gap-bento\">"
+		]
+	},
+	"src/lib/server/httpCache.ts": {
+		"tag": "n/a",
+		"lines": ["epochs: Object.freeze({ sMaxAge: 300, staleWhileRevalidate: 3600 }),"]
+	},
+	"src/routes/api/epochs/+server.ts": {
+		"tag": "n/a",
+		"lines": [
+			"interface EpochData {",
+			"epoch_number: number;",
+			"epoch_start: string;",
+			"epoch_end: string;",
+			"interface EpochResponse {",
+			"epochs: EpochData[];",
+			"current_epoch?: number | string | null;",
+			"const data: EpochResponse = await withDeadline(async (signal) => {",
+			"'https://api.voirewards.com/proposers/index_main_3.php?action=epoch-detail',",
+			"throw new Error('Failed to fetch epoch data');",
+			"epochs: (Array.isArray(data.epochs) ? data.epochs : []).map((epoch) => ({",
+			"...epoch,",
+			"epoch_number: Number(epoch.epoch_number),",
+			"reward: Number(epoch.reward),",
+			"online_stake: Number(epoch.online_stake),",
+			"ballast_stake: Number(epoch.ballast_stake),",
+			"eligible_online_stake: Number(epoch.eligible_online_stake),",
+			"apr: Number(epoch.apr)",
+			"current_epoch: Number(data.current_epoch)",
+			"!Array.isArray(data.epochs) ||",
+			"(typeof data.current_epoch !== 'number' &&",
+			"(typeof data.current_epoch !== 'string' || data.current_epoch.trim() === '')) ||",
+			"!Number.isFinite(Number(data.current_epoch))",
+			": publicCache(CACHE_TTL.epochs.sMaxAge, CACHE_TTL.epochs.staleWhileRevalidate)",
+			"console.error('Error fetching epoch data:', error);",
+			"return json({ error: 'Failed to fetch epoch data' }, { status: 500 });"
+		]
+	},
+	"src/lib/server/loaded.ts": {
+		"tag": "n/a",
+		"lines": ["// by the epoch-rewards half it starts, so neither imports the other's internals."]
+	},
+	"src/routes/(site)/analytics/+page.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import RealtimeTestingBadge from '$lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte';",
+			"PastWeeklyRewards,",
+			"import { epochAnalytics, pastEpochAnalytics } from '$lib/epochRewards/client';",
+			"EpochAccountsChart,",
+			"EpochAnalyticsLede,",
+			"EpochAprChart,",
+			"} from '$lib/epochRewards/components';",
+			"const epochs = epochAnalytics();",
+			"const pastEpochs = pastEpochAnalytics();",
+			"// The epoch read starts first, as it did when one model held every resource.",
+			"void epochs?.load();",
+			"void pastEpochs?.load();",
+			"content={epochs",
+			"{#if epochs}<EpochAnalyticsLede />{/if}",
+			"{#if epochs}<EpochAprChart model={epochs} />{/if}",
+			"{#if pastEpochs}<PastWeeklyRewards model={pastEpochs} />{/if}",
+			"caption: `Daily real-time block rewards paid to block proposers in VOI, last 30 UTC days. Today (UTC) is in progress. Days before real-time block rewards started show 0.${epochs ? ' Epoch rewards are separate and not included.' : ''}`",
+			"{#snippet actions()}<RealtimeTestingBadge />{/snippet}",
+			"{#if epochs}<EpochAccountsChart model={epochs} />{/if}",
+			"{#if epochs}",
+			"resource={$epochs?.epochs ?? null}",
+			"loading={$epochs?.busy ?? true}",
+			"onretry={() => void epochs.retry()}"
+		]
+	},
+	"src/lib/server/home.ts": {
+		"tag": "n/a",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED, type EpochHomeData, type EpochResponse } from '$lib/epochRewards';",
+			"import { startEpochHome } from '$lib/epochRewards/home.server';",
+			"/** The epoch fields are absent when epoch rewards are switched off. */",
+			"export type DashboardData = HomeBase & Partial<EpochHomeData>;",
+			"export type RewardRows = EpochResponse;",
+			"// The epoch reads start first, as they always have; with epoch rewards off there are none.",
+			"const epoch = EPOCH_REWARDS_ENABLED ? startEpochHome({ url, now, startedAt, read }) : undefined;",
+			"const loaded = await epoch;",
+			"...(loaded && { currentEpoch: loaded.currentEpoch, rewardsEpoch: loaded.rewardsEpoch }),"
+		]
+	},
+	"src/lib/utils.ts": {
+		"tag": "n/a",
+		"lines": [
+			"export const getTokensByEpoch = async (epoch: number) => {",
+			"// tokens = 3000000 for epoch 1",
+			"return Math.round(a * Math.pow(r, epoch - 1));",
+			"// Cap at 7200 blocks (maximum possible in an epoch)"
+		]
+	},
+	"src/lib/network/view.ts": {
+		"tag": "n/a",
+		"lines": ["// Chart helpers the analytics page and the module's epoch charts share."]
+	},
+	"src/lib/network/blockRewards.ts": {
+		"tag": "switched",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			"return `Real-time block rewards paid to block proposers, in VOI per UTC day over the last ${rows.length} UTC ${rows.length === 1 ? 'day' : 'days'}, totalling ${comma(total, 2)} VOI. Today (UTC) is still in progress${EPOCH_REWARDS_ENABLED ? ', and epoch rewards are not included' : ''}.`;"
+		]
+	},
+	"src/lib/data/chartEvents.ts": {
+		"tag": "n/a",
+		"lines": [
+			"epochs?: number[];",
+			"epochs: [102],",
+			"axis: 'epoch' | 'date'",
+			".filter((event) => event.charts.includes(chart) && (axis === 'date' || event.epochs?.length))",
+			"const epochs = event.epochs ?? [];",
+			": epochs.length === 1",
+			"? epochs[0]",
+			": [epochs[0], epochs[epochs.length - 1]],"
+		]
+	},
+	"src/lib/home/names.ts": {
+		"tag": "n/a",
+		"lines": ["// Missing results must also be eligible for the next epoch load or Refresh."]
+	},
+	"src/lib/data/types.ts": {
+		"tag": "n/a",
+		"lines": [
+			"complete_epoch?: boolean;",
+			"frequency?: string; // daily, weekly, monthly, once -- once if undefined"
+		]
+	},
+	"src/lib/rewards/blockRewardForecast.ts": {
+		"tag": "n/a",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			"export const FORECAST_ASSUMPTIONS = `Assumes this balance and total online stake stay the same, the account stays registered, ${EPOCH_REWARDS_ENABLED ? 'real-time block rewards stay funded, ' : ''}and blocks keep their recent pace. Each round's proposer is picked in proportion to stake.`;"
+		]
+	},
+	"src/lib/home/headline.ts": {
+		"tag": "n/a",
+		"lines": [
+			"* The value is the current online stake from epoch-detail; the streamed",
+			"* Without the epoch value (`current` undefined) the last daily average stands in,"
+		]
+	},
+	"src/lib/data/faq.json": {
+		"tag": "n/a",
+		"lines": [
+			"\"answer\": \"The Voi Staking Program is a key initiative designed to incentivize early participation and long-term commitment to the Voi network. It offers two main ways to earn rewards:\\n\\n1. Locking up tokens: By locking VOI tokens in a special contract, you can earn bonus rewards through an airdrop. The bonus depends on when you stake (earlier weeks offer higher rewards) and how long you lock up (longer periods provide higher bonus rates).\\n\\n2. Staking for network security: By staking your locked and bonus tokens on a node, you contribute to network security and earn block rewards.\\n\\nKey features include:\\n- Exclusive access through partner exchanges\\n- Incentivized early lockup with decreasing weekly bonuses\\n- Flexible lockup durations (1-18 months)\\n- Weekly cap of 50 million tokens with an overflow mechanism\\n- Immediate bonus and block rewards\\n\\nThe program started on September 30th, following the exchange listings on September 26th. For detailed information and participation instructions, refer to the [Voi Staking Guide](https://medium.com/@voifoundation/staking-program-how-to-guide-382ea5085dab).\","
+		]
+	},
+	"src/lib/rewards/transition.ts": {
+		"tag": "n/a",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			"/** First instant of real-time-only rewards: the end of the final weekly epoch (2026-12-02 to 2026-12-08). */",
+			"? 'Weekly rewards end December 8. To keep earning, your account must be eligible for real-time rewards.'",
+			": 'Weekly rewards have ended. Only accounts eligible for real-time rewards earn now.';",
+			"/** Once weekly rewards are disabled, stale clocks cannot restore transition copy. */",
+			"return EPOCH_REWARDS_ENABLED ? transitionPhase(now) : 'after';",
+			"return warning ? 'warning' : EPOCH_REWARDS_ENABLED && !dismissed ? 'notice' : null;"
+		]
+	},
+	"src/lib/rewards/blockRewardLabels.ts": {
+		"tag": "switched",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			"// Testing labels follow the epoch-rewards switch.",
+			"export const REALTIME_BLOCK_REWARDS_TESTING = EPOCH_REWARDS_ENABLED;"
+		]
+	},
+	"src/lib/rewards/blockRewardStatus.ts": {
+		"tag": "switched",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			"contract: EPOCH_REWARDS_ENABLED",
+			"? \"This contract's program can't register for real-time block rewards yet. Epoch rewards continue until it is upgraded.\"",
+			"export const BLOCK_REWARDS_PAUSED_TEXT = EPOCH_REWARDS_ENABLED",
+			"? 'Real-time block rewards are paused while they are in testing. Epoch rewards continue until testing is complete.'"
+		]
+	},
+	"src/lib/types/reports.types.ts": {
+		"tag": "n/a",
+		"lines": [
+			"weekly_staking_rewards_voi: string;",
+			"weekly_observations: { observations: string };",
+			"export interface WeeklyReport {"
+		]
+	},
+	"src/lib/utils/epoch-utils.ts": {
+		"tag": "n/a",
+		"lines": ["export function getCurrentEpoch(currentDate: Date, startDate: Date): number {"]
+	},
+	"src/lib/ds/WalletOverview/WalletOverview.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import type { WalletEpoch } from '$lib/epochRewards';",
+			"import { walletEpochView } from '$lib/epochRewards/client';",
+			"import { WalletEpochCard, WalletEpochChart } from '$lib/epochRewards/components';",
+			"current: WalletEpoch | null;",
+			"// The epoch card and chart, or null when epoch rewards are off.",
+			"const epoch = $derived(walletEpochView(summary));",
+			"<Card title=\"Node health\" span={{ lg: epoch ? 5 : 8 }} actions={healthStatus}>",
+			"{#if epoch}<WalletEpochCard summary={epoch} {current} {historyState} {price} {onrefresh} />",
+			"<WalletEpochChart summary={epoch} {historyState} {asOf} {onrefresh} />{/if}"
+		]
+	},
+	"src/routes/(site)/how_to_node/+page.svelte": {
+		"tag": "switched",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			"{EPOCH_REWARDS_ENABLED",
+			"? 'Node Runners earn epoch rewards in proportion to the blocks they propose.'",
+			"? 'Explore potential epoch and real-time block rewards for the amount you plan to stake.'"
+		]
+	},
+	"src/routes/(site)/how_to_node/guides.ts": {
+		"tag": "n/a",
+		"lines": ["'Can **Locked** or Non-vested Voi tokens earn epoch rewards?',"]
+	},
+	"src/lib/ds/index.ts": {
+		"tag": "n/a",
+		"lines": ["export { RealtimeTestingBadge } from './RealtimeTestingBadge';"]
+	},
+	"src/lib/wallet/rewards.ts": {
+		"tag": "n/a",
+		"lines": [
+			"import type { EpochRewardsState } from '$lib/epochRewards';",
+			"/** The rewards tab's sources; the epoch ones are present only while epoch rewards are on. */",
+			"} & Partial<EpochRewardsState>;"
+		]
+	},
+	"src/lib/ds/WalletContractsPanel/WalletContractsPanel.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import type { WalletEpoch } from '$lib/epochRewards';",
+			"current: WalletEpoch | null;"
+		]
+	},
+	"src/lib/component/CalculatorComponent.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import { epochCalculator } from '$lib/epochRewards/client';",
+			"import { EpochEstimate, EpochNodeCost, EpochSchedule } from '$lib/epochRewards/components';",
+			"const epochCalc = epochCalculator();",
+			"void epochCalc?.load(address ?? '');",
+			"epochCalc?.dispose();",
+			"aria-label={epochCalc ? 'Cost and price' : 'Price'}",
+			"<h2 class=\"text-h2\">{epochCalc ? 'Cost and price' : 'Price'}</h2>",
+			"{#if epochCalc}<EpochNodeCost bind:cost={nodeCost} />{/if}",
+			"class=\"space-y-3 {epochCalc || (priceSource.error && !useCustomPrice)",
+			"{#if epochCalc}<EpochEstimate",
+			"calc={epochCalc}",
+			"{#if !epochCalc}<CalculatorDisclaimer wording=\"block\" />{/if}",
+			"{#if epochCalc}<EpochSchedule calc={epochCalc} />{/if}"
+		]
+	},
+	"src/lib/wallet/vesting.ts": {
+		"tag": "n/a",
+		"lines": [
+			"/** Epoch seconds. Zero-lockup contracts vest from funding, without a delay offset. */"
+		]
+	},
+	"src/lib/component/calculatorBlockRewards.ts": {
+		"tag": "switched",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			"return `\u2248 ${shown} a year${EPOCH_REWARDS_ENABLED ? ' while funded' : ''}`;"
+		]
+	},
+	"src/lib/wallet/transactionExport.ts": {
+		"tag": "n/a",
+		"lines": ["| 'epoch-reward'", "'epoch-reward',", "? 'epoch-reward'"]
+	},
+	"src/lib/ds/WalletBlockRewards/WalletBlockRewards.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import RealtimeTestingBadge from '../RealtimeTestingBadge/RealtimeTestingBadge.svelte';",
+			"<RealtimeTestingBadge /><Button variant=\"soft\" onclick={() => refresh()}",
+			"Forecast shows rewards while funded."
+		]
+	},
+	"src/routes/(site)/HomeTop.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			"import { epochHomeData } from '$lib/epochRewards';",
+			"import { EpochAprLede, HomeEpochHeadline, HomeEpochTiles } from '$lib/epochRewards/components';",
+			"let epoch = $derived(epochHomeData(data));",
+			"const fourth = $derived(Boolean(epoch) || !EPOCH_REWARDS_ENABLED);",
+			"{#if epoch}<EpochAprLede {epoch} />{/if}",
+			"{#if !EPOCH_REWARDS_ENABLED}<HomeRealtimeApr />{/if}",
+			"{#if epoch}<HomeEpochHeadline {epoch} onretry={retry} />{/if}",
+			"{...onlineStakeTile(epoch?.currentStake)}",
+			"{...onlineStakeTile(epoch?.currentStake, stake)}",
+			"{#if epoch}<HomeEpochTiles {epoch} onlineCount={data.onlineCount} onretry={retry} />{:else}"
+		]
+	},
+	"src/lib/wallet/load.ts": {
+		"tag": "n/a",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED, type WalletEpoch } from '$lib/epochRewards';",
+			"import { startWalletEpochs } from '$lib/epochRewards/client';",
+			"/** null when epoch rewards are off. */",
+			"current: WalletEpoch | null;",
+			"history: WalletEpoch[];",
+			"const epochs = EPOCH_REWARDS_ENABLED ? startWalletEpochs(force) : null;",
+			"epochs?.ranges() ?? null",
+			"dates && epochs ? epochs.live(dates, stake) : null",
+			"const history = dates && epochs ? await epochs.history(dates) : null;",
+			"// With epoch rewards off there are no epoch rows to date the data: it is as of this load."
+		]
+	},
+	"src/lib/ds/RealtimeTestingBadge/index.ts": {
+		"tag": "n/a",
+		"lines": ["export { default as RealtimeTestingBadge } from './RealtimeTestingBadge.svelte';"]
+	},
+	"src/routes/(site)/HomeBlockRewards.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import RealtimeTestingBadge from '$lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte';",
+			"<RealtimeTestingBadge /><Button variant=\"soft\" onclick={refresh}"
+		]
+	},
+	"src/lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import { REALTIME_BLOCK_REWARDS_TESTING } from '$lib/rewards/blockRewardLabels';",
+			"{#if REALTIME_BLOCK_REWARDS_TESTING}<StatusPill tone=\"info\" label=\"Testing\" />{/if}"
+		]
+	},
+	"src/lib/ds/Header/badge.ts": {
+		"tag": "n/a",
+		"lines": [
+			"epoch",
+			"epoch?: number;",
+			"return epoch === undefined",
+			": `Epoch ${epoch} live \u00b7 block ${comma(round)}`;"
+		]
+	},
+	"src/lib/ds/WalletContracts/WalletContracts.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED, type WalletEpoch } from '$lib/epochRewards';",
+			"current: WalletEpoch | null;",
+			"header: 'Blocks this epoch',",
+			"...(EPOCH_REWARDS_ENABLED ? [blocksColumn] : []),",
+			"{#if EPOCH_REWARDS_ENABLED}<div>",
+			"<dt class=\"text-ink-muted\">Blocks this epoch</dt>"
+		]
+	},
+	"src/routes/(site)/+layout.svelte": {
+		"tag": "n/a",
+		"lines": ["import { headerEpoch } from '$lib/epochRewards';", "epoch={headerEpoch(page.data)}"]
+	},
+	"src/lib/ds/Header/Header.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"epoch",
+			"}: { variant: 'hero' | 'bar'; current: NavKey | null; epoch?: number } = $props();",
+			"<FreshnessBadge {variant} {epoch} />"
+		]
+	},
+	"src/lib/ds/Header/FreshnessBadge.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import { liveEpoch } from '$lib/epochRewards';",
+			"let { variant, epoch }: { variant: 'hero' | 'bar'; epoch?: number } = $props();",
+			"let clientEpoch: number | undefined = $state();",
+			"clientEpoch = liveEpoch(new Date());",
+			"{badgeText({ status, round: $chainStatus.round, seconds, variant, epoch: epoch ?? clientEpoch })}"
+		]
+	},
+	"src/routes/(site)/calculator/+page.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards';",
+			"{EPOCH_REWARDS_ENABLED"
+		]
+	},
+	"src/lib/wallet/summary.ts": {
+		"tag": "n/a",
+		"lines": [
+			"EPOCH_REWARDS_ENABLED,",
+			"type WalletEpoch,",
+			"type WalletEpochSummary",
+			"} from '$lib/epochRewards';",
+			"import { summarizeWalletEpochs } from '$lib/epochRewards/client';",
+			"export type { EpochSummary, WalletEpoch } from '$lib/epochRewards';",
+			"/** The epoch fields are absent when epoch rewards are off. */",
+			"export type WalletSummary = WalletSummaryBase & Partial<WalletEpochSummary>;",
+			"current: WalletEpoch | null;",
+			"history: WalletEpoch[];",
+			"...(EPOCH_REWARDS_ENABLED",
+			"? summarizeWalletEpochs({ accounts, online, stakedOnline, contractSet, current, history })"
+		]
+	},
+	"src/lib/ds/WalletRewards/WalletRewards.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import RealtimeTestingBadge from '../RealtimeTestingBadge/RealtimeTestingBadge.svelte';",
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards';",
+			"createEpochRewardsState,",
+			"epochRewardReaders,",
+			"type EpochRewardsState",
+			"} from '$lib/epochRewards/client';",
+			"import { WalletEpochPayouts, WalletEpochRewards } from '$lib/epochRewards/components';",
+			"// The epoch sources and their readers, or null when epoch rewards are off.",
+			"const epoch = EPOCH_REWARDS_ENABLED ? createEpochRewardsState() : null;",
+			"const epochReaders = epochRewardReaders(epoch);",
+			"let pastPayouts: Pick<EpochRewardsState, 'payouts'> = $state({ payouts: { state: 'loading' } });",
+			"// Today's start order: epochs, payouts, daily, account, eligible, dailyStake, supply.",
+			"...(epochReaders && { epochs: epochReaders.epochs }),",
+			"epochReaders?.payouts ??",
+			"...(epochReaders && { eligible: epochReaders.eligible }),",
+			"...(epochReaders && { supply: epochReaders.supply })",
+			"{#if epoch}<WalletEpochRewards",
+			"{epoch}",
+			"<WalletEpochPayouts epoch={epoch ?? pastPayouts} {at} {retry} />",
+			"<RealtimeTestingBadge /><Button variant=\"soft\" onclick={() => refreshBlock()}",
+			"{FORECAST_ASSUMPTIONS}{fundingPaused ? ' Forecasts show rewards while funded.' : ''}"
+		]
+	},
+	"src/lib/ds/Tabs/hash.ts": {
+		"tag": "n/a",
+		"lines": ["epochs: 'rewards',"]
+	},
+	"src/lib/component/ConsensusDetails.svelte": {
+		"tag": "switched",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			"{EPOCH_REWARDS_ENABLED",
+			"? 'This account is participating in consensus and can earn epoch rewards. Click the voting status button for more details.'",
+			"? 'This account is not participating in consensus. To earn epoch rewards, you need to register a participation key.'"
+		]
+	},
+	"src/lib/component/TransactionExportPanel.svelte": {
+		"tag": "switched",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			"REALTIME_BLOCK_REWARDS_TESTING,",
+			"'epoch-reward',",
+			"value: 'epoch-reward',",
+			"label: EPOCH_REWARDS_ENABLED ? 'Epoch rewards' : 'Past weekly epoch rewards'",
+			"label: `${REALTIME_BLOCK_REWARDS_TITLE}${REALTIME_BLOCK_REWARDS_TESTING ? ' (testing)' : ''}`",
+			"close-outs are included. {EPOCH_REWARDS_ENABLED ? 'Epoch rewards' : 'Past weekly rewards'}"
+		]
+	},
+	"src/lib/component/NodeComponent.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards';",
+			"import { loadNodeEpochRewards, projectEpochRewards } from '$lib/epochRewards/client';",
+			"import type { NodeEpochRewards } from '$lib/epochRewards/client';",
+			"let nodeEpoch: NodeEpochRewards = { rewardStake: 0, epochRewards: [] };",
+			"if (EPOCH_REWARDS_ENABLED) {",
+			"const epochResult = await loadNodeEpochRewards(supply, () => requestId !== nodeRequestId);",
+			"if (!epochResult) {",
+			"nodeEpoch = epochResult;",
+			"// Calculate estimated rewards using epoch rewards",
+			"if (EPOCH_REWARDS_ENABLED)",
+			"} = projectEpochRewards({",
+			"...nodeEpoch",
+			"{#if EPOCH_REWARDS_ENABLED}",
+			">Avg Blocks per week:</span"
+		]
+	},
+	"src/lib/component/CalculatorDisclaimer.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"// The calculator's caveats: worded for the epoch estimate when it shows, else for the",
+			"let { wording }: { wording: 'epoch' | 'block' } = $props();",
+			"{#if wording === 'epoch'}",
+			"<p>* Calculations assume current network conditions and weekly compounding of rewards.</p>"
+		]
+	},
+	"src/lib/component/CalculatorBlockRewards.svelte": {
+		"tag": "n/a",
+		"lines": [
+			"import RealtimeTestingBadge from '$lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte';",
+			"<RealtimeTestingBadge />"
+		]
+	}
+}

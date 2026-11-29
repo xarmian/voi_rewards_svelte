@@ -3,6 +3,8 @@
 	import { SearchBox } from '$lib/ds/SearchBox';
 	import { StatTile } from '$lib/ds/StatTile';
 	import { comma, MISSING } from '$lib/ds/format';
+	import HomeRealtimeApr from './HomeRealtimeApr.svelte';
+	import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';
 	import { epochHomeData } from '$lib/epochRewards';
 	import { EpochAprLede, HomeEpochHeadline, HomeEpochTiles } from '$lib/epochRewards/components';
 	import { onlineStakeTile, priceTile } from '$lib/home/headline';
@@ -12,10 +14,11 @@
 		void invalidateAll();
 	};
 	let epoch = $derived(epochHomeData(data));
-	// Without the epoch tiles, the three remaining tiles share the row.
-	let tileSpan = $derived(epoch ? 'lg:col-span-3' : 'lg:col-span-4');
+	const fourth = $derived(Boolean(epoch) || !EPOCH_REWARDS_ENABLED);
+	// Without a fourth tile, the three remaining tiles share the row.
+	const tileSpan = $derived(fourth ? 'lg:col-span-3' : 'lg:col-span-4');
 	// In the two-column tablet grid, the last of three tiles takes the full row.
-	let priceSpan = $derived(epoch ? 'md:col-span-1' : 'md:col-span-2');
+	const priceSpan = $derived(fourth ? 'md:col-span-1' : 'md:col-span-2');
 </script>
 
 <div
@@ -40,6 +43,7 @@
 </div>
 
 <div class="container-page relative -mt-[60px] grid gap-bento md:grid-cols-2 lg:grid-cols-12">
+	{#if !EPOCH_REWARDS_ENABLED}<HomeRealtimeApr />{/if}
 	{#if epoch}<HomeEpochHeadline {epoch} onretry={retry} />{/if}
 	<div class="grid min-w-0 md:col-span-1 {tileSpan}">
 		{#await data.onlineStake}

@@ -52,3 +52,33 @@ export function weekSeries(rows: NetworkBlockRewardDay[], now: Date): number[] {
 export function voiFigure(value: number): string {
 	return value > 0 && value < 0.01 ? '<0.01' : compact(value, 2);
 }
+
+import {
+	calculatorBlockRewardInputs,
+	CALCULATOR_BLOCK_REWARD_SOURCES,
+	type CalculatorBlockRewardsState
+} from '$lib/component/calculatorBlockRewards';
+import { BLOCK_REWARD_MIN_MICROVOI } from '$lib/rewards/blockRewardConstants';
+
+export type RealtimeApr =
+	| { kind: 'loading' | 'error' | 'paused' }
+	| { kind: 'ready'; apr: number; asOf: number; stale: boolean };
+
+/** A network estimate for eligible balances, using the calculator's yearly forecast. */
+export function realtimeApr(sources: CalculatorBlockRewardsState): RealtimeApr {
+	if (CALCULATOR_BLOCK_REWARD_SOURCES.some((key) => sources[key].state === 'loading'))
+		return { kind: 'loading' };
+	if (sources.funding.value?.funding === 'paused') return { kind: 'paused' };
+	if (sources.funding.state === 'error' || sources.funding.value?.funding !== 'funded')
+		return { kind: 'error' };
+	const inputs = calculatorBlockRewardInputs(BLOCK_REWARD_MIN_MICROVOI / 1e6, sources);
+	if (inputs.kind !== 'ready') return { kind: 'error' };
+	const apr = (inputs.year.expectedMicroVoi / inputs.stake) * 100;
+	if (!Number.isFinite(apr)) return { kind: 'error' };
+	return {
+		kind: 'ready',
+		apr,
+		asOf: Math.min(...CALCULATOR_BLOCK_REWARD_SOURCES.map((key) => sources[key].asOf!)),
+		stale: CALCULATOR_BLOCK_REWARD_SOURCES.some((key) => sources[key].state === 'stale')
+	};
+}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';
+
 	import { goto } from '$app/navigation';
 	import { Button } from '$lib/ds/Button';
 	import { Card } from '$lib/ds/Card';
@@ -39,8 +41,10 @@
 		<h1 class="text-display">Run a node</h1>
 		<p class="mt-4 text-lede">Set up. Estimate. Check.</p>
 		<p class="mt-4 text-body text-ink-muted">
-			Node Runners earn epoch rewards in proportion to the blocks they propose. Block proposals are
-			a key part of the Voi consensus mechanism.
+			{EPOCH_REWARDS_ENABLED
+				? 'Node Runners earn epoch rewards in proportion to the blocks they propose.'
+				: 'Node runners earn a real-time block reward for each block they propose while their account is eligible.'}
+			Block proposals are a key part of the Voi consensus mechanism.
 		</p>
 	</header>
 
@@ -60,7 +64,9 @@
 				<Chip label="2" />
 				<h2 class="mt-3 text-h2">Estimate rewards</h2>
 				<p class="mt-3 text-body text-ink-muted">
-					Explore potential epoch and real-time block rewards for the amount you plan to stake.
+					{EPOCH_REWARDS_ENABLED
+						? 'Explore potential epoch and real-time block rewards for the amount you plan to stake.'
+						: 'Explore potential real-time block rewards for the amount you plan to stake.'}
 				</p>
 				<Button href="/calculator" variant="soft" class="mt-4">Open rewards calculator</Button>
 			</Card>

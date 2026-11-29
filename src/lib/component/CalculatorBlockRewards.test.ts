@@ -38,7 +38,7 @@ const AS_OF = Date.parse('2026-11-16T12:00:00Z');
 const ready = <T>(value: T) => ({ state: 'ready' as const, value, asOf: AS_OF });
 const OUT_OF_RANGE = 'No real-time block rewards: stake must be between 30,000 and 70,000,000 VOI.';
 const FEE_NOTE =
-	'Requires going online with the 2 VOI incentive fee. Staking contracts cannot pay it.';
+	'Requires going online with the 2 VOI incentive fee. Older staking contract programs cannot pay it.';
 const ERROR = 'Real-time block reward estimates are unavailable.';
 const TILES = [
 	'Daily',

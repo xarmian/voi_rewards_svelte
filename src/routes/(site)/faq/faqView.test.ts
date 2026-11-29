@@ -4,14 +4,27 @@ import { copyUrl, filterGroups, resolveHash, slugify, visibleAfterResolve } from
 
 const flatten = (groups: Record<string, FAQItem[]>) => Object.values(groups).flat();
 const examples: FAQItem[] = [
-	{ question: 'Running a Node?', answer: 'Use a FAST machine.', category: 'Nodes', sort: 1 },
+	{
+		question: 'Running a Node?',
+		anchor: 'running-a-node-',
+		answer: 'Use a FAST machine.',
+		category: 'Nodes',
+		sort: 1
+	},
 	{
 		question: 'Wallet setup?',
+		anchor: 'wallet-setup-',
 		answer: 'Keep your recovery phrase safe.',
 		category: 'Wallets',
 		sort: 2
 	},
-	{ question: 'Node costs?', answer: 'Check hosting prices.', category: 'Nodes', sort: 3 }
+	{
+		question: 'Node costs?',
+		anchor: 'node-costs-',
+		answer: 'Check hosting prices.',
+		category: 'Nodes',
+		sort: 3
+	}
 ];
 
 describe('legacy slugs and hash resolution', () => {
@@ -125,8 +138,8 @@ describe('visibleAfterResolve', () => {
 });
 
 it('copies the full URL with the legacy slug', () => {
-	for (const { question } of faqData) {
-		expect(copyUrl('https://example.test', '/faq', question)).toBe(
+	for (const { question, anchor } of faqData) {
+		expect(copyUrl('https://example.test', '/faq', anchor)).toBe(
 			`https://example.test/faq#${slugify(question)}`
 		);
 	}

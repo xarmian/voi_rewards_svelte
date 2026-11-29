@@ -13,7 +13,7 @@ export function resolveHash(items: FAQItem[], hash: string): FAQItem | null {
 		return null;
 	}
 	if (!slug) return null;
-	return items.find((item) => slugify(item.question) === slug) ?? null;
+	return items.find((item) => item.anchor === slug) ?? null;
 }
 
 export function filterGroups(
@@ -47,6 +47,6 @@ export function visibleAfterResolve(
 	return { faq, ...filters };
 }
 
-export function copyUrl(origin: string, pathname: string, question: string): string {
-	return `${origin}${pathname}#${slugify(question)}`;
+export function copyUrl(origin: string, pathname: string, anchor: string): string {
+	return `${origin}${pathname}#${anchor}`;
 }

@@ -1,3 +1,4 @@
+import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';
 import { comma, MISSING } from '$lib/ds/format';
 import {
 	BLOCK_REWARD_MAX_MICROVOI,
@@ -50,7 +51,7 @@ export type CalculatorBlockRewardInputs =
 	  };
 
 export const OUT_OF_RANGE_TEXT = `No real-time block rewards: stake must be between ${comma(BLOCK_REWARD_MIN_MICROVOI / 1e6)} and ${comma(BLOCK_REWARD_MAX_MICROVOI / 1e6)} VOI.`;
-export const BLOCK_REWARD_FEE_NOTE = `Requires going online with the ${comma(INCENTIVE_KEYREG_FEE / 1e6)} VOI incentive fee. Staking contracts cannot pay it.`;
+export const BLOCK_REWARD_FEE_NOTE = `Requires going online with the ${comma(INCENTIVE_KEYREG_FEE / 1e6)} VOI incentive fee. Older staking contract programs cannot pay it.`;
 
 /**
  * Forecasts for a stake in VOI, assuming a registered account. As on the wallet pages, the
@@ -98,5 +99,5 @@ export function calculatorBlockRewardInputs(
 export function rateText(year: Forecast, stakeMicroVoi: number): string {
 	const rate = (year.expectedMicroVoi / stakeMicroVoi) * 100;
 	const shown = stakeMicroVoi > 0 && Number.isFinite(rate) ? `${rate.toFixed(2)}%` : MISSING;
-	return `≈ ${shown} a year while funded`;
+	return `≈ ${shown} a year${EPOCH_REWARDS_ENABLED ? ' while funded' : ''}`;
 }

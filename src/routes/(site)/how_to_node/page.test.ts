@@ -10,12 +10,14 @@ vi.mock('$lib/faqData', () => ({
 	faqData: [
 		{
 			question: 'How do I get started running a node?',
+			anchor: 'how-do-i-get-started-running-a-node-',
 			answer: 'Setup answer.\n\nMore setup.',
 			category: 'Node Operation',
 			sort: 4
 		},
 		{
 			question: 'Can **Locked** or Non-vested Voi tokens earn epoch rewards?',
+			anchor: 'can-locked-or-non-vested-voi-tokens-earn-epoch-rewards-',
 			answer: '**Locked** answer.\n\nMore details.',
 			category: 'Staking',
 			sort: 13

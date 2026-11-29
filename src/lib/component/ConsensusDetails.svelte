@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';
 	import { onMount, onDestroy } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { getConsensusInfo } from '$lib/stores/accounts';
@@ -176,11 +177,13 @@
 			<p class="text-sm font-medium text-gray-700 dark:text-gray-300">{accountStatus}</p>
 		</div>
 		{#if accountStatus === 'Online'}
-			This account is participating in consensus and can earn epoch rewards. Click the voting status
-			button for more details.
+			{EPOCH_REWARDS_ENABLED
+				? 'This account is participating in consensus and can earn epoch rewards. Click the voting status button for more details.'
+				: 'This account is participating in consensus and earns real-time block rewards while it is eligible. Click the voting status button for more details.'}
 		{:else}
-			This account is not participating in consensus. To earn epoch rewards, you need to register a
-			participation key.
+			{EPOCH_REWARDS_ENABLED
+				? 'This account is not participating in consensus. To earn epoch rewards, you need to register a participation key.'
+				: 'This account is not participating in consensus. To earn real-time block rewards, register a participation key with the 2 VOI incentive fee.'}
 		{/if}
 	</InfoButton>
 	{#if accountStatus === 'Online' && consensusDetails}

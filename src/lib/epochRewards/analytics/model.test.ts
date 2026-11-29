@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import epochs from '$lib/network/fixtures/epochs.json';
-import { createEpochAnalytics } from './model';
+import { createEpochAnalytics, pastEpochAnalytics } from './model';
 
 const now = Date.parse('2026-11-06T12:00:00Z');
 function setup() {
@@ -15,6 +15,7 @@ it('reads the epoch stats once and publishes the series', async () => {
 	await model.load();
 	expect(fetcher).toHaveBeenCalledTimes(1);
 	expect(fetcher.mock.calls[0][0]).toBe('/api/epochs');
+	expect(pastEpochAnalytics({ fetch: fetcher })).toBeNull();
 	expect(fetcher.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
 	const state = get(model);
 	expect(state.busy).toBe(false);

@@ -25,7 +25,7 @@
 	import {
 		ineligibleNodeAccounts,
 		reasonsText,
-		transitionPhase,
+		rewardsPhase,
 		warningText
 	} from '$lib/rewards/transition';
 	import { WALLET_TABS } from '$lib/ds/Tabs/hash';
@@ -462,7 +462,7 @@
 						class="mb-4 flex flex-wrap items-center gap-2 rounded-ds-sm p-3 text-sm {toneClasses.warn}"
 					>
 						<span aria-hidden="true">{glyphs.warn.pill}</span><span
-							>{`${warningText(viewOwner === null ? 'This staking contract' : transitionWarning === viewOwner ? 'This account' : 'A staking contract on this account', transitionPhase(now))} ${reasonsText(transitionWarning.health!.eligibility!.status)}`}</span
+							>{`${warningText(viewOwner === null ? 'This staking contract' : transitionWarning === viewOwner ? 'This account' : 'A staking contract on this account', rewardsPhase(now))} ${reasonsText(transitionWarning.health!.eligibility!.status)}`}</span
 						>
 						<a
 							class="font-bold underline"

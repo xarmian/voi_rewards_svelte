@@ -42,3 +42,5 @@ export function walletSummaryUrl(address: string): string {
  * chunk and this pulls in the client rewards cache. A snapshot source swaps in here.
  */
 export const epochHistory: EpochHistorySource = liveEpochHistory;
+
+export const EPOCH_SNAPSHOT_URL = '/data/epoch-history.json';

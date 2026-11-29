@@ -3,6 +3,7 @@ import { render } from 'svelte/server';
 import HomeTop from './HomeTop.svelte';
 import type { DashboardData } from '$lib/server/home';
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
+vi.mock('$lib/epochRewards/config', () => ({ EPOCH_REWARDS_ENABLED: true }));
 function fixture(pending = false): DashboardData {
 	return {
 		page: 'dashboard',
@@ -72,6 +73,7 @@ it.each([false, true])(
 		const { body } = render(HomeTop, { props: { data: fixture(pending) } });
 		expect(body.match(/<h1\b/g)).toHaveLength(1);
 		expect(body).toContain('16.04%');
+		expect(body).not.toContain('Real-time APR');
 		expect(body).toContain('role="progressbar"');
 		expect(body).toContain('aria-valuemax="7"');
 		expect(body.match(/href="\/analytics"/g)).toHaveLength(3);
@@ -88,6 +90,23 @@ it.each([false, true])(
 		expect(body).not.toContain('>Try<');
 	}
 );
+it('fills the row with three tiles when the epoch payload is absent', () => {
+	const { page, chrome, markets, onlineStake, price, onlineCount } = fixture();
+	const data: DashboardData = { page, chrome, markets, onlineStake, price, onlineCount };
+	const { body } = render(HomeTop, { props: { data } });
+	const tiles = [...body.matchAll(/<div class="grid min-w-0 ([^"]+)"/g)].map(
+		([, classes]) => classes
+	);
+	expect(tiles).toEqual([
+		'md:col-span-1 lg:col-span-4',
+		'md:col-span-1 lg:col-span-4',
+		'md:col-span-2 lg:col-span-4'
+	]);
+	expect(body).toContain('Online stake');
+	expect(body).toContain('Online accounts');
+	expect(body).toContain('VOI price');
+	expect(body).not.toContain('Real-time APR');
+});
 it('shows a retry alert for a failed headline without a zero APR', () => {
 	const data = fixture();
 	data.headline = { state: 'error', message: 'Headline unavailable' };

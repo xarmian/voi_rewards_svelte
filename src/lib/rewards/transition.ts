@@ -1,3 +1,4 @@
+import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';
 import { BLOCK_REWARD_MIN_MICROVOI, BLOCK_REWARD_MAX_MICROVOI } from './blockRewardConstants';
 import { BLOCK_REWARD_REASON_SHORT, type BlockRewardStatus } from './blockRewardStatus';
 
@@ -63,3 +64,17 @@ export const BALANCE_RANGE = `${(BLOCK_REWARD_MIN_MICROVOI / 1e6).toLocaleString
 const balanceRange = BALANCE_RANGE.replace(' to ', ' and ');
 export const BALANCE_LABEL = `Balance between ${balanceRange}`;
 export const BALANCE_RULE = `Eligibility needs an account balance between ${balanceRange}.`;
+
+/** Once weekly rewards are disabled, stale clocks cannot restore transition copy. */
+export function rewardsPhase(now: number): TransitionPhase {
+	return EPOCH_REWARDS_ENABLED ? transitionPhase(now) : 'after';
+}
+export function bannerMode({
+	warning,
+	dismissed
+}: {
+	warning: boolean;
+	dismissed: boolean;
+}): 'warning' | 'notice' | null {
+	return warning ? 'warning' : EPOCH_REWARDS_ENABLED && !dismissed ? 'notice' : null;
+}

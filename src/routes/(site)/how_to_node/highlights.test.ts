@@ -9,6 +9,7 @@ const questions = [
 ] as const;
 const item = (question: string, answer: string): FAQItem => ({
 	question,
+	anchor: faqSlug(question),
 	answer,
 	category: 'Node Operation',
 	sort: 4

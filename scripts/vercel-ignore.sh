@@ -14,12 +14,12 @@ decide() {
 }
 
 # Docs/tests-only paths. Markdown under src/ and static/ is site content
-# (static/content/faq feeds the build), and generateFaqData.js and this script
-# drive the build, so changes to those always build.
+# (static/content/faq feeds the build). generateFaqData.js, its faqData.mjs module
+# and this script drive the build, so changes to those always build.
 is_skippable() {
 	case "$1" in
 		src/* | static/*) [[ "$1" == *.test.ts ]] ;;
-		scripts/generateFaqData.js | scripts/vercel-ignore.sh) return 1 ;;
+		scripts/generateFaqData.js | scripts/faqData.mjs | scripts/vercel-ignore.sh) return 1 ;;
 		*.md | *.test.ts | tests/* | .github/* | scripts/*) return 0 ;;
 		*) return 1 ;;
 	esac
