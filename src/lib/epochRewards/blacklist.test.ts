@@ -36,7 +36,11 @@ it.each([
 	['HTTP 500', () => new Response(null, { status: 500 })],
 	['a negative value', () => Response.json({ blacklist_balance_total: '-1' })],
 	['a non-finite value', () => Response.json({ blacklist_balance_total: 'x' })],
-	['a missing value', () => Response.json({})]
+	['a missing value', () => Response.json({})],
+	['a null value', () => Response.json({ blacklist_balance_total: null })],
+	['an empty string', () => Response.json({ blacklist_balance_total: '' })],
+	['a whitespace string', () => Response.json({ blacklist_balance_total: ' ' })],
+	['a boolean', () => Response.json({ blacklist_balance_total: false })]
 ])('rejects on %s and does not cache it', async (_, response) => {
 	vi.mocked(fetch).mockImplementationOnce(async () => response());
 	await expect(getBlacklistBalance()).rejects.toThrow();
