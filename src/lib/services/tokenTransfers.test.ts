@@ -1,5 +1,6 @@
 import dexLogs from '$lib/chain/fixtures/dexLogs.json';
 import { ABIType } from 'algosdk';
+import { FEE_SINK_ADDRESS } from '$lib/rewards/blockRewardConstants';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FungibleTokenType, LPToken } from '$lib/types/assets';
 import { algodClient, algodIndexer } from '$lib/utils/algod';
@@ -350,8 +351,117 @@ describe('fetchTokenTransfers', () => {
 				round: 10,
 				timestamp: 20,
 				note: 'close memo',
-				fee: 0
+				fee: 1000
 			}
+		]);
+	});
+	it('preserves the fee on an inner native payment sent by the wallet', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					id: 'root',
+					sender: 'other',
+					txType: 'appl',
+					innerTxns: [
+						{
+							id: 'inner',
+							sender: 'wallet',
+							txType: 'pay',
+							fee: 2000n,
+							paymentTransaction: { receiver: 'other', amount: 1_000_000n }
+						}
+					]
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, decimals: 6 },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([{ type: 'inner-payment', from: 'wallet', fee: 2000 }]);
+	});
+
+	it.each(['appl', 'axfer'])(
+		'includes only wallet-paid positive inner %s fees with root metadata',
+		async (txType) => {
+			query.do.mockResolvedValueOnce({
+				transactions: [
+					{
+						...transaction,
+						id: 'root',
+						sender: 'other',
+						txType: 'appl',
+						innerTxns: [
+							{
+								id: 'charged',
+								sender: 'wallet',
+								txType,
+								fee: 1000n,
+								confirmedRound: 99n,
+								roundTime: 99,
+								note: new TextEncoder().encode('inner memo')
+							},
+							{ id: 'free', sender: 'wallet', txType, fee: 0n },
+							{ id: 'other-paid', sender: 'other', txType, fee: 1000n }
+						]
+					}
+				]
+			});
+			const result = await fetchTokenTransfers({
+				token: { ...token, decimals: 6 },
+				walletId: 'wallet'
+			});
+			expect(result.transfers).toHaveLength(1);
+			expect(result.transfers[0]).toMatchObject({
+				from: 'wallet',
+				to: FEE_SINK_ADDRESS,
+				amount: '0.001',
+				type: 'fee',
+				transactionid: 'charged',
+				parentTxId: 'root',
+				round: 10,
+				timestamp: 20,
+				note: 'inner memo'
+			});
+		}
+	);
+
+	it('orders native inner payments and fees newest first ahead of root rows', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					id: 'root',
+					txType: 'appl',
+					fee: 1000n,
+					innerTxns: [
+						{
+							id: 'A',
+							sender: 'other',
+							txType: 'pay',
+							paymentTransaction: { receiver: 'wallet', amount: 1_000_000n }
+						},
+						{ id: 'B', sender: 'wallet', txType: 'appl', fee: 1000n },
+						{
+							id: 'C',
+							sender: 'other',
+							txType: 'pay',
+							paymentTransaction: { receiver: 'wallet', amount: 2_000_000n }
+						}
+					]
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, decimals: 6 },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([
+			{ transactionid: 'C', type: 'inner-payment', amount: '2' },
+			{ transactionid: 'B', type: 'fee', parentTxId: 'root', amount: '0.001' },
+			{ transactionid: 'A', type: 'inner-payment', amount: '1' },
+			{ transactionid: 'root', type: 'fee', amount: '0.001' }
 		]);
 	});
 	it('lists native inner rows newest first before the root fee and older transactions', async () => {

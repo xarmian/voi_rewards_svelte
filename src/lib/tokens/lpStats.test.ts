@@ -6,6 +6,7 @@ import {
 	calculateUserPoolShare,
 	calculateUserPoolAmounts,
 	calculateRunningBalance,
+	runningBalances,
 	formatChange
 } from './lpStats';
 
@@ -260,4 +261,89 @@ describe('LP statistics', () => {
 		expect(calculateRunningBalance(1, empty, [tiny, transfer], 'wallet')).toBe('0');
 		expect(formatChange({ ...other, amount: '-1e-9' }, token, 'wallet')).toBe('0');
 	});
+});
+
+describe('running balances', () => {
+	it('keeps older balances when newer fee rows are filtered out', () => {
+		const six = { ...token, decimals: 6, balance: 1_000_000 };
+		const fee: Transfer = { ...transfer, from: 'wallet', to: 'sink', type: 'fee', amount: '0.001' };
+		const received: Transfer = { ...transfer, type: 'payment', amount: '0.2' };
+		const oldest = { ...transfer, transactionid: 'oldest' };
+		const transfers = [fee, received, oldest];
+		const balances = runningBalances(six, transfers, 'wallet');
+		expect(balances).toEqual(['1', '1.001', '0.801']);
+		const balanceByTransfer = new Map(transfers.map((row, i) => [row, balances[i]]));
+		expect(
+			transfers.filter((row) => row.type !== 'fee').map((row) => balanceByTransfer.get(row))
+		).toEqual(['1.001', '0.801']);
+	});
+
+	it.each([6, 18])(
+		'matches individual balances across exact and number paths at %i decimals',
+		(decimals) => {
+			const current = {
+				...token,
+				decimals,
+				balance: 10 ** decimals,
+				balanceRaw: '1' + '0'.repeat(decimals)
+			};
+			const transfers: Transfer[] = [
+				{ ...transfer, type: 'payment', amount: '0.1' },
+				{ ...transfer, from: 'wallet', to: 'other', type: 'payment', amount: '0.3', fee: 1000 },
+				{ ...transfer, from: 'wallet', to: 'sink', type: 'fee', amount: '0.001' },
+				{ ...transfer, from: 'wallet', type: 'payment', amount: '5', fee: 1000 },
+				{
+					...transfer,
+					from: 'wallet',
+					to: 'other',
+					type: 'inner-payment',
+					amount: '0.2',
+					fee: 1000
+				},
+				{ ...transfer, amount: '1e-6' },
+				{
+					...transfer,
+					from: 'wallet',
+					to: 'other',
+					type: 'inner-payment',
+					amount: '0.1',
+					fee: 1000
+				},
+				{ ...transfer, amount: '0.2' }
+			];
+			const balances = runningBalances(current, transfers, 'wallet');
+			expect(balances).toHaveLength(transfers.length);
+			for (let i = 0; i < transfers.length; i++) {
+				expect(balances[i]).toBe(calculateRunningBalance(i, current, transfers, 'wallet'));
+			}
+			expect(balances[1]).toBe('0.9');
+		}
+	);
+
+	it.each(['0.3', '3e-1'])(
+		'adds back an outgoing inner payment and fee for amount %s',
+		(amount) => {
+			const six = { ...token, decimals: 6, balance: 1_000_000 };
+			const sent: Transfer = {
+				...transfer,
+				from: 'wallet',
+				to: 'other',
+				type: 'inner-payment',
+				amount,
+				fee: 1000
+			};
+			expect(calculateRunningBalance(1, six, [sent], 'wallet')).toBe('1.301');
+			expect(runningBalances(six, [sent, transfer], 'wallet')).toEqual(['1', '1.301']);
+		}
+	);
+
+	it.each(['0.3', '3e-1'])(
+		'does not add back a received inner payment fee for amount %s',
+		(amount) => {
+			const six = { ...token, decimals: 6, balance: 1_000_000 };
+			const received: Transfer = { ...transfer, type: 'inner-payment', amount, fee: 1000 };
+			expect(calculateRunningBalance(1, six, [received], 'wallet')).toBe('0.7');
+			expect(runningBalances(six, [received, transfer], 'wallet')).toEqual(['1', '0.7']);
+		}
+	);
 });
