@@ -78,3 +78,44 @@ describe('home block reward derivations', () => {
 		});
 	});
 });
+
+import { realtimeApr } from './blockRewards';
+import {
+	calculatorBlockRewardInputs,
+	rateText,
+	createCalculatorBlockRewardsState,
+	type CalculatorBlockRewardsState
+} from '$lib/component/calculatorBlockRewards';
+const asOf = Date.parse('2026-11-10T12:00:00Z');
+const ready = <T>(value: T) => ({ state: 'ready' as const, value, asOf });
+const aprSources = (): CalculatorBlockRewardsState => ({
+	funding: ready({ funding: 'funded', bonus: 5e6 }),
+	network: ready(days(10)),
+	onlineStake: ready(739560000e6),
+	lastRound: ready(5e6)
+});
+describe('real-time home APR', () => {
+	it('matches the calculator annual rate and keeps stale data with its timestamp', () => {
+		const sources = aprSources();
+		const calculated = calculatorBlockRewardInputs(30000, sources);
+		const actual = realtimeApr(sources);
+		expect(actual.kind).toBe('ready');
+		if (actual.kind !== 'ready' || calculated.kind !== 'ready') throw Error('not ready');
+		expect(rateText(calculated.year, calculated.stake)).toContain(`${actual.apr.toFixed(2)}%`);
+		sources.network = { ...ready(days(10)), state: 'stale', error: 'offline' };
+		expect(realtimeApr(sources)).toMatchObject({ kind: 'ready', apr: actual.apr, asOf });
+	});
+	it('distinguishes loading, paused and unavailable inputs', () => {
+		expect(realtimeApr(createCalculatorBlockRewardsState()).kind).toBe('loading');
+		const sources = aprSources();
+		sources.funding = ready({ funding: 'paused', bonus: 5e6 });
+		expect(realtimeApr(sources).kind).toBe('paused');
+		for (const change of [
+			{ funding: ready({ funding: 'unknown' as const, bonus: null }) },
+			{ funding: { state: 'error' as const, error: 'offline' } },
+			{ onlineStake: ready(0) },
+			{ network: ready([]) }
+		])
+			expect(realtimeApr({ ...aprSources(), ...change }).kind).toBe('error');
+	});
+});

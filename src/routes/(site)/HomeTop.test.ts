@@ -72,6 +72,7 @@ it.each([false, true])(
 		const { body } = render(HomeTop, { props: { data: fixture(pending) } });
 		expect(body.match(/<h1\b/g)).toHaveLength(1);
 		expect(body).toContain('16.04%');
+		expect(body).not.toContain('Real-time APR');
 		expect(body).toContain('role="progressbar"');
 		expect(body).toContain('aria-valuemax="7"');
 		expect(body.match(/href="\/analytics"/g)).toHaveLength(3);
