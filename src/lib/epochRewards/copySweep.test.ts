@@ -4,18 +4,28 @@ import { expect, test } from 'vitest';
 import allowlist from './copyAllowlist.json';
 const entries = allowlist as Record<string, { tag: string; lines: string[] }>;
 test('every reward-copy search hit is reviewed as switched or not applicable', () => {
-	const hits = execFileSync(
-		'rg',
-		[
-			'-ni',
-			'weekly|each week|per week|a week|Sunday|testing|while funded|epoch',
-			'src',
-			'static/content'
-		],
-		{ encoding: 'utf8' }
-	)
-		.trim()
-		.split('\n');
+	let hits: string[] = [];
+	try {
+		hits = execFileSync(
+			'git',
+			[
+				'grep',
+				'-n',
+				'-i',
+				'-E',
+				'weekly|each week|per week|a week|Sunday|testing|while funded|epoch',
+				'--',
+				'src',
+				'static/content'
+			],
+			{ encoding: 'utf8' }
+		)
+			.trim()
+			.split('\n')
+			.filter(Boolean);
+	} catch (error) {
+		if (!(error instanceof Error && 'status' in error && error.status === 1)) throw error;
+	}
 	const unlisted: string[] = [];
 	for (const hit of hits) {
 		const [, file, line] = hit.match(/^([^:]+):\d+:(.*)$/) ?? [];
