@@ -158,9 +158,7 @@ test('a new wallet clears old account data and an obsolete request cannot stop i
 		getSupplyInfo: () => (++calls === 1 ? first.promise : second.promise)
 	});
 	const a = run('walletId = "A"; fetchNodeData()');
-	const b = run(
-		'accountInfo = { amount: 100 }; balance = 100; walletId = "B"; fetchNodeData()'
-	);
+	const b = run('accountInfo = { amount: 100 }; balance = 100; walletId = "B"; fetchNodeData()');
 	assert.equal(run('accountInfo'), undefined);
 	assert.equal(run('balance'), 0);
 	first.resolve(null);
