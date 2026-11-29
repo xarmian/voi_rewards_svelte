@@ -44,8 +44,7 @@ beforeEach(() => {
 	vi.mocked(getSupplyInfo).mockResolvedValue({
 		'current-round': 10000,
 		'online-money': BLOCK_REWARD_MIN_MICROVOI * 10,
-		'total-money': BLOCK_REWARD_MIN_MICROVOI * 20,
-		'blacklisted-money': 0
+		'total-money': BLOCK_REWARD_MIN_MICROVOI * 20
 	});
 	vi.mocked(requireAccountInfo).mockResolvedValue(account());
 	vi.mocked(getLockContractByAddress).mockResolvedValue(null);

@@ -17,8 +17,7 @@ import {
 vi.mock('$lib/utils', () => ({ getTokensByEpoch: vi.fn() }));
 vi.mock('$lib/stores/accounts', () => ({
 	getSupplyInfo: vi.fn(),
-	requireAccountInfo: vi.fn(),
-	onlineStakeStore: { getData: vi.fn(), refresh: vi.fn() }
+	requireAccountInfo: vi.fn()
 }));
 vi.mock('$lib/epochRewards/dataTable', () => ({
 	dataTable: { fetchDateRanges: vi.fn(), fetchData: vi.fn() }

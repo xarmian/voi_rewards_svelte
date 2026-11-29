@@ -193,8 +193,7 @@ test('the node panel reads no epoch rewards and still loads its consensus data',
 		loadNodeEpochRewards,
 		projectEpochRewards,
 		getSupplyInfo: async () => ({ 'online-money': 1_000_000 }),
-		getAccountInfo: async () => ({ amount: 100 }),
-		getConsensusInfo: async () => ({ total_blocks: 1 })
+		getAccountInfo: async () => ({ amount: 100 })
 	});
 	await run('walletId = "A"; fetchNodeData()');
 	expect(loadNodeEpochRewards).not.toHaveBeenCalled();
@@ -202,7 +201,6 @@ test('the node panel reads no epoch rewards and still loads its consensus data',
 	expect(run('consensusError')).toBe(false);
 	expect(run('loading')).toBe(false);
 	expect(run('balance')).toBe(100);
-	expect(run('apiData.total_blocks')).toBe(1);
 	expect(run('estimatedRewardsPerWeek')).toBe(0);
 });
 

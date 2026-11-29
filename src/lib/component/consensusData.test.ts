@@ -40,8 +40,7 @@ test('node reports no epoch rewards as an error and stops loading', async () => 
 		getSupplyInfo: async () => supply,
 		loadNodeEpochRewards: async () => null,
 		projectEpochRewards,
-		getAccountInfo: async () => ({ amount: 100 }),
-		getConsensusInfo: async () => ({ total_blocks: 1 })
+		getAccountInfo: async () => ({ amount: 100 })
 	});
 	await run('walletId = "A"; fetchNodeData()');
 	assert.equal(run('loading'), false);
@@ -58,8 +57,7 @@ test('node reports a failed epoch read as an error, logs it and stops loading', 
 			throw new Error('proposers API down');
 		},
 		projectEpochRewards,
-		getAccountInfo: async () => ({ amount: 100 }),
-		getConsensusInfo: async () => ({ total_blocks: 1 })
+		getAccountInfo: async () => ({ amount: 100 })
 	});
 	await run('walletId = "A"; fetchNodeData()');
 	assert.equal(run('loading'), false);
@@ -78,8 +76,7 @@ test('the epoch read sees wallet A as superseded once wallet B starts', async ()
 			return epochRewards;
 		},
 		projectEpochRewards,
-		getAccountInfo: async () => ({ amount: 100 }),
-		getConsensusInfo: async () => ({ total_blocks: 1 })
+		getAccountInfo: async () => ({ amount: 100 })
 	});
 	await run('walletId = "A"; fetchNodeData()');
 	assert.equal(checks.length, 1);
@@ -89,7 +86,27 @@ test('the epoch read sees wallet A as superseded once wallet B starts', async ()
 	assert.equal(checks[1](), false);
 });
 
-const stages = ['supply', 'epochRewards', 'account', 'consensus'] as const;
+test('fetchNodeData never calls getConsensusInfo', async () => {
+	let consensusCalls = 0;
+	const run = componentScript('NodeComponent', {
+		EPOCH_REWARDS_ENABLED: true,
+		getSupplyInfo: async () => supply,
+		loadNodeEpochRewards: async () => epochRewards,
+		projectEpochRewards,
+		getAccountInfo: async () => ({ amount: 100 }),
+		getConsensusInfo: async () => {
+			consensusCalls++;
+			throw new Error('walletDetails must not be read');
+		}
+	});
+	await run('walletId = "A"; fetchNodeData()');
+	assert.equal(consensusCalls, 0);
+	assert.equal(run('consensusError'), false);
+	assert.equal(run('loading'), false);
+	assert.equal(run('balance'), 100);
+});
+
+const stages = ['supply', 'epochRewards', 'account'] as const;
 for (const stage of stages) {
 	for (const fails of [false, true]) {
 		test(`a late wallet A ${stage} ${fails ? 'failure' : 'result'} cannot overwrite wallet B`, async () => {
@@ -110,9 +127,7 @@ for (const stage of stages) {
 				loadNodeEpochRewards: () => result('epochRewards', epochRewards),
 				projectEpochRewards,
 				getAccountInfo: (wallet: string) =>
-					result('account', { amount: wallet === 'B' ? 200 : 100 }),
-				getConsensusInfo: (wallet: string) =>
-					result('consensus', { total_blocks: wallet === 'B' ? 2 : 1 })
+					result('account', { amount: wallet === 'B' ? 200 : 100 })
 			});
 			const first = run('walletId = "A"; fetchNodeData()');
 			await reached.promise;
@@ -123,14 +138,12 @@ for (const stage of stages) {
 					{
 						supply,
 						epochRewards,
-						account: { amount: 100 },
-						consensus: { total_blocks: 1 }
+						account: { amount: 100 }
 					}[stage]
 				);
 			await first;
 			assert.equal(run('balance'), 200);
 			assert.equal(run('accountInfo.amount'), 200);
-			assert.equal(run('apiData.total_blocks'), 2);
 			assert.equal(run('consensusError'), false);
 			assert.equal(run('loading'), false);
 		});
@@ -146,10 +159,9 @@ test('a new wallet clears old account data and an obsolete request cannot stop i
 	});
 	const a = run('walletId = "A"; fetchNodeData()');
 	const b = run(
-		'accountInfo = { amount: 100 }; apiData = { total_blocks: 1 }; balance = 100; walletId = "B"; fetchNodeData()'
+		'accountInfo = { amount: 100 }; balance = 100; walletId = "B"; fetchNodeData()'
 	);
 	assert.equal(run('accountInfo'), undefined);
-	assert.equal(run('Object.keys(apiData).length'), 0);
 	assert.equal(run('balance'), 0);
 	first.resolve(null);
 	await a;

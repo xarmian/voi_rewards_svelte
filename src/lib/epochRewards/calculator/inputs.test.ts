@@ -13,7 +13,6 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(getSupplyInfo).mockResolvedValue({
 		'online-money': 10_000_000_000,
-		'blacklisted-money': 1_000_000_000,
 		'current-round': 1,
 		'total-money': 20_000_000_000
 	});

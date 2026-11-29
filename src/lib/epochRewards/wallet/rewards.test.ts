@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { epochRange } from '$lib/epochRewards';
 import { REWARDS_ADDRESSES } from '$lib/chain/rewardSenders';
 import {
@@ -10,17 +10,19 @@ import {
 	loadPayouts,
 	loadRewardEpochs,
 	loadEligibleStakes,
+	loadRewardSupply,
 	missingEpochsMessage,
 	type RewardEpoch
 } from './rewards';
-import { dailyProposals, loadDailyProposals } from '$lib/wallet/rewards';
+import { getSupplyInfo } from '$lib/stores/accounts';
+import { getBlacklistBalance } from '../blacklist';
 import { createReadSource, type Source } from '$lib/wallet/read';
 vi.mock('$lib/utils', () => ({ getTokensByEpoch: vi.fn(async () => 1400) }));
 vi.mock('$lib/stores/accounts', () => ({
 	getSupplyInfo: vi.fn(),
-	requireAccountInfo: vi.fn(),
-	onlineStakeStore: { getData: vi.fn(), refresh: vi.fn() }
+	requireAccountInfo: vi.fn()
 }));
+vi.mock('../blacklist', () => ({ getBlacklistBalance: vi.fn() }));
 vi.mock('../dataTable', () => ({
 	dataTable: { fetchDateRanges: vi.fn(), fetchData: vi.fn() }
 }));
@@ -122,25 +124,26 @@ it('incomplete or malformed payments never establish absence or a complete line'
 		expect(result.payments).toHaveLength(1);
 	}
 });
-it('preserves UTC day gaps, a known empty day, and daily microVOI stake units', () => {
-	const data = dailyProposals(
-		{ '2026-11-07': [], '2026-11-06': [{ id: 1 }], '2025-01-01': [1] },
-		1_000_000,
-		[{ date: '2026-11-06', avg_online_stake: 10_000_000 }],
-		new Date('2026-11-07T23:00:00Z')
-	);
-	expect(data).toHaveLength(30);
-	expect(data.at(-1)).toMatchObject({
-		date: '2026-11-07',
-		actual: 0,
-		current: true,
-		expected: null
+describe('loadRewardSupply', () => {
+	const supply = { 'current-round': 1, 'online-money': 10_000_000, 'total-money': 20_000_000 };
+	it('reads algod supply and the blacklist together and returns their difference in VOI', async () => {
+		vi.mocked(getSupplyInfo).mockResolvedValue(supply);
+		vi.mocked(getBlacklistBalance).mockResolvedValue(4_000_000);
+		expect(await loadRewardSupply()).toBe(6);
 	});
-	expect(data.at(-2)?.expected).toBeCloseTo(86400 / 2.8 / 10);
-	expect(data[0].actual).toBeNull();
-	expect(
-		dailyProposals({ '2026-11-07': [1, 2] }, null, [], new Date('2026-11-07')).at(-1)
-	).toMatchObject({ actual: 2, expected: null });
+	it('rejects when the blacklist read fails instead of using online stake alone', async () => {
+		vi.mocked(getSupplyInfo).mockResolvedValue(supply);
+		vi.mocked(getBlacklistBalance).mockRejectedValue(new Error('proposals API down'));
+		await expect(loadRewardSupply()).rejects.toThrow();
+	});
+	it.each([
+		['supply is unavailable', null, 0],
+		['the blacklist covers all online stake', supply, 10_000_000]
+	])('rejects when %s', async (_, value, blacklist) => {
+		vi.mocked(getSupplyInfo).mockResolvedValue(value);
+		vi.mocked(getBlacklistBalance).mockResolvedValue(blacklist);
+		await expect(loadRewardSupply()).rejects.toThrow('Eligible stake unavailable');
+	});
 });
 it('keeps historical eligible stake in VOI and the epoch 61/62 denominator', async () => {
 	vi.stubGlobal('fetch', async () =>
@@ -383,10 +386,6 @@ it('names missing epochs ascending in one message', () => {
 	expect(missingEpochsMessage([at(105), epoch, at(101), at(102)])).toBe(
 		'Reward history incomplete: epochs 101, 102 and 105 are not yet available.'
 	);
-});
-it('rejects malformed daily records instead of claiming empty data', async () => {
-	vi.stubGlobal('fetch', async () => Response.json({ '2026-11-07': null }));
-	await expect(loadDailyProposals(address)).rejects.toThrow();
 });
 it('discards late address and retry completions and keeps stale data only for the same source and address', async () => {
 	const first = Promise.withResolvers<number>();

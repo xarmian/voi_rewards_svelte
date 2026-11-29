@@ -4,9 +4,7 @@ import {
 	ACCOUNT_CACHE_TTL,
 	accountInfo,
 	clearCaches,
-	consensusInfo,
 	getAccountInfo,
-	getConsensusInfo,
 	getSupplyInfo,
 	requireAccountInfo,
 	supply
@@ -31,7 +29,7 @@ beforeEach(() => {
 	});
 	vi.stubGlobal(
 		'fetch',
-		vi.fn(async () => Response.json({ blacklist_balance_total: '50' }))
+		vi.fn(async () => Response.json({}))
 	);
 	vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -88,7 +86,7 @@ it('expires accounts after 30s and allows forced refreshes', async () => {
 	await getAccountInfo('X', true);
 	expect(mocks.account).toHaveBeenCalledTimes(3);
 	expect(Object.isFrozen(ACCOUNT_CACHE_TTL)).toBe(true);
-	expect(ACCOUNT_CACHE_TTL).toEqual({ account: 30_000, consensus: 30_000, supply: 300_000 });
+	expect(ACCOUNT_CACHE_TTL).toEqual({ account: 30_000, supply: 300_000 });
 });
 
 it('does not cache account failures', async () => {
@@ -133,38 +131,19 @@ it('TASK-30 only publishes the newest forced account result', async () => {
 	expect(await getAccountInfo('X')).toEqual({ amount: 100 });
 });
 
-it('shares supply and blacklist requests, expires supply, and retries failures', async () => {
+it('getSupplyInfo makes no fetch: algod supply only, shared, expiring and retried', async () => {
 	const values = await Promise.all([getSupplyInfo(), getSupplyInfo()]);
 	expect(mocks.supply).toHaveBeenCalledTimes(1);
-	expect(fetch).toHaveBeenCalledTimes(1);
-	expect(values[0]).toEqual({
-		'current-round': 1,
-		'online-money': 200,
-		'total-money': 300,
-		'blacklisted-money': 50
-	});
+	expect(fetch).not.toHaveBeenCalled();
+	expect(values[0]).toEqual({ 'current-round': 1, 'online-money': 200, 'total-money': 300 });
+	expect(values[0]).not.toHaveProperty('blacklisted-money');
 	expect(get(supply)).toEqual(values[0]);
 	vi.setSystemTime(1000 + 300_000);
-	vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 500 }));
+	mocks.supply.mockReturnValueOnce({ do: vi.fn().mockRejectedValue(new Error('offline')) });
 	expect(await getSupplyInfo()).toBe(values[0]);
 	await getSupplyInfo();
 	expect(mocks.supply).toHaveBeenCalledTimes(3);
-});
-
-it('shares consensus requests, respects TTL and force, and retries HTTP failures', async () => {
-	vi.mocked(fetch).mockImplementation(async () => Response.json({ vote_count: 3 }));
-	const values = await Promise.all([getConsensusInfo('X'), getConsensusInfo('X')]);
-	expect(fetch).toHaveBeenCalledTimes(1);
-	expect(get(consensusInfo).X).toEqual(values[0]);
-	await getConsensusInfo('X');
-	expect(fetch).toHaveBeenCalledTimes(1);
-	vi.setSystemTime(31_000);
-	await getConsensusInfo('X');
-	vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 500 }));
-	expect(await getConsensusInfo('X', true)).toEqual(values[0]);
-	vi.setSystemTime(61_000);
-	await getConsensusInfo('X');
-	expect(fetch).toHaveBeenCalledTimes(4);
+	expect(fetch).not.toHaveBeenCalled();
 });
 
 it('clearCaches invalidates pending and completed account results', async () => {
@@ -182,26 +161,7 @@ it('clearCaches invalidates pending and completed account results', async () => 
 	expect(mocks.account).toHaveBeenCalledTimes(3);
 });
 
-it('starts blacklist fetch before the pending algod supply resolves', async () => {
-	let finish!: (data: unknown) => void;
-	mocks.supply.mockReturnValueOnce({
-		do: () =>
-			new Promise((resolve) => {
-				finish = resolve;
-			})
-	});
-	const pending = getSupplyInfo();
-	await Promise.resolve();
-	expect(fetch).toHaveBeenCalledWith('https://test.invalid?action=blacklist-balance');
-	finish({ currentRound: 10n, onlineMoney: 200n, totalMoney: 1000n });
-	expect(await pending).toEqual({
-		'current-round': 10,
-		'online-money': 200,
-		'total-money': 1000,
-		'blacklisted-money': 50
-	});
-});
-it('supply failure still returns null when the parallel blacklist succeeds', async () => {
+it('supply failure returns null', async () => {
 	mocks.supply.mockReturnValueOnce({ do: () => Promise.reject(new Error('offline')) });
 	expect(await getSupplyInfo()).toBeNull();
 });
