@@ -28,7 +28,7 @@
 		onrefresh
 	}: {
 		epoch: EpochRewardsState;
-		/** The tab's account balance read, shared with its daily proposals. */
+		/** The tab's account balance read. */
 		account: Source<RewardAccount>;
 		pageAddress: string;
 		at: Date;
