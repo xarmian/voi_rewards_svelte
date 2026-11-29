@@ -65,10 +65,7 @@ interface FetchTokenTransfersOptions {
 
 // A transaction the indexer calls a payment or asset transfer always carries that body. One that
 // does not is a broken response, and it fails the page, so the caller keeps its cursor and retries.
-function requirePayment(tx: {
-	id?: string;
-	paymentTransaction?: { receiver: string; amount: bigint };
-}) {
+function requirePayment(tx: indexerModels.Transaction) {
 	if (!tx.paymentTransaction) {
 		throw new Error(`Indexer transaction ${tx.id ?? ''} is a payment without a payment body`);
 	}
@@ -135,6 +132,36 @@ function assetTransferLegs(
 		.map((leg) => ({ ...metadata, ...leg, amount: scaleAmount(leg.amount, decimals) }));
 }
 
+function paymentLegs(
+	payment: indexerModels.TransactionPayment,
+	tx: indexerModels.Transaction,
+	walletId: string,
+	decimals: number,
+	metadata: Omit<Transfer, 'from' | 'to' | 'amount'>
+): Transfer[] {
+	const amount = BigInt(payment.amount);
+	const closeTo = typeof payment.closeRemainderTo === 'string' ? payment.closeRemainderTo : '';
+	const legs = [];
+	if (!closeTo || amount !== 0n) {
+		legs.push({ from: tx.sender, to: payment.receiver, amount });
+	}
+	if (closeTo) {
+		legs.push({
+			from: tx.sender,
+			to: closeTo,
+			amount: BigInt(payment.closeAmount ?? tx.closingAmount ?? 0)
+		});
+	}
+	return legs
+		.map((leg, index) => ({
+			...metadata,
+			...leg,
+			amount: scaleAmount(leg.amount, decimals),
+			fee: index === 0 ? metadata.fee : 0
+		}))
+		.filter((leg) => leg.from === walletId || leg.to === walletId);
+}
+
 function walkInner(
 	tx: indexerModels.Transaction,
 	visit: (inner: indexerModels.Transaction) => void
@@ -183,26 +210,25 @@ export async function fetchTokenTransfers({
 			const batchTransfers: Transfer[] = [];
 
 			txns.transactions.forEach((tx) => {
-				const transfers: Transfer[] = [];
+				const transactionTransfers: Transfer[] = [];
 
 				// Handle different transaction types that affect VOI balance
 				if (tx.txType === 'pay') {
 					// Regular payment transaction
 					const payment = requirePayment(tx);
-					transfers.push({
-						from: tx.sender,
-						to: payment.receiver,
-						amount: scaleAmount(payment.amount, token.decimals),
-						round: Number(tx.confirmedRound),
-						transactionid: tx.id ?? '',
-						timestamp: Number(tx.roundTime),
-						note: tx.note?.length ? Buffer.from(tx.note).toString() : undefined,
-						type: 'payment',
-						fee: Number(tx.fee)
-					});
+					transactionTransfers.push(
+						...paymentLegs(payment, tx, walletId, token.decimals, {
+							round: Number(tx.confirmedRound),
+							transactionid: tx.id ?? '',
+							timestamp: Number(tx.roundTime),
+							note: tx.note?.length ? Buffer.from(tx.note).toString() : undefined,
+							type: 'payment',
+							fee: Number(tx.fee)
+						})
+					);
 				} else if (tx.sender === walletId && tx.fee > 0 && tx.txType !== 'pay') {
 					// Only add standalone fee transfer if this is not a payment transaction
-					transfers.push({
+					transactionTransfers.push({
 						from: tx.sender,
 						to: FEE_SINK_ADDRESS,
 						amount: scaleAmount(tx.fee, token.decimals),
@@ -218,22 +244,21 @@ export async function fetchTokenTransfers({
 				walkInner(tx, (innerTx) => {
 					if (innerTx.txType === 'pay') {
 						const innerPayment = requirePayment(innerTx);
-						transfers.push({
-							from: innerTx.sender,
-							to: innerPayment.receiver,
-							amount: scaleAmount(innerPayment.amount, token.decimals),
-							round: Number(tx.confirmedRound),
-							transactionid: innerTx.id ?? '',
-							timestamp: Number(tx.roundTime),
-							note: innerTx.note?.length ? Buffer.from(innerTx.note).toString() : undefined,
-							type: 'inner-payment',
-							parentTxId: tx.id,
-							fee: 0
-						});
+						transactionTransfers.push(
+							...paymentLegs(innerPayment, innerTx, walletId, token.decimals, {
+								round: Number(tx.confirmedRound),
+								transactionid: innerTx.id ?? '',
+								timestamp: Number(tx.roundTime),
+								note: innerTx.note?.length ? Buffer.from(innerTx.note).toString() : undefined,
+								type: 'inner-payment',
+								parentTxId: tx.id,
+								fee: 0
+							})
+						);
 					}
 				});
 
-				batchTransfers.push(...transfers.filter((t) => t.from === walletId || t.to === walletId));
+				batchTransfers.push(...transactionTransfers.reverse());
 			});
 
 			// Add batch transfers to our result set

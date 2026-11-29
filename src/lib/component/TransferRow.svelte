@@ -9,8 +9,6 @@
 		transfer,
 		walletId,
 		showLPExchangeDetails,
-		expandedRows,
-		toggleRow,
 		runningBalance,
 		change,
 		getPoolUrl,
@@ -20,13 +18,12 @@
 		transfer: Transfer;
 		walletId: string;
 		showLPExchangeDetails: boolean;
-		expandedRows: Set<string>;
-		toggleRow: (transactionId: string) => void;
 		runningBalance: string;
 		change: string;
 		getPoolUrl: () => string | undefined;
 		formatTimestamp: (timestamp: number) => string;
 	} = $props();
+	let noteExpanded = $state(false);
 </script>
 
 <div
@@ -363,14 +360,14 @@
 								{#if transfer.isLpExchange && transfer.exchangedTokens}
 									<!-- For LP tokens, show truncated text with expand option -->
 									<div class="text-gray-600 dark:text-gray-300 text-sm">
-										{#if expandedRows.has(transfer.transactionid + '-note')}
+										{#if noteExpanded}
 											<!-- Show full note when expanded -->
 											<div class="whitespace-pre-wrap break-words break-all">
 												{transfer.note}
 											</div>
 											<button
 												class="text-blue-500 hover:text-blue-600 text-xs mt-1 inline-flex items-center gap-1"
-												onclick={() => toggleRow(transfer.transactionid + '-note')}
+												onclick={() => (noteExpanded = !noteExpanded)}
 											>
 												Show less <i class="fas fa-chevron-up"></i>
 											</button>
@@ -387,7 +384,7 @@
 											{#if transfer.note.length > 100}
 												<button
 													class="text-blue-500 hover:text-blue-600 text-xs mt-1 inline-flex items-center gap-1"
-													onclick={() => toggleRow(transfer.transactionid + '-note')}
+													onclick={() => (noteExpanded = !noteExpanded)}
 												>
 													Show more <i class="fas fa-chevron-down"></i>
 												</button>

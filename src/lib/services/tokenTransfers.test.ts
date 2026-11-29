@@ -211,10 +211,213 @@ describe('fetchTokenTransfers', () => {
 		// The native branch retains the previous token when it reaches the end.
 		expect(result.nextToken).toBe('cursor');
 		expect(result.transfers).toMatchObject([
-			{ amount: '2', type: 'payment', note: 'memo', from_name: 'wallet.voi' },
 			{ amount: '0.5', type: 'inner-payment', parentTxId: 'tx', to_name: 'wallet.voi' },
+			{ amount: '2', type: 'payment', note: 'memo', from_name: 'wallet.voi' },
 			{ amount: '0.01', type: 'fee', to_name: 'Fee Sink' }
 		]);
+	});
+	it('counts only the wallet leg of a root native close-out to the wallet', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					sender: 'other',
+					txType: 'pay',
+					paymentTransaction: {
+						receiver: 'other2',
+						amount: 1_000_000n,
+						closeRemainderTo: 'wallet',
+						closeAmount: 3_000_000n
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, decimals: 6 },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([
+			{ from: 'other', to: 'wallet', amount: '3', type: 'payment', fee: 0 }
+		]);
+	});
+	it('lists both outgoing native close-out legs, close leg first, with one payment fee', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					fee: 1000n,
+					txType: 'pay',
+					paymentTransaction: {
+						receiver: 'other',
+						amount: 1_000_000n,
+						closeRemainderTo: 'other2',
+						closeAmount: 4_000_000n
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, decimals: 6 },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([
+			{ from: 'wallet', to: 'other2', amount: '4', type: 'payment', fee: 0 },
+			{ from: 'wallet', to: 'other', amount: '1', type: 'payment', fee: 1000 }
+		]);
+	});
+	it('counts a zero-amount native close-out without a zero row and keeps its fee', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					fee: 1000n,
+					txType: 'pay',
+					paymentTransaction: {
+						receiver: 'other',
+						amount: 0n,
+						closeRemainderTo: 'other',
+						closeAmount: 5_000_000n
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, decimals: 6 },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([
+			{ from: 'wallet', to: 'other', amount: '5', type: 'payment', fee: 1000 }
+		]);
+	});
+	it('falls back to the transaction closing amount for a native close-out', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					txType: 'pay',
+					closingAmount: 2_000_000n,
+					paymentTransaction: {
+						receiver: 'other',
+						amount: 0n,
+						closeRemainderTo: 'other'
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, decimals: 6 },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([{ to: 'other', amount: '2', type: 'payment' }]);
+	});
+	it('counts an inner native close-out to the wallet with root metadata', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					id: 'root',
+					sender: 'other',
+					txType: 'appl',
+					innerTxns: [
+						{
+							sender: 'other',
+							txType: 'pay',
+							fee: 1000n,
+							note: new TextEncoder().encode('close memo'),
+							paymentTransaction: {
+								receiver: 'other2',
+								amount: 0n,
+								closeRemainderTo: 'wallet',
+								closeAmount: 7_000_000n
+							}
+						}
+					]
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, decimals: 6 },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([
+			{
+				from: 'other',
+				to: 'wallet',
+				amount: '7',
+				type: 'inner-payment',
+				parentTxId: 'root',
+				transactionid: '',
+				round: 10,
+				timestamp: 20,
+				note: 'close memo',
+				fee: 0
+			}
+		]);
+	});
+	it('lists native inner rows newest first before the root fee and older transactions', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					id: 'root',
+					txType: 'appl',
+					fee: 1000n,
+					innerTxns: [
+						{
+							id: 'A',
+							sender: 'other',
+							txType: 'pay',
+							paymentTransaction: { receiver: 'wallet', amount: 1_000_000n }
+						},
+						{
+							id: 'B',
+							sender: 'other',
+							txType: 'pay',
+							paymentTransaction: { receiver: 'wallet', amount: 2_000_000n }
+						}
+					]
+				},
+				{
+					...transaction,
+					id: 'older',
+					confirmedRound: 9n,
+					roundTime: 19,
+					txType: 'pay',
+					paymentTransaction: { receiver: 'other', amount: 3_000_000n }
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, decimals: 6 },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([
+			{ transactionid: 'B', type: 'inner-payment', amount: '2' },
+			{ transactionid: 'A', type: 'inner-payment', amount: '1' },
+			{ transactionid: 'root', type: 'fee', amount: '0.001' },
+			{ transactionid: 'older', type: 'payment', amount: '3' }
+		]);
+	});
+	it('keeps a native close-out amount above 2^53 exact', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					txType: 'pay',
+					paymentTransaction: {
+						receiver: 'other',
+						amount: 0n,
+						closeRemainderTo: 'other',
+						closeAmount: 9007199254740993n
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, decimals: 6 },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([{ to: 'other', amount: '9007199254.740993' }]);
 	});
 	it('keeps amounts above 2^53 exact for native and asset transfers', async () => {
 		// 2^53 + 1 is the first integer a JS number cannot hold; Number() would show ...992.

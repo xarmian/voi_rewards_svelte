@@ -156,6 +156,38 @@ describe('LP statistics', () => {
 		expect(formatChange(fee, token, 'wallet')).toBe('-0.01');
 	});
 
+	it('leaves the exact running balance unchanged for a self-payment and shows zero change', () => {
+		const six = { ...token, type: 'native' as const, decimals: 6, balance: 1_000_000 };
+		const self: Transfer = { ...transfer, from: 'wallet', amount: '5', type: 'payment', fee: 0 };
+		expect.soft(calculateRunningBalance(1, six, [self, transfer], 'wallet')).toBe('1');
+		expect.soft(formatChange(self, six, 'wallet')).toBe('0');
+	});
+	it('leaves the number-path running balance unchanged for a self-payment', () => {
+		const six = { ...token, type: 'native' as const, decimals: 6, balance: 1_000_000.1 };
+		const self: Transfer = { ...transfer, from: 'wallet', amount: '5', type: 'payment', fee: 0 };
+		expect(calculateRunningBalance(1, six, [self, transfer], 'wallet')).toBe('1');
+	});
+	it('adds back an outgoing payment and its base-unit fee in both balance paths', () => {
+		const sent: Transfer = {
+			...transfer,
+			from: 'wallet',
+			to: 'other',
+			amount: '0.3',
+			type: 'payment',
+			fee: 1000
+		};
+		for (const balance of [1_000_000, 1_000_000.1]) {
+			const six = { ...token, type: 'native' as const, decimals: 6, balance };
+			expect.soft(calculateRunningBalance(1, six, [sent, transfer], 'wallet')).toBe('1.301');
+		}
+	});
+	it('does not add back the sender fee of an incoming payment in either balance path', () => {
+		const incoming: Transfer = { ...transfer, amount: '0.3', type: 'payment', fee: 1000 };
+		for (const balance of [1_000_000, 1_000_000.1]) {
+			const six = { ...token, type: 'native' as const, decimals: 6, balance };
+			expect(calculateRunningBalance(1, six, [incoming, transfer], 'wallet')).toBe('0.7');
+		}
+	});
 	it('formats a received amount above 2^53 at 0 decimals exactly', () => {
 		const whole = { ...token, decimals: 0 };
 		expect(formatChange({ ...transfer, amount: '9007199254740993' }, whole, 'wallet')).toBe(
