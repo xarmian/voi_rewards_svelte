@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const countEligibility = vi.hoisted(() => vi.fn());
-vi.mock('$lib/server/eligibilityCount', () => ({ countEligibility }));
+vi.mock('$lib/server/eligibilityCount', () => ({ countEligibility, COUNT_DEADLINE_MS: 20_000 }));
 
 const count = {
 	asOf: '2026-11-28T12:00:00.000Z',
@@ -77,5 +77,49 @@ describe('/api/eligibility-count', () => {
 		expect(log).toHaveBeenCalledWith(expect.any(String), error);
 		expect((await GET({} as never)).status).toBe(200);
 		expect(countEligibility).toHaveBeenCalledTimes(2);
+	});
+	it('serves the previous count with public cache headers when an expired refresh fails', async () => {
+		vi.useFakeTimers();
+		const error = new Error('refresh unavailable');
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		countEligibility
+			.mockResolvedValueOnce(count)
+			.mockRejectedValueOnce(error)
+			.mockResolvedValueOnce(count);
+		const GET = await load();
+		await GET({} as never);
+		await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+		const response = await GET({} as never);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual(count);
+		expect(response.headers.get('Cache-Control')).toBe(
+			'public, max-age=0, s-maxage=3600, stale-while-revalidate=3600'
+		);
+		expect(log).toHaveBeenCalledWith(expect.any(String), error);
+		await GET({} as never);
+		expect(countEligibility).toHaveBeenCalledTimes(3);
+	});
+
+	it('aborts a stalled count after 20 seconds, releases pending, and allows another request', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		countEligibility
+			.mockImplementationOnce(() => new Promise(() => {}))
+			.mockResolvedValueOnce(count);
+		const GET = await load();
+		const completed = vi.fn();
+		const pending = GET({} as never).then(completed);
+		await vi.advanceTimersByTimeAsync(19_999);
+		expect(completed).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(completed).toHaveBeenCalledTimes(1);
+		await pending;
+		const response = completed.mock.calls[0][0] as Response;
+		expect(response.status).toBe(502);
+		expect(response.headers.get('Cache-Control')).toBe('no-store');
+		expect(countEligibility.mock.calls[0][0].signal.aborted).toBe(true);
+		expect((await GET({} as never)).status).toBe(200);
+		expect(countEligibility).toHaveBeenCalledTimes(2);
+		expect(vi.getTimerCount()).toBe(0);
 	});
 });
