@@ -13,7 +13,6 @@ import { FORECAST_ASSUMPTIONS } from '$lib/rewards/blockRewardForecast';
 import Home from '../../routes/(site)/HomeBlockRewards.svelte';
 import Calculator from '$lib/component/CalculatorBlockRewards.svelte';
 import Export from '$lib/component/TransactionExportPanel.svelte';
-import Consensus from '$lib/component/ConsensusDetails.svelte';
 import NodePage from '../../routes/(site)/how_to_node/+page.svelte';
 
 test('real-time constants describe the active program', () => {
@@ -47,9 +46,6 @@ test('real-time surfaces remove testing and ongoing weekly copy', () => {
 				stakingContractsAvailable: true,
 				onclose: () => {}
 			}
-		}).body,
-		render(Consensus, {
-			props: { walletAddress: 'A', accountStatus: 'Online', accountBalance: 30000 }
 		}).body,
 		render(NodePage, { props: { data: { faqHighlights: [] } } }).body
 	];

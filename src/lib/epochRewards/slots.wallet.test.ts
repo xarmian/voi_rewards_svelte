@@ -16,7 +16,13 @@ vi.mock('$lib/stores/accounts', () => ({
 	requireAccountInfo: mocks.account,
 	getSupplyInfo: async () => {
 		order.push('supply');
-		return { 'current-round': 100, 'online-money': 1e12, 'blacklisted-money': 0 };
+		return { 'current-round': 100, 'online-money': 1e12 };
+	}
+}));
+vi.mock('./blacklist', () => ({
+	getBlacklistBalance: async () => {
+		order.push('blacklist');
+		return 0;
 	}
 }));
 vi.mock('$lib/services/lockvest', () => ({
@@ -78,9 +84,16 @@ beforeEach(() => {
 	);
 });
 
-test('the wallet load starts the epoch stake read first, then price, supply, locks and dates', async () => {
+test('the wallet load starts the epoch stake read first, then price, supply, blacklist, locks and dates', async () => {
 	const data = await loadWallet('OWNER', 'OWNER');
-	expect(order.slice(0, 5)).toEqual(['/api/epochs', 'price', 'supply', 'locks', 'dates']);
+	expect(order.slice(0, 6)).toEqual([
+		'/api/epochs',
+		'price',
+		'supply',
+		'blacklist',
+		'locks',
+		'dates'
+	]);
 	expect(data.current?.epoch).toBe(104);
 	expect(data.history).toHaveLength(12);
 	expect(data.asOf).toBe('2026-10-25T00:00:00Z');
@@ -107,10 +120,8 @@ function walletReaders() {
 	const names = [
 		'loadRewardEpochs',
 		'loadPayouts',
-		'loadDailyProposals',
 		'loadRewardAccount',
 		'loadEligibleStakes',
-		'loadDailyStake',
 		'loadRewardSupply'
 	];
 	const context: Record<string, unknown> = Object.fromEntries(
@@ -139,25 +150,15 @@ function walletReaders() {
 	return { readers, refresh, loads };
 }
 
-test('the rewards readers start in order and Refresh rewards refreshes all seven', () => {
+test('the rewards readers start in order and Refresh rewards refreshes all five', () => {
 	const { readers, refresh, loads } = walletReaders();
-	expect(Object.keys(readers)).toEqual([
-		'epochs',
-		'payouts',
-		'daily',
-		'account',
-		'eligible',
-		'dailyStake',
-		'supply'
-	]);
+	expect(Object.keys(readers)).toEqual(['epochs', 'payouts', 'account', 'eligible', 'supply']);
 	refresh();
 	expect(loads).toEqual([
 		'loadRewardEpochs',
 		'loadPayouts',
-		'loadDailyProposals',
 		'loadRewardAccount',
 		'loadEligibleStakes',
-		'loadDailyStake',
 		'loadRewardSupply'
 	]);
 });
@@ -240,20 +241,14 @@ test('the Contracts table keeps its blocks-this-epoch column', () => {
 	expect(html).toContain('1,234');
 });
 
-test('the Rewards tab keeps the epoch table, then daily and payouts side by side', () => {
+test('the Rewards tab keeps the epoch table, then the payouts, with no daily proposals chart', () => {
 	const html = render(WalletRewards, {
 		props: { pageAddress: 'Y', now: new Date('2026-11-07T12:00:00Z') }
 	}).body;
-	const order = [
-		'Rewards by epoch',
-		'Refresh rewards',
-		'Daily proposals',
-		'Recorded epoch rewards'
-	];
+	const order = ['Rewards by epoch', 'Refresh rewards', 'Recorded epoch rewards'];
 	const at = order.map((label) => html.indexOf(label));
 	expect(at.every((index) => index >= 0)).toBe(true);
 	expect(at).toEqual([...at].sort((a, b) => a - b));
-	expect(html).toMatch(/class="[^"]*lg:col-span-8[^"]*"/);
-	expect(html).toMatch(/class="[^"]*lg:col-span-4[^"]*"/);
-	expect(html).not.toContain('lg:col-span-12');
+	expect(html).not.toContain('Daily proposals');
+	expect(html).not.toMatch(/class="[^"]*lg:col-span-8[^"]*"/);
 });

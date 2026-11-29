@@ -2,8 +2,8 @@
 	import { browser } from '$app/environment';
 	import { Spinner } from 'flowbite-svelte';
 	import InfoButton from './ui/InfoButton.svelte';
-	import { getAccountInfo, getSupplyInfo, getConsensusInfo } from '$lib/stores/accounts';
-	import type { Account, ConsensusDetails, SupplyInfo } from '$lib/stores/accounts';
+	import { getAccountInfo, getSupplyInfo } from '$lib/stores/accounts';
+	import type { Account, SupplyInfo } from '$lib/stores/accounts';
 	import { onMount } from 'svelte';
 	import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards';
 	import { loadNodeEpochRewards, projectEpochRewards } from '$lib/epochRewards/client';
@@ -28,7 +28,6 @@
 	let showRegisterVoteKey = false;
 	let consensusError = false;
 	$: balance = 0;
-	$: apiData = {} as Partial<ConsensusDetails> | undefined;
 
 	$: averageBlockTime = 0;
 	$: expectedBlocksPerDay = 0;
@@ -55,7 +54,6 @@
 		const requested = walletId;
 		const requestId = ++nodeRequestId;
 		accountInfo = undefined;
-		apiData = {};
 		balance = 0;
 		consensusError = false;
 		loading = true;
@@ -87,10 +85,6 @@
 				return;
 			}
 			balance = Number(accountInfo?.amount ?? 0);
-			const consensusResult = await getConsensusInfo(requested, forceRefresh);
-			if (requestId !== nodeRequestId) return;
-			apiData = consensusResult;
-			consensusError = apiData === undefined;
 
 			averageBlockTime = calculateAverageBlockTime();
 			expectedBlocksPerDay = calculateExpectedBlocks(1);
@@ -201,77 +195,71 @@
 				</div>
 			{:else}
 				<div class="space-y-3">
-					{#if typeof apiData?.total_blocks == 'undefined' || !supply}
-						<div class="flex justify-center items-center h-24">
-							<Spinner size="16" />
-						</div>
-					{:else}
-						<p
-							class="flex justify-between items-center py-2 border-b border-gray-200 dark:border-gray-700"
+					<p
+						class="flex justify-between items-center py-2 border-b border-gray-200 dark:border-gray-700"
+					>
+						<span class="font-medium text-gray-600 dark:text-gray-400">Avg Block every:</span>
+						<span class="text-gray-800 dark:text-gray-200">{formatTime(averageBlockTime)}</span>
+					</p>
+					<p
+						class="flex justify-between items-center py-2 border-b border-gray-200 dark:border-gray-700"
+					>
+						<span class="font-medium text-gray-600 dark:text-gray-400 self-start"
+							>Avg Blocks per day:</span
 						>
-							<span class="font-medium text-gray-600 dark:text-gray-400">Avg Block every:</span>
-							<span class="text-gray-800 dark:text-gray-200">{formatTime(averageBlockTime)}</span>
-						</p>
-						<p
-							class="flex justify-between items-center py-2 border-b border-gray-200 dark:border-gray-700"
+						<span class="text-gray-800 dark:text-gray-200 flex flex-col items-end">
+							{expectedBlocksPerDay.toLocaleString(undefined, { maximumFractionDigits: 1 })}
+							{#if EPOCH_REWARDS_ENABLED}
+								<span class="text-gray-600 dark:text-gray-400 ml-2">
+									~{estimatedRewardsPerDay.toLocaleString(undefined, {
+										maximumFractionDigits: 2
+									})} VOI
+								</span>
+							{/if}
+						</span>
+					</p>
+					<p
+						class="flex justify-between items-center py-2 border-b border-gray-200 dark:border-gray-700"
+					>
+						<span class="font-medium text-gray-600 dark:text-gray-400 self-start"
+							>Avg Blocks per week:</span
 						>
-							<span class="font-medium text-gray-600 dark:text-gray-400 self-start"
-								>Avg Blocks per day:</span
-							>
-							<span class="text-gray-800 dark:text-gray-200 flex flex-col items-end">
-								{expectedBlocksPerDay.toLocaleString(undefined, { maximumFractionDigits: 1 })}
-								{#if EPOCH_REWARDS_ENABLED}
-									<span class="text-gray-600 dark:text-gray-400 ml-2">
-										~{estimatedRewardsPerDay.toLocaleString(undefined, {
-											maximumFractionDigits: 2
-										})} VOI
-									</span>
-								{/if}
-							</span>
-						</p>
-						<p
-							class="flex justify-between items-center py-2 border-b border-gray-200 dark:border-gray-700"
+						<span class="text-gray-800 dark:text-gray-200 flex flex-col items-end">
+							{expectedBlocksPerWeek.toLocaleString(undefined, { maximumFractionDigits: 1 })}
+							{#if EPOCH_REWARDS_ENABLED}
+								<span class="text-gray-600 dark:text-gray-400 ml-2">
+									~{estimatedRewardsPerWeek.toLocaleString(undefined, {
+										maximumFractionDigits: 2
+									})}
+									VOI
+								</span>
+							{/if}
+						</span>
+					</p>
+					<p class="flex justify-between items-center py-2">
+						<span class="font-medium text-gray-600 dark:text-gray-400 self-start"
+							>Avg Blocks per month:</span
 						>
-							<span class="font-medium text-gray-600 dark:text-gray-400 self-start"
-								>Avg Blocks per week:</span
+						<span class="text-gray-800 dark:text-gray-200 flex flex-col items-end">
+							{expectedBlocksPerMonth.toLocaleString(undefined, { maximumFractionDigits: 1 })}
+							{#if EPOCH_REWARDS_ENABLED}
+								<span class="text-gray-600 dark:text-gray-400 ml-2">
+									~{estimatedRewardsPerMonth.toLocaleString(undefined, {
+										maximumFractionDigits: 2
+									})} VOI
+								</span>
+							{/if}
+						</span>
+					</p>
+					{#if EPOCH_REWARDS_ENABLED}
+						<p
+							class="justify-between items-center py-2 border-t border-gray-200 dark:border-gray-700"
+						>
+							<span class="font-medium text-gray-600 dark:text-gray-400">Approx APR:</span>
+							<span class="text-gray-800 dark:text-gray-200"
+								>{((estimatedRewardsPerWeek / balance) * 1e6 * 52 * 100).toFixed(2)}%</span
 							>
-							<span class="text-gray-800 dark:text-gray-200 flex flex-col items-end">
-								{expectedBlocksPerWeek.toLocaleString(undefined, { maximumFractionDigits: 1 })}
-								{#if EPOCH_REWARDS_ENABLED}
-									<span class="text-gray-600 dark:text-gray-400 ml-2">
-										~{estimatedRewardsPerWeek.toLocaleString(undefined, {
-											maximumFractionDigits: 2
-										})}
-										VOI
-									</span>
-								{/if}
-							</span>
 						</p>
-						<p class="flex justify-between items-center py-2">
-							<span class="font-medium text-gray-600 dark:text-gray-400 self-start"
-								>Avg Blocks per month:</span
-							>
-							<span class="text-gray-800 dark:text-gray-200 flex flex-col items-end">
-								{expectedBlocksPerMonth.toLocaleString(undefined, { maximumFractionDigits: 1 })}
-								{#if EPOCH_REWARDS_ENABLED}
-									<span class="text-gray-600 dark:text-gray-400 ml-2">
-										~{estimatedRewardsPerMonth.toLocaleString(undefined, {
-											maximumFractionDigits: 2
-										})} VOI
-									</span>
-								{/if}
-							</span>
-						</p>
-						{#if EPOCH_REWARDS_ENABLED}
-							<p
-								class="justify-between items-center py-2 border-t border-gray-200 dark:border-gray-700"
-							>
-								<span class="font-medium text-gray-600 dark:text-gray-400">Approx APR:</span>
-								<span class="text-gray-800 dark:text-gray-200"
-									>{((estimatedRewardsPerWeek / balance) * 1e6 * 52 * 100).toFixed(2)}%</span
-								>
-							</p>
-						{/if}
 					{/if}
 				</div>
 			{/if}
@@ -305,31 +293,11 @@
 								>{dateFromSeconds(voteKeySecondsLeft)}</span
 							>
 						</p>
-						<p
-							class="flex justify-between items-center py-2 border-b-2 border-gray-400 dark:border-gray-800"
-						>
+						<p class="flex justify-between items-center py-2">
 							<span class="font-medium text-gray-600 dark:text-gray-400">Expiry Block:</span>
 							<span class="text-gray-800 dark:text-gray-200"
 								>{voteLastValid?.toLocaleString() ?? ''}</span
 							>
-						</p>
-						<p
-							class="flex justify-between items-center py-2 border-b border-gray-200 dark:border-gray-700"
-						>
-							<span class="font-medium text-gray-600 dark:text-gray-400">Hard Votes:</span>
-							<span class="text-gray-800 dark:text-gray-200"
-								>{apiData && apiData.vote_count ? apiData.vote_count : 'Loading...'}</span
-							>
-						</p>
-						<p class="flex justify-between items-center py-2">
-							<span class="font-medium text-gray-600 dark:text-gray-400">Last Hard Vote:</span>
-							<span class="text-gray-800 dark:text-gray-200">
-								{#if apiData && apiData.last_vote_timestamp}
-									{new Date(apiData.last_vote_timestamp).toLocaleString()}
-								{:else}
-									Loading...
-								{/if}
-							</span>
 						</p>
 					{/if}
 				</div>

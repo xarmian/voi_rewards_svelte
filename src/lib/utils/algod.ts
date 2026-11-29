@@ -1,5 +1,5 @@
 import algosdk from 'algosdk';
-import { ALGOD_SERVER } from './algodServer';
+import { ALGOD_SERVER, INDEXER_SERVER } from './algodServer';
 
 // Algorand node settings
 // const server = 'https://testnet-api.voi.nodly.io';
@@ -9,7 +9,7 @@ const token = '';
 
 // Algorand indexer settings
 // const indexerServer = 'https://testnet-idx.voi.nodly.io';
-const indexerServer = 'https://mainnet-idx.voi.nodely.dev';
+const indexerServer = INDEXER_SERVER;
 const indexerPort = '443';
 const indexerToken = '';
 

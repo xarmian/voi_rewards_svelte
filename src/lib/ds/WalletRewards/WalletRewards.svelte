@@ -14,15 +14,8 @@
 	import { retryKeepingFocus } from '../retryFocus';
 	import type { Column } from '../DataTable/types';
 	import type { DataState } from '../types';
-	import { annotationsFor } from '$lib/data/chartEvents';
 	import { createReadSource } from '$lib/wallet/read';
-	import {
-		createRewardsState,
-		loadDailyProposals,
-		loadRewardAccount,
-		loadDailyStake,
-		dailyProposals
-	} from '$lib/wallet/rewards';
+	import { createRewardsState, loadRewardAccount } from '$lib/wallet/rewards';
 	import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards';
 	import {
 		createEpochRewardsState,
@@ -96,24 +89,20 @@
 	let clock = $state(new Date());
 	let at = $derived(now ?? clock);
 	let sources = $state(createRewardsState());
-	type DailyKey = 'daily' | 'account' | 'dailyStake';
 	// The epoch sources and their readers, or null when epoch rewards are off.
 	const epoch = EPOCH_REWARDS_ENABLED ? createEpochRewardsState() : null;
 	const epochReaders = epochRewardReaders(epoch);
 	let pastPayouts: Pick<EpochRewardsState, 'payouts'> = $state({ payouts: { state: 'loading' } });
-	// Retries swap alerts for loading states or clear them; these stable regions keep focus in place.
-	let dailyRegion: HTMLDivElement | undefined = $state();
+	// Retries swap alerts for loading states or clear them; this stable region keeps focus in place.
 	let blockRegion: HTMLDivElement | undefined = $state();
-	// Today's start order: epochs, payouts, daily, account, eligible, dailyStake, supply.
+	// Today's start order: epochs, payouts, account, eligible, supply.
 	const readers = {
 		...(epochReaders && { epochs: epochReaders.epochs }),
 		payouts:
 			epochReaders?.payouts ??
 			createReadSource(loadPayouts, (result) => (pastPayouts.payouts = result)),
-		daily: createReadSource(loadDailyProposals, (result) => (sources.daily = result)),
 		account: createReadSource(loadRewardAccount, (result) => (sources.account = result)),
 		...(epochReaders && { eligible: epochReaders.eligible }),
-		dailyStake: createReadSource(loadDailyStake, (result) => (sources.dailyStake = result)),
 		...(epochReaders && { supply: epochReaders.supply })
 	};
 	function retry(source: keyof typeof readers) {
@@ -197,33 +186,6 @@
 		const timer = setInterval(() => (clock = new Date()), 30000);
 		return () => clearInterval(timer);
 	});
-	let days = $derived(
-		dailyProposals(
-			sources.daily.value ?? {},
-			sources.account.value ? sources.account.value.balance * 1e6 : null,
-			sources.dailyStake.value ?? [],
-			at
-		)
-	);
-	let expectedMissing = $derived(
-		!sources.account.value ||
-			!sources.dailyStake.value ||
-			days.some((day) => day.actual !== null && day.expected === null)
-	);
-	let dailyData = $derived({
-		columns: ['UTC date', 'Produced blocks', 'Expected approximation', 'State'],
-		rows: days.map((day) => [
-			day.date,
-			day.actual ?? 'Unavailable',
-			day.expected ?? 'Unavailable',
-			day.current ? 'In progress' : 'Complete'
-		]),
-		caption:
-			'Proposals API; expected = current account balance / daily average online stake × (86400 / 2.8). Omitted dates are unavailable, not zero.'
-	});
-	let dailyMax = $derived(
-		Math.max(1, ...days.flatMap((day) => [day.actual ?? 0, day.expected ?? 0])) * 1.2
-	);
 	function amount(value: number | null) {
 		return value === null
 			? 'Unavailable'
@@ -389,20 +351,6 @@
 		data-block-reward-tx={row.txid}
 		>{shortAddr(row.txid)}<span class="sr-only"> (opens in a new tab)</span></a
 	>{/snippet}
-{#snippet warning(source: DailyKey, message: string, region: () => HTMLElement | undefined)}
-	{#if sources[source].state === 'error' || sources[source].error}
-		<InlineAlert
-			{message}
-			tone={sources[source].value !== undefined ? 'warn' : 'danger'}
-			onretry={retryKeepingFocus(region, () => void retry(source))}
-		/>
-	{/if}
-	{#if sources[source].state === 'stale'}<p class="text-label text-warn">
-			As of {new Date(sources[source].asOf!).toUTCString()}{sources[source].error
-				? ' · Refresh failed'
-				: ''}
-		</p>{/if}
-{/snippet}
 <div class="min-w-0 space-y-5 [overflow-wrap:anywhere]">
 	{#if epoch}<WalletEpochRewards
 			{epoch}
@@ -412,61 +360,7 @@
 			{retry}
 			onrefresh={() => refresh()}
 		/>{/if}
-	<div class="grid min-w-0 gap-bento lg:grid-cols-12">
-		<div
-			bind:this={dailyRegion}
-			tabindex="-1"
-			class="min-w-0 space-y-3 focus:outline-none lg:col-span-8"
-		>
-			{@render warning('daily', 'Daily proposals unavailable', () => dailyRegion)}
-			{@render warning('dailyStake', 'Expected proposals unavailable', () => dailyRegion)}
-			{#if expectedMissing && sources.dailyStake.state !== 'error'}<InlineAlert
-					tone="warn"
-					message="Expected proposals unavailable. Actual blocks remain visible."
-					onretry={() => {
-						if (!sources.account.value) void retry('account');
-						void retry('dailyStake');
-					}}
-				/>{/if}
-			{#if sources.daily.value && Object.keys(sources.daily.value).length === 0}<p
-					class="text-label text-ink-muted"
-				>
-					No proposals returned in the last 30 days
-				</p>{/if}
-			<ChartFrame
-				title="Daily proposals · last 30 days"
-				summary="Daily produced blocks and expected approximation for this address, UTC"
-				data={dailyData}
-				state={sources.daily.state === 'ready' && Object.keys(sources.daily.value).length === 0
-					? 'empty'
-					: sources.daily.state}
-				onretry={() => void retry('daily')}
-				asOf={sources.daily.asOf}
-				x={{ kind: 'band', values: days.map((day) => day.date) }}
-				y={{ domain: [0, dailyMax] }}
-				legend={days.some((day) => day.expected !== null)
-					? [
-							{ label: 'Produced blocks', swatch: 'fill' },
-							{ label: 'Expected approximation', swatch: 'expected' },
-							{ label: 'Above expected', swatch: 'hi' }
-						]
-					: [{ label: 'Produced blocks', swatch: 'fill' }]}
-				annotations={annotationsFor('blocksVsExpected', 'date')}
-				describe={(index) => dailyData.rows[index].join(' · ')}
-				height={240}
-			>
-				{#snippet children(ctx)}<BarsVsExpected
-						{ctx}
-						bars={days.map((day) => ({
-							x: day.date,
-							value: day.actual ?? NaN,
-							expected: day.expected ?? NaN
-						}))}
-					/>{/snippet}
-			</ChartFrame>
-		</div>
-		<WalletEpochPayouts epoch={epoch ?? pastPayouts} {at} {retry} />
-	</div>
+	<WalletEpochPayouts epoch={epoch ?? pastPayouts} {at} {retry} />
 	<Card title={REALTIME_BLOCK_REWARDS_TITLE}>
 		{#snippet actions()}<div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
 				<RealtimeTestingBadge /><Button variant="soft" onclick={() => refreshBlock()}

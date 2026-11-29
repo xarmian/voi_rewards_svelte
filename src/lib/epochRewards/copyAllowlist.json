@@ -457,12 +457,15 @@
 		"tag": "n/a",
 		"lines": [
 			"import { EPOCH_REWARDS_ENABLED, type WalletEpoch } from '$lib/epochRewards';",
-			"import { startWalletEpochs } from '$lib/epochRewards/client';",
+			"import { getBlacklistBalance, startWalletEpochs } from '$lib/epochRewards/client';",
 			"/** null when epoch rewards are off. */",
 			"current: WalletEpoch | null;",
 			"history: WalletEpoch[];",
 			"const epochs = EPOCH_REWARDS_ENABLED ? startWalletEpochs(force) : null;",
+			"// The epoch blacklist is read only on the epoch path; a failed read fails the load below.",
+			"epochs ? bounded(getBlacklistBalance()).catch(() => null) : 0,",
 			"epochs?.ranges() ?? null",
+			"// With epoch rewards on, the stake excludes the blacklist; off, it is algod's online stake.",
 			"dates && epochs ? epochs.live(dates, stake) : null",
 			"const history = dates && epochs ? await epochs.history(dates) : null;",
 			"// With epoch rewards off there are no epoch rows to date the data: it is as of this load."
@@ -566,7 +569,7 @@
 			"const epoch = EPOCH_REWARDS_ENABLED ? createEpochRewardsState() : null;",
 			"const epochReaders = epochRewardReaders(epoch);",
 			"let pastPayouts: Pick<EpochRewardsState, 'payouts'> = $state({ payouts: { state: 'loading' } });",
-			"// Today's start order: epochs, payouts, daily, account, eligible, dailyStake, supply.",
+			"// Today's start order: epochs, payouts, account, eligible, supply.",
 			"...(epochReaders && { epochs: epochReaders.epochs }),",
 			"epochReaders?.payouts ??",
 			"...(epochReaders && { eligible: epochReaders.eligible }),",
@@ -581,15 +584,6 @@
 	"src/lib/ds/Tabs/hash.ts": {
 		"tag": "n/a",
 		"lines": ["epochs: 'rewards',"]
-	},
-	"src/lib/component/ConsensusDetails.svelte": {
-		"tag": "switched",
-		"lines": [
-			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
-			"{EPOCH_REWARDS_ENABLED",
-			"? 'This account is participating in consensus and can earn epoch rewards. Click the voting status button for more details.'",
-			"? 'This account is not participating in consensus. To earn epoch rewards, you need to register a participation key.'"
-		]
 	},
 	"src/lib/component/TransactionExportPanel.svelte": {
 		"tag": "switched",

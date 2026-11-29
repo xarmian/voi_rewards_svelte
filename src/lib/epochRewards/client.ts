@@ -2,6 +2,7 @@
 // node and analytics pages. It pulls in the client rewards cache, so the layout and header
 // never import it; they use index.ts.
 export { startWalletEpochs } from './wallet/load';
+export { getBlacklistBalance } from './blacklist';
 export { epochAnalytics, pastEpochAnalytics } from './analytics/model';
 export type { EpochAnalytics } from './analytics/model';
 export { epochCalculator } from './calculator/state.svelte';

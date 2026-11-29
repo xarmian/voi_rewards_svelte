@@ -2,7 +2,16 @@ import { render } from 'svelte/server';
 import WalletOverview from '$lib/ds/WalletOverview/WalletOverview.svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { epochRange } from '$lib/epochRewards';
+import { config } from '$lib/config';
+// A getter, so one case can turn epoch rewards off.
+const flag = vi.hoisted(() => ({ on: true }));
+vi.mock('$lib/epochRewards/config', () => ({
+	get EPOCH_REWARDS_ENABLED() {
+		return flag.on;
+	}
+}));
 const mocks = vi.hoisted(() => ({
+	blacklist: vi.fn(),
 	rows: vi.fn(),
 	account: vi.fn(),
 	tokens: vi.fn(),
@@ -30,6 +39,7 @@ vi.mock('$lib/stores/accounts', () => ({
 	getConsensusInfo: mocks.consensus,
 	getSupplyInfo: () => mocks.supply()
 }));
+vi.mock('$lib/epochRewards/blacklist', () => ({ getBlacklistBalance: () => mocks.blacklist() }));
 vi.mock('$lib/services/lockvest', () => ({ getLockContractsByOwner: mocks.locks }));
 vi.mock('$lib/services/accounts', () => ({ fetchFungibleTokens: mocks.tokens }));
 vi.mock('$lib/stores/price', async () => {
@@ -48,12 +58,10 @@ import { loadWallet, readContract } from './load';
 import { summarizeWallet } from './summary';
 
 beforeEach(() => {
+	flag.on = true;
 	mocks.consensus.mockReset();
-	mocks.supply.mockReset().mockResolvedValue({
-		'current-round': 100,
-		'online-money': 1e12,
-		'blacklisted-money': 0
-	});
+	mocks.blacklist.mockReset().mockResolvedValue(0);
+	mocks.supply.mockReset().mockResolvedValue({ 'current-round': 100, 'online-money': 1e12 });
 	mocks.onlineStake.mockReset().mockResolvedValue(1e15);
 	mocks.incentive.mockReset().mockResolvedValue('incapable');
 	mocks.app
@@ -113,6 +121,35 @@ it('uses the live epoch rows for the current figure and keeps 12 complete epochs
 	expect(data.history).toHaveLength(12);
 	expect(data.history.every((epoch) => epoch.epoch < 104 && epoch.progress === 1)).toBe(true);
 	expect(data.current!.onlineStake).toBe(1e6);
+});
+describe('the blacklist read', () => {
+	const daily = (stake: number) => (86400 / 2.8) * (1000 / stake);
+
+	it('with epoch rewards off, makes no blacklist read and no proposals API request', async () => {
+		flag.on = false;
+		mocks.blacklist.mockRejectedValue(new Error('proposals API down'));
+		const data = await loadWallet('OWNER', 'OWNER');
+		expect(mocks.blacklist).not.toHaveBeenCalled();
+		for (const [url] of vi.mocked(fetch).mock.calls)
+			expect(String(url)).not.toContain(config.proposalApiBaseUrl);
+		expect(data.current).toBeNull();
+		// The share uses algod's online stake alone.
+		expect(data.primary.expectedBlocksPerDay).toBeCloseTo(daily(1e6), 10);
+	});
+
+	it('with epoch rewards on, the live and legacy stake are online stake minus the blacklist', async () => {
+		mocks.blacklist.mockResolvedValue(2e11);
+		const data = await loadWallet('OWNER', 'OWNER');
+		expect(mocks.blacklist).toHaveBeenCalledTimes(1);
+		expect(data.current!.onlineStake).toBe(8e5);
+		expect(data.primary.expectedBlocksPerDay).toBeCloseTo(daily(8e5), 10);
+		expect(data.primary.expectedBlocksPerWeek).toBeCloseTo(daily(8e5) * 7, 10);
+	});
+
+	it('with epoch rewards on, a failed blacklist read fails the load rather than using online stake alone', async () => {
+		mocks.blacklist.mockRejectedValue(new Error('proposals API down'));
+		await expect(loadWallet('OWNER', 'OWNER')).rejects.toThrow('Wallet network data unavailable');
+	});
 });
 it('a failed account read rejects rather than inventing a zero balance', async () => {
 	mocks.account.mockResolvedValue(undefined);
@@ -300,11 +337,7 @@ describe('node health reads', () => {
 	};
 
 	const onlineMoney = (amount: number) =>
-		mocks.supply.mockResolvedValue({
-			'current-round': 100,
-			'online-money': amount,
-			'blacklisted-money': 0
-		});
+		mocks.supply.mockResolvedValue({ 'current-round': 100, 'online-money': amount });
 
 	it('gives the owner eligibility and heartbeat health from its account record', async () => {
 		mocks.account.mockResolvedValue(eligibleOwner);

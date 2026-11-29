@@ -43,10 +43,8 @@ function fixture() {
 	return {
 		epochs: ready([{ epoch: 62, blocks: 12, networkBlocks: 120, estimate: 140, current: false }]),
 		payouts: ready(validatePayouts([])),
-		daily: ready({ '2026-11-07': [1, 2] }),
 		account: ready({ balance: 100, online: true }),
 		eligible: ready([{ epoch_number: 62, eligible_online_stake: 1000 }]),
-		dailyStake: ready([{ date: '2026-11-07', avg_online_stake: 1_000_000_000 }]),
 		supply: ready(1000)
 	};
 }
@@ -100,34 +98,21 @@ it('keeps estimates visible and payout cells Unavailable after payout failure', 
 	expect(html).not.toContain('Not found');
 	expect(html).toContain('Recorded epoch rewards unavailable');
 });
-it('wires daily Retry and preserves bars when expected data fails', () => {
-	const state = fixture();
-	vi.mocked(createRewardsState).mockReturnValue({
-		...state,
-		dailyStake: { state: 'error', error: 'offline' }
-	});
+it('has no daily proposals chart and its retry reloads the named reader', () => {
 	const html = draw();
-	expect(html).toContain('Expected proposals unavailable');
-	expect(html).toContain('Retry');
-	expect(html).toContain('<rect');
-	expect(html).not.toContain('stroke-expected');
-	vi.mocked(createRewardsState).mockReturnValue({
-		...state,
-		daily: { state: 'error', error: 'offline' }
-	});
-	const failedDaily = draw();
-	expect(failedDaily).toContain('Daily proposals unavailable');
-	expect(failedDaily).toMatch(/<button[^>]*>[\s\S]*?Retry/);
+	expect(html).not.toContain('Daily proposals');
+	expect(html).not.toContain('Expected proposals unavailable');
 	const source = readFileSync(new URL('./WalletRewards.svelte', import.meta.url), 'utf8');
+	expect(source).not.toMatch(/loadDailyProposals|loadDailyStake|dailyProposals/);
 	const script = source.split('<script lang="ts">')[1].split('</script>')[0];
 	const ast = ts.createSourceFile('component.ts', script, ts.ScriptTarget.Latest, true);
 	const fn = ast.statements.find((n) => ts.isFunctionDeclaration(n) && n.name?.text === 'retry')!;
 	const load = vi.fn();
 	const retry = runInNewContext(`${ts.transpile(fn.getText(ast))}; retry`, {
-		readers: { daily: { load } },
+		readers: { account: { load } },
 		pageAddress: 'Y'
 	});
-	retry('daily');
+	retry('account');
 	expect(load).toHaveBeenCalledWith('Y', true);
 });
 it('shows recorded payments outside row windows in View data without inventing a row link', () => {
@@ -173,15 +158,12 @@ it('server rendering performs no reads and keeps all loading footprints', () => 
 	vi.mocked(createRewardsState).mockReturnValue({
 		epochs: loading,
 		payouts: loading,
-		daily: loading,
 		account: loading,
 		eligible: loading,
-		dailyStake: loading,
 		supply: loading
 	});
 	const html = draw();
 	expect(html).toContain('aria-busy="true"');
-	expect(html).toContain('Daily proposals');
 	expect(html).toContain('Recorded epoch rewards');
 });
 

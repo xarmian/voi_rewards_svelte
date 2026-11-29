@@ -60,11 +60,7 @@ import WalletRewards from '$lib/ds/WalletRewards/WalletRewards.svelte';
 beforeEach(() => {
 	flag.on = false;
 	vi.clearAllMocks();
-	mocks.supply.mockResolvedValue({
-		'current-round': 100,
-		'online-money': 1e12,
-		'blacklisted-money': 0
-	});
+	mocks.supply.mockResolvedValue({ 'current-round': 100, 'online-money': 1e12 });
 	mocks.account.mockResolvedValue({ amount: 1e9, status: 'Online', round: 100, minBalance: 1e5 });
 	mocks.locks.mockResolvedValue([{ contractAddress: 'ESCROW', contractId: 7 }]);
 	mocks.tokens.mockResolvedValue({ tokens: [], partial: false });
@@ -224,8 +220,7 @@ test('the Rewards tab keeps past payments without live epoch estimates', () => {
 	}).body;
 	for (const gone of ['Rewards by epoch', 'Recorded epoch rewards', 'Refresh rewards'])
 		expect(html).not.toContain(gone);
-	expect(html).toContain('Daily proposals');
-	expect(html).toMatch(/class="[^"]*lg:col-span-8[^"]*"/);
+	expect(html).not.toContain('Daily proposals');
 	expect(html).toContain('Past weekly rewards');
 	expect(createEpochRewardsState).not.toHaveBeenCalled();
 });
@@ -264,12 +259,10 @@ test('the switch-off wallet retains the chain payment reader without live epoch 
 			createEpochRewardsState,
 			epochRewardReaders,
 			loadPayouts,
-			loadDailyProposals: vi.fn(),
-			loadRewardAccount: vi.fn(),
-			loadDailyStake: vi.fn()
+			loadRewardAccount: vi.fn()
 		}
 	);
-	expect(Object.keys(readers).sort()).toEqual(['account', 'daily', 'dailyStake', 'payouts']);
+	expect(Object.keys(readers).sort()).toEqual(['account', 'payouts']);
 	await readers.payouts.load('Y');
 	const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
 	expect(urls).toHaveLength(1);

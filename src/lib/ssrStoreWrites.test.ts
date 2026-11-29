@@ -43,8 +43,6 @@ async function storeSnapshot() {
 	]);
 	const stores: Record<string, Readable<unknown>> = {
 		voiPrice: price.voiPrice,
-		onlineStakeStore: accounts.onlineStakeStore,
-		consensusInfo: accounts.consensusInfo,
 		accountInfo: accounts.accountInfo,
 		supply: accounts.supply,
 		nfDomains: accounts.nfDomains,
