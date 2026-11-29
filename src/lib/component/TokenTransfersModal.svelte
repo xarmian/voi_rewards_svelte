@@ -31,6 +31,7 @@
 	let offset = 0;
 	let limit = 50;
 	let hasMore = true;
+	let expandedRows = new Set<string>();
 	let nextToken: string | undefined = undefined;
 
 	// Filter states
@@ -59,6 +60,15 @@
 	let totalProfitLossInB = 0; // Total P/L converted to token B
 	let totalProfitLossPercentInA = 0; // Total P/L percentage in token A
 	let totalProfitLossPercentInB = 0; // Total P/L percentage in token B
+
+	function toggleRow(transactionId: string) {
+		if (expandedRows.has(transactionId)) {
+			expandedRows.delete(transactionId);
+		} else {
+			expandedRows.add(transactionId);
+		}
+		expandedRows = expandedRows; // Trigger reactivity
+	}
 
 	function fetchCurrentPoolBalance() {
 		const balance = getCurrentPoolBalance(token, currentPoolBalance);
@@ -351,6 +361,8 @@
 								{transfer}
 								{walletId}
 								{showLPExchangeDetails}
+								{expandedRows}
+								{toggleRow}
 								runningBalance={calculateRunningBalance(index, token, filteredTransfers, walletId)}
 								change={formatChange(transfer, token, walletId)}
 								{getPoolUrl}

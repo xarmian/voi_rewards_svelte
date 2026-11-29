@@ -18,6 +18,9 @@
 		transfer: Transfer;
 		walletId: string;
 		showLPExchangeDetails: boolean;
+		// Unused: each row keeps its own note state. Still accepted from the modal.
+		expandedRows?: Set<string>;
+		toggleRow?: (transactionId: string) => void;
 		runningBalance: string;
 		change: string;
 		getPoolUrl: () => string | undefined;
