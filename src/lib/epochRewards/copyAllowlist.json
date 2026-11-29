@@ -443,6 +443,7 @@
 			"import { epochHomeData } from '$lib/epochRewards';",
 			"import { EpochAprLede, HomeEpochHeadline, HomeEpochTiles } from '$lib/epochRewards/components';",
 			"let epoch = $derived(epochHomeData(data));",
+			"const fourth = $derived(Boolean(epoch) || !EPOCH_REWARDS_ENABLED);",
 			"{#if epoch}<EpochAprLede {epoch} />{/if}",
 			"{#if !EPOCH_REWARDS_ENABLED}<HomeRealtimeApr />{/if}",
 			"{#if epoch}<HomeEpochHeadline {epoch} onretry={retry} />{/if}",

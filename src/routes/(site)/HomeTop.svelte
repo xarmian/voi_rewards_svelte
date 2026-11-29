@@ -14,8 +14,11 @@
 		void invalidateAll();
 	};
 	let epoch = $derived(epochHomeData(data));
-	const tileSpan = 'lg:col-span-3';
-	const priceSpan = 'md:col-span-1';
+	const fourth = $derived(Boolean(epoch) || !EPOCH_REWARDS_ENABLED);
+	// Without a fourth tile, the three remaining tiles share the row.
+	const tileSpan = $derived(fourth ? 'lg:col-span-3' : 'lg:col-span-4');
+	// In the two-column tablet grid, the last of three tiles takes the full row.
+	const priceSpan = $derived(fourth ? 'md:col-span-1' : 'md:col-span-2');
 </script>
 
 <div
