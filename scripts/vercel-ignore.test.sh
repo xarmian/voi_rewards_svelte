@@ -26,6 +26,7 @@ code=$(commit src/routes/+page.svelte)
 docs=$(commit README.md src/lib/x.test.ts tests/e2e.spec.ts .github/workflows/ci.yml scripts/quality-ratchet.mjs)
 faq=$(commit static/content/faq/a.md)
 gen=$(commit scripts/generateFaqData.js)
+module=$(commit scripts/faqData.mjs)
 self=$(commit scripts/vercel-ignore.sh)
 mixed=$(commit README.md src/lib/y.ts)
 srcmd=$(commit src/lib/notes.md)
@@ -54,7 +55,8 @@ check "branch with the tag builds" 1 VERCEL_ENV=preview VERCEL_GIT_COMMIT_MESSAG
 check "main unknown previous sha builds" 1 VERCEL_ENV=production VERCEL_GIT_PREVIOUS_SHA=0123456789abcdef0123456789abcdef01234567 VERCEL_GIT_COMMIT_SHA="$docs"
 check "main FAQ content .md builds" 1 VERCEL_ENV=production VERCEL_GIT_PREVIOUS_SHA="$docs" VERCEL_GIT_COMMIT_SHA="$faq"
 check "main generateFaqData.js builds" 1 VERCEL_ENV=production VERCEL_GIT_PREVIOUS_SHA="$faq" VERCEL_GIT_COMMIT_SHA="$gen"
-check "main ignore-script change builds" 1 VERCEL_ENV=production VERCEL_GIT_PREVIOUS_SHA="$gen" VERCEL_GIT_COMMIT_SHA="$self"
+check "main faqData.mjs builds" 1 VERCEL_ENV=production VERCEL_GIT_PREVIOUS_SHA="$gen" VERCEL_GIT_COMMIT_SHA="$module"
+check "main ignore-script change builds" 1 VERCEL_ENV=production VERCEL_GIT_PREVIOUS_SHA="$module" VERCEL_GIT_COMMIT_SHA="$self"
 check "main docs plus code builds" 1 VERCEL_ENV=production VERCEL_GIT_PREVIOUS_SHA="$self" VERCEL_GIT_COMMIT_SHA="$mixed"
 check "main .md under src builds" 1 VERCEL_ENV=production VERCEL_GIT_PREVIOUS_SHA="$mixed" VERCEL_GIT_COMMIT_SHA="$srcmd"
 check "main empty diff builds" 1 VERCEL_ENV=production VERCEL_GIT_PREVIOUS_SHA="$code" VERCEL_GIT_COMMIT_SHA="$code"
