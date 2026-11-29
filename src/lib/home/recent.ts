@@ -1,8 +1,8 @@
 import { readable } from 'svelte/store';
-import { config } from '$lib/config';
+import { INDEXER_SERVER } from '$lib/utils/algodServer';
 import { createPoller } from '$lib/utils/poller';
 
-export type RecentBlock = { proposer: string; timestamp: string; block: number; votes: number };
+export type RecentBlock = { proposer: string; timestamp: string; block: number };
 export type RecentState = {
 	blocks: RecentBlock[] | null;
 	error: boolean;
@@ -11,6 +11,44 @@ export type RecentState = {
 
 export function latest(res: RecentBlock[], n = 5): RecentBlock[] {
 	return [...res].sort((a, b) => b.block - a.block).slice(0, n);
+}
+
+const RECENT_ROUNDS = 5;
+const ADDRESS = /^[A-Z2-7]{58}$/;
+
+/**
+ * The newest indexed blocks: the indexer's round, then that round and the four before it,
+ * header only. A round the indexer has not served yet (404) or without a proposer is left out.
+ */
+async function readRecentBlocks(fetch: typeof globalThis.fetch): Promise<RecentBlock[]> {
+	const init: RequestInit = { signal: AbortSignal.timeout(10000), cache: 'no-store' };
+	const health = await fetch(`${INDEXER_SERVER}/health`, init);
+	if (!health.ok) throw new Error('Indexer health unavailable');
+	const tip: unknown = (await health.json())?.round;
+	if (typeof tip !== 'number' || !Number.isSafeInteger(tip) || tip < 1)
+		throw new Error('Invalid indexer round');
+	const rounds = Array.from({ length: Math.min(RECENT_ROUNDS, tip) }, (_, index) => tip - index);
+	const results = await Promise.allSettled(
+		rounds.map(async (round): Promise<RecentBlock> => {
+			const response = await fetch(`${INDEXER_SERVER}/v2/blocks/${round}?header-only=true`, init);
+			if (!response.ok) throw new Error(`Block ${round} unavailable`);
+			const header = await response.json();
+			const proposer: unknown = header?.proposer;
+			const timestamp: unknown = header?.timestamp;
+			if (
+				typeof proposer !== 'string' ||
+				!ADDRESS.test(proposer) ||
+				typeof timestamp !== 'number' ||
+				!Number.isSafeInteger(timestamp) ||
+				timestamp <= 0
+			)
+				throw new Error(`Invalid block ${round}`);
+			return { block: round, proposer, timestamp: new Date(timestamp * 1000).toISOString() };
+		})
+	);
+	const blocks = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+	if (!blocks.length) throw new Error('Recent blocks unavailable');
+	return latest(blocks);
 }
 
 export function createRecentBlocks({
@@ -33,24 +71,8 @@ export function createRecentBlocks({
 			visibility: document,
 			task: async () => {
 				try {
-					const response = await fetch(`${config.proposalApiBaseUrl}?action=recent`, {
-						signal: AbortSignal.timeout(10000),
-						cache: 'no-store'
-					});
-					if (!response.ok) throw new Error('Recent blocks unavailable');
-					const data: unknown = await response.json();
-					if (
-						!Array.isArray(data) ||
-						!data.every(
-							(row) =>
-								typeof row?.proposer === 'string' &&
-								Number.isFinite(row.block) &&
-								typeof row.timestamp === 'string' &&
-								Number.isFinite(Date.parse(row.timestamp))
-						)
-					)
-						throw new Error('Invalid recent blocks');
-					if (active) state = { blocks: latest(data), error: false, lastSuccess: now() };
+					const blocks = await readRecentBlocks(fetch);
+					if (active) state = { blocks, error: false, lastSuccess: now() };
 				} catch {
 					if (active) state = { ...state, error: true };
 				}
