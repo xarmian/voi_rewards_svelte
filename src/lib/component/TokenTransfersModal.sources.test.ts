@@ -54,3 +54,16 @@ test('TransferRow identifies unavailable labels in gray text', () => {
 		/\{#if transfer\.lpLabelUnavailable\}\s*<span[^>]*class="[^"]*text-xs[^"]*text-gray-[^"]*"[^>]*>\s*Label unavailable\s*<\/span>\s*\{\/if\}/
 	);
 });
+
+test('row balances come from the unfiltered transfers, looked up per row', () => {
+	const script = modal.split('</script>')[0];
+	expect(script, 'Balances are computed over all loaded transfers').toMatch(
+		/runningBalances\(token, transfers, walletId\)/
+	);
+	expect(modal, 'Balances are never computed over the filtered list').not.toMatch(
+		/(?:runningBalances|calculateRunningBalance)\([^)]*filteredTransfers/
+	);
+	expect(template, 'Each row reads its own balance by transfer').toMatch(
+		/<TransferRow\b[^>]*runningBalance=\{balanceByTransfer\.get\(transfer\)/
+	);
+});

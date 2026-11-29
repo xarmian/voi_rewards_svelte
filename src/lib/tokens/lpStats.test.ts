@@ -316,7 +316,31 @@ describe('running balances', () => {
 			for (let i = 0; i < transfers.length; i++) {
 				expect(balances[i]).toBe(calculateRunningBalance(i, current, transfers, 'wallet'));
 			}
-			expect(balances[1]).toBe('0.9');
+			// Hand-computed: each newer row reversed; fees of 1000 base units; the 1e-6 row turns
+			// the exact path off, so the last two rows come from the number path.
+			if (decimals === 6) {
+				expect(balances).toEqual([
+					'1',
+					'0.9',
+					'1.201',
+					'1.202',
+					'1.203',
+					'1.404',
+					'1.403999',
+					'1.504999'
+				]);
+			} else {
+				expect(balances.slice(0, 6)).toEqual([
+					'1',
+					'0.9',
+					'1.200000000000001',
+					'1.201000000000001',
+					'1.201000000000002',
+					'1.401000000000003'
+				]);
+				expect(Number(balances[6])).toBeCloseTo(1.400999000000003, 12);
+				expect(Number(balances[7])).toBeCloseTo(1.500999000000004, 12);
+			}
 		}
 	);
 
