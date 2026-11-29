@@ -4,12 +4,9 @@ import { globalStateEntries } from '$lib/chain/algodShapes';
 import { algodClient, algodIndexer } from '$lib/utils/algod';
 import { getEnvoiNames } from '$lib/utils/envoi';
 import {
-	identifyEventType,
 	isDepositOrWithdrawEvent,
 	decodeDepositEvent,
-	decodeWithdrawEvent,
-	decodeAltDepositEvent,
-	decodeAltWithdrawEvent
+	decodeWithdrawEvent
 } from '$lib/chain/arc200Events';
 import { FEE_SINK_ADDRESS } from '$lib/rewards/blockRewardConstants';
 import type { indexerModels } from 'algosdk';
@@ -238,7 +235,6 @@ export async function fetchTokenTransfers({
 		}
 	}
 
-	/* eslint-disable @typescript-eslint/no-unused-vars -- Preserve the existing event bookkeeping. */
 	async function fetchArc200Transfers() {
 		// Check if this is an LP token
 		const isLp = isLPToken(token);
@@ -274,7 +270,7 @@ export async function fetchTokenTransfers({
 			'tokBDecimals' in token.poolInfo
 		) {
 			const poolInfo = token.poolInfo as LPToken['poolInfo'];
-			// Humble events list amounts in contract order (TASK-97); null when it is unknown.
+			// Humble events list amounts in contract order; null when it is unknown.
 			let humbleReversed: boolean | null = false;
 			if (poolInfo.provider === 'humble' && newTransfers.length > 0) {
 				humbleReversed = await humbleContractOrderReversed(poolInfo).catch((error) => {
@@ -296,128 +292,24 @@ export async function fetchTokenTransfers({
 						let isWithdraw = false;
 						let tokenAAmount: bigint | null = null;
 						let tokenBAmount: bigint | null = null;
-						let lpTokenAmount: bigint | null = null;
-						let needsTokenSwap = false;
-						let isHumbleFormat = false;
-
 						for (const log of txInfo.transaction.logs) {
 							const logBuffer = Buffer.from(log);
-
-							// Extract the selector for token swap detection
-							const selector = logBuffer.slice(0, 4).toString('hex');
-
-							// An ARC-4 bool return (prefix 151f7c75, one byte), as arc200_transfer logs,
-							// shares the prefix treated below as a Humble withdraw. It is not an event.
-							if (selector === '151f7c75' && logBuffer.length === 5) continue;
-
-							// Determine if this is Humble's format (needs special handling)
-							isHumbleFormat = selector === '192a776c' || selector === '151f7c75';
-
-							// No format needs a swap by itself; a Humble pool's contract order
-							// decides (humbleReversed, TASK-97).
-							needsTokenSwap = false;
-
-							// - '192a776c' is the Deposit selector (Add Liquidity)
-							// - '151f7c75' is the Withdraw selector (Remove Liquidity)
-
-							// First try to identify the event type directly
-							const eventType = identifyEventType(logBuffer);
-
-							// Then check if it's a deposit or withdraw specifically
-							const { isDeposit: isDepositEvent, isWithdraw: isWithdrawEvent } =
-								isDepositOrWithdrawEvent(logBuffer);
-
-							// For Humble's format, we need to explicitly set the correct event type
-							// based on the selector, as the structure-based detection might be unreliable
-							if (isHumbleFormat) {
-								if (selector === '192a776c') {
-									isDeposit = true;
-									isWithdraw = false;
-								} else if (selector === '151f7c75') {
-									isDeposit = false;
-									isWithdraw = true;
-								}
-							} else {
-								// For other DEXes, use the standard detection
-								if (isDepositEvent && !isWithdrawEvent) {
-									isDeposit = true;
-									isWithdraw = false;
-								} else if (isWithdrawEvent && !isDepositEvent) {
-									isDeposit = false;
-									isWithdraw = true;
-								}
-							}
-
-							// Check for Deposit event
-							if (isDepositEvent && !isWithdrawEvent) {
+							const { isDeposit: d, isWithdraw: w } = isDepositOrWithdrawEvent(logBuffer);
+							if (d) {
 								isDeposit = true;
 								isWithdraw = false;
-
-								// Try both deposit decoders
-								let depositData = null;
-								let isAltFormat = false;
-
-								// First try standard format
-								try {
-									depositData = decodeDepositEvent(logBuffer);
-									if (depositData) {
-										tokenAAmount = depositData.inAmts[0];
-										tokenBAmount = depositData.inAmts[1];
-										lpTokenAmount = depositData.outLpt;
-									}
-								} catch (e) {
-									console.log('Failed to decode as standard Deposit:', e);
+								const depositData = decodeDepositEvent(logBuffer);
+								if (depositData) {
+									tokenAAmount = depositData.inAmts[0];
+									tokenBAmount = depositData.inAmts[1];
 								}
-
-								// If standard format failed, try alternative format
-								if (!depositData) {
-									try {
-										const altDepositData = decodeAltDepositEvent(logBuffer);
-										if (altDepositData) {
-											isAltFormat = true;
-											tokenAAmount = altDepositData.inAmts[0];
-											tokenBAmount = altDepositData.inAmts[1];
-											lpTokenAmount = altDepositData.outLpt;
-										}
-									} catch (e) {
-										console.log('Failed to decode as alternative Deposit:', e);
-									}
-								}
-							}
-							// Check for Withdraw event
-							else if (isWithdrawEvent && !isDepositEvent) {
+							} else if (w) {
 								isDeposit = false;
 								isWithdraw = true;
-
-								// Try both withdraw decoders
-								let withdrawData = null;
-								let isAltFormat = false;
-
-								// First try standard format
-								try {
-									withdrawData = decodeWithdrawEvent(logBuffer);
-									if (withdrawData) {
-										lpTokenAmount = withdrawData.inLpt;
-										tokenAAmount = withdrawData.outAmts[0];
-										tokenBAmount = withdrawData.outAmts[1];
-									}
-								} catch (e) {
-									console.log('Failed to decode as standard Withdraw:', e);
-								}
-
-								// If standard format failed, try alternative format
-								if (!withdrawData) {
-									try {
-										const altWithdrawData = decodeAltWithdrawEvent(logBuffer);
-										if (altWithdrawData) {
-											isAltFormat = true;
-											lpTokenAmount = altWithdrawData.inLpt;
-											tokenAAmount = altWithdrawData.outAmts[0];
-											tokenBAmount = altWithdrawData.outAmts[1];
-										}
-									} catch (e) {
-										console.log('Failed to decode as alternative Withdraw:', e);
-									}
+								const withdrawData = decodeWithdrawEvent(logBuffer);
+								if (withdrawData) {
+									tokenAAmount = withdrawData.outAmts[0];
+									tokenBAmount = withdrawData.outAmts[1];
 								}
 							}
 						}
@@ -442,19 +334,9 @@ export async function fetchTokenTransfers({
 								transfer.lpExchangeType = isDeposit ? 'add' : 'remove';
 							}
 
-							if (
-								(needsTokenSwap || humbleReversed) &&
-								tokenAAmount !== null &&
-								tokenBAmount !== null
-							) {
+							if (humbleReversed && tokenAAmount !== null && tokenBAmount !== null) {
 								// Swap token A and B
 								[tokenAAmount, tokenBAmount] = [tokenBAmount, tokenAAmount];
-							}
-
-							// For Humble, ensure the correct operation type based on the selector
-							if (isHumbleFormat) {
-								// For Humble format, we already set the correct operation type earlier
-								// based on the selector, so we don't need to do anything here
 							}
 
 							// Convert BigInt to string with proper decimal places
@@ -557,7 +439,6 @@ export async function fetchTokenTransfers({
 		hasMore = newTransfers.length === limit;
 	}
 
-	/* eslint-enable @typescript-eslint/no-unused-vars */
 	async function fetchVsaTransfers() {
 		// Fetch VSA transfers
 		const assetId = Number(token.id);

@@ -1,3 +1,4 @@
+import dexLogs from '$lib/chain/fixtures/dexLogs.json';
 import { ABIType } from 'algosdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FungibleTokenType, LPToken } from '$lib/types/assets';
@@ -372,7 +373,7 @@ describe('fetchTokenTransfers', () => {
 	it('enriches an LP transfer from its Deposit log', async () => {
 		fetchMock.mockResolvedValue(Response.json({ data: [arcTransfer] }));
 		const deposit = Buffer.concat([
-			Buffer.from('73d468a3', 'hex'),
+			Buffer.from('3d013e7d', 'hex'),
 			ABIType.from('(address,(uint256,uint256),uint256,(uint256,uint256))').encode([
 				'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ',
 				[100n, 200n],
@@ -389,6 +390,56 @@ describe('fetchTokenTransfers', () => {
 			lpExchangeType: 'add',
 			exchangedTokens: { tokenA: { amount: '1.00' }, tokenB: { amount: '2.00' } }
 		});
+	});
+
+	it.each([
+		['nomadexDeposit', 'add', '7000000.00', '88830.00'],
+		['nomadexWithdraw', 'remove', '43113245.80', '284288.95']
+	] as const)('labels %s with its decoded amounts', async (fixture, type, amountA, amountB) => {
+		const transfer = type === 'add' ? arcTransfer : { ...arcTransfer, from: 'wallet', to: 'other' };
+		fetchMock.mockResolvedValueOnce(Response.json({ data: [transfer] }));
+		vi.mocked(algodIndexer.lookupTransactionByID).mockReturnValue({
+			do: vi.fn().mockResolvedValue({
+				transaction: { logs: dexLogs[fixture].map((log) => Buffer.from(log, 'base64')) }
+			})
+		} as unknown as ReturnType<typeof algodIndexer.lookupTransactionByID>);
+		const result = await fetchTokenTransfers({ token: lp, walletId: 'wallet' });
+		expect(result.transfers[0]).toMatchObject({
+			isLpExchange: true,
+			lpExchangeType: type,
+			exchangedTokens: { tokenA: { amount: amountA }, tokenB: { amount: amountB } }
+		});
+	});
+	it.each([
+		['nomadexSwap', 'incoming'],
+		['nomadexSwap', 'outgoing'],
+		['humbleSwap', 'incoming'],
+		['humbleSwap', 'outgoing']
+	] as const)('does not label %s with an %s LP transfer', async (fixture, direction) => {
+		const transfer =
+			direction === 'incoming' ? arcTransfer : { ...arcTransfer, from: 'wallet', to: 'other' };
+		fetchMock.mockResolvedValueOnce(Response.json({ data: [transfer] }));
+		vi.mocked(algodIndexer.lookupTransactionByID).mockReturnValue({
+			do: vi.fn().mockResolvedValue({
+				transaction: { logs: dexLogs[fixture].map((log) => Buffer.from(log, 'base64')) }
+			})
+		} as unknown as ReturnType<typeof algodIndexer.lookupTransactionByID>);
+		const result = await fetchTokenTransfers({ token: lp, walletId: 'wallet' });
+		expect(result.transfers[0].isLpExchange).toBeUndefined();
+		expect(result.transfers[0].lpExchangeType).toBeUndefined();
+	});
+	it('does not label a Transfer followed by a long ARC-4 return', async () => {
+		const returned = Buffer.alloc(200, 1);
+		Buffer.from('151f7c75', 'hex').copy(returned);
+		fetchMock.mockResolvedValueOnce(Response.json({ data: [arcTransfer] }));
+		vi.mocked(algodIndexer.lookupTransactionByID).mockReturnValue({
+			do: vi.fn().mockResolvedValue({
+				transaction: { logs: [Buffer.from(dexLogs.nomadexDeposit[0], 'base64'), returned] }
+			})
+		} as unknown as ReturnType<typeof algodIndexer.lookupTransactionByID>);
+		const result = await fetchTokenTransfers({ token: lp, walletId: 'wallet' });
+		expect(result.transfers[0].isLpExchange).toBeUndefined();
+		expect(result.transfers[0].lpExchangeType).toBeUndefined();
 	});
 	it.each(['native', 'arc200', 'vsa'] as const)(
 		'returns an empty %s page without appending or name lookup and preserves branch pagination',
@@ -566,7 +617,7 @@ describe('fetchTokenTransfers', () => {
 			fetchMock.mockResolvedValueOnce(Response.json({ data: [transfer] }));
 			const address = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ';
 			const log = Buffer.concat([
-				Buffer.from('79f88824', 'hex'),
+				Buffer.from('7983c35c', 'hex'),
 				ABIType.from('(address,address,uint256)').encode([address, address, 200n])
 			]);
 			// arc200_transfer(address,uint256)bool also logs its ARC-4 return value: prefix 151f7c75, then true.
@@ -587,7 +638,11 @@ describe('fetchTokenTransfers', () => {
 			do: vi.fn().mockResolvedValue({ transaction: { logs: [compactDeposit] } })
 		} as unknown as ReturnType<typeof algodIndexer.lookupTransactionByID>);
 		const result = await fetchTokenTransfers({ token: lp, walletId: 'wallet' });
-		expect(result.transfers[0]).toMatchObject({ isLpExchange: true, lpExchangeType: 'add' });
+		expect(result.transfers[0]).toMatchObject({
+			isLpExchange: true,
+			lpExchangeType: 'add',
+			exchangedTokens: { tokenA: { amount: 'Unknown' }, tokenB: { amount: 'Unknown' } }
+		});
 	});
 });
 
@@ -608,7 +663,7 @@ describe('Humble LP transfers (TASK-97)', () => {
 	// The Deposit event lists amounts in the contract's token order. Mimir's order is
 	// arbitrary per pool: live 2026-10-30, 24 of 30 Humble pools were reversed.
 	const deposit = Buffer.concat([
-		Buffer.from('73d468a3', 'hex'),
+		Buffer.from('192a776c', 'hex'),
 		ABIType.from('(address,(uint256,uint256),uint256,(uint256,uint256))').encode([
 			'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ',
 			[1875n, 8888626604n],
@@ -676,6 +731,24 @@ describe('Humble LP transfers (TASK-97)', () => {
 		expect(result.transfers[0].exchangedTokens).toMatchObject({
 			tokenA: { amount: '0.00001875' },
 			tokenB: { amount: '8888.626604' }
+		});
+	});
+
+	it('labels the Humble Withdraw fixture with amounts in matching contract order', async () => {
+		contractOrder(390001, 40153368);
+		fetchMock.mockResolvedValueOnce(
+			Response.json({ data: [{ ...arcTransfer, from: 'wallet', to: 'other' }] })
+		);
+		vi.mocked(algodIndexer.lookupTransactionByID).mockReturnValue({
+			do: vi.fn().mockResolvedValue({
+				transaction: { logs: dexLogs.humbleWithdraw.map((log) => Buffer.from(log, 'base64')) }
+			})
+		} as unknown as ReturnType<typeof algodIndexer.lookupTransactionByID>);
+		const result = await fetchTokenTransfers({ token: humble, walletId: 'wallet' });
+		expect(result.transfers[0]).toMatchObject({
+			isLpExchange: true,
+			lpExchangeType: 'remove',
+			exchangedTokens: { tokenA: { amount: '0.032869' }, tokenB: { amount: '0.01682536' } }
 		});
 	});
 	it('shows Unknown amounts when the contract order cannot be read', async () => {
