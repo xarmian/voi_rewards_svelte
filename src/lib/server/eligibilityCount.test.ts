@@ -299,9 +299,32 @@ describe('countEligibility', () => {
 		controller.abort();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(failed).toHaveBeenCalledWith(controller.signal.reason);
+		expect(algod.request).toHaveBeenCalledTimes(12);
+		for (const [, , options] of algod.request.mock.calls) {
+			expect(options?.signal?.aborted).toBe(true);
+			expect(options?.signal?.reason).toBe(controller.signal.reason);
+		}
 		for (const resolve of finish) resolve();
 		await vi.advanceTimersByTimeAsync(2 * UPSTREAM_TIMEOUT_MS + 500);
 		expect(algod.read).toHaveBeenCalledTimes(12);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('cancels a stalled indexer page when the caller aborts', async () => {
+		vi.useFakeTimers();
+		const controller = new AbortController();
+		const indexer = indexerPages([]);
+		indexer.query.do.mockReturnValue(new Promise(() => {}));
+		const failed = vi.fn();
+		void countEligibility({ indexer, algod: algodReads(), signal: controller.signal }).catch(
+			failed
+		);
+		await vi.advanceTimersByTimeAsync(0);
+		controller.abort();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(failed).toHaveBeenCalledWith(controller.signal.reason);
+		expect(indexer.query.do.mock.calls[0][1]?.signal?.aborted).toBe(true);
+		expect(indexer.query.do.mock.calls[0][1]?.signal?.reason).toBe(controller.signal.reason);
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
