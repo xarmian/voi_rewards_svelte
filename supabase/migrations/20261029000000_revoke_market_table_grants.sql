@@ -6,7 +6,7 @@
 -- - Every read of these tables runs server-side with the service role: src/lib/server/markets/sources.ts
 --   and src/routes/api/markets/+server.ts (supabasePrivateClient), and get_price_history via
 --   supabasePrivateClient. No browser or anon client path reads them, so nothing is granted back.
--- - Writers are the fetch-market-data and fetch-market-data-test edge functions, which use
+-- - The writer is the fetch-market-data edge function, which uses
 --   SUPABASE_SERVICE_ROLE_KEY. service_role is untouched here.
 -- - get_latest_market_data and get_price_history are SECURITY INVOKER (the plpgsql default), so after
 --   this an anon call fails on the table privilege instead of reading through. Nothing in the app calls
