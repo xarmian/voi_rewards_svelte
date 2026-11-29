@@ -23,13 +23,20 @@ type AccountSearch = {
 	exclude(value: string): AccountSearch;
 	limit(value: number): AccountSearch;
 	nextToken(value: string): AccountSearch;
-	do(): Promise<{ accounts: { address: string }[]; nextToken?: string }>;
+	do(
+		headers?: Record<string, string>,
+		options?: { signal?: AbortSignal }
+	): Promise<{ accounts: { address: string }[]; nextToken?: string }>;
 };
 type Dependencies = {
 	signal?: AbortSignal;
 	indexer?: { searchAccounts(): AccountSearch };
 	algod?: {
-		accountInformation(address: string): { exclude(value: string): { do(): Promise<Account> } };
+		accountInformation(address: string): {
+			exclude(value: string): {
+				do(headers?: Record<string, string>, options?: { signal?: AbortSignal }): Promise<Account>;
+			};
+		};
 	};
 };
 
@@ -55,11 +62,11 @@ export async function countEligibility({
 }: Dependencies = {}): Promise<EligibilityCount> {
 	const stop = new AbortController();
 	const signal = AbortSignal.any(caller ? [caller, stop.signal] : [stop.signal]);
-	function read<T>(run: () => Promise<T>) {
-		return withDeadline(
-			(deadline) => withAbort(run, AbortSignal.any([signal, deadline])),
-			UPSTREAM_TIMEOUT_MS
-		);
+	function read<T>(run: (signal: AbortSignal) => Promise<T>) {
+		return withDeadline((deadline) => {
+			const combined = AbortSignal.any([signal, deadline]);
+			return withAbort(() => run(combined), combined);
+		}, UPSTREAM_TIMEOUT_MS);
 	}
 	async function retryDelay() {
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -77,7 +84,7 @@ export async function countEligibility({
 	do {
 		const query = indexer.searchAccounts().onlineOnly(true).exclude('all').limit(1000);
 		if (nextToken) query.nextToken(nextToken);
-		const page = await read(() => query.do());
+		const page = await read((signal) => query.do(undefined, { signal }));
 		addresses.push(...page.accounts.map(({ address }) => address));
 		nextToken = page.nextToken;
 		if (page.accounts.length === 0) break;
@@ -100,10 +107,14 @@ export async function countEligibility({
 			let account: Account;
 			try {
 				try {
-					account = await read(() => algod.accountInformation(address).exclude('all').do());
+					account = await read((signal) =>
+						algod.accountInformation(address).exclude('all').do(undefined, { signal })
+					);
 				} catch {
 					await retryDelay();
-					account = await read(() => algod.accountInformation(address).exclude('all').do());
+					account = await read((signal) =>
+						algod.accountInformation(address).exclude('all').do(undefined, { signal })
+					);
 				}
 			} catch (error) {
 				signal.throwIfAborted();

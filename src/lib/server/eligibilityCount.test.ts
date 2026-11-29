@@ -92,10 +92,7 @@ describe('countEligibility', () => {
 	it('reads and counts every account from two non-empty pages', async () => {
 		const first = addresses(2);
 		const second = addresses(3, 2);
-		const indexer = indexerPages([
-			{ accounts: first, nextToken: 'second' },
-			{ accounts: second }
-		]);
+		const indexer = indexerPages([{ accounts: first, nextToken: 'second' }, { accounts: second }]);
 		const algod = algodReads();
 		expect((await countEligibility({ indexer, algod })).online).toBe(5);
 		expect(algod.read.mock.calls).toEqual([...first, ...second].map(({ address }) => [address]));
