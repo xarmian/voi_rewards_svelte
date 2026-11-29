@@ -108,6 +108,33 @@ function requireAssetTransfer(tx: indexerModels.Transaction) {
 	return tx.assetTransferTransaction;
 }
 
+function assetTransferLegs(
+	body: indexerModels.TransactionAssetTransfer,
+	tx: indexerModels.Transaction,
+	walletId: string,
+	decimals: number,
+	metadata: Omit<Transfer, 'from' | 'to' | 'amount'>
+): Transfer[] {
+	const holder =
+		typeof body.sender === 'string' &&
+		body.sender !== '' &&
+		body.sender !== 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ'
+			? body.sender
+			: tx.sender;
+	const amount = BigInt(body.amount);
+	const closeTo = typeof body.closeTo === 'string' ? body.closeTo : '';
+	const legs = [];
+	if (!closeTo || amount !== 0n) {
+		legs.push({ from: holder, to: body.receiver, amount });
+	}
+	if (closeTo) {
+		legs.push({ from: holder, to: closeTo, amount: BigInt(body.closeAmount ?? 0) });
+	}
+	return legs
+		.filter((leg) => leg.from === walletId || leg.to === walletId)
+		.map((leg) => ({ ...metadata, ...leg, amount: scaleAmount(leg.amount, decimals) }));
+}
+
 function walkInner(
 	tx: indexerModels.Transaction,
 	visit: (inner: indexerModels.Transaction) => void
@@ -454,38 +481,35 @@ export async function fetchTokenTransfers({
 
 		const innerAssetId = BigInt(token.id);
 		for (const tx of txns.transactions) {
+			const transactionTransfers: Transfer[] = [];
 			if (tx.txType === 'axfer') {
 				const transfer = requireAssetTransfer(tx);
-				newTransfers.push({
-					from: tx.sender,
-					to: transfer.receiver,
-					amount: scaleAmount(transfer.amount, token.decimals),
-					round: Number(tx.confirmedRound),
-					transactionid: tx.id ?? '',
-					timestamp: Number(tx.roundTime),
-					note: tx.note?.length ? Buffer.from(tx.note).toString() : undefined
-				});
+				transactionTransfers.push(
+					...assetTransferLegs(transfer, tx, walletId, token.decimals, {
+						round: Number(tx.confirmedRound),
+						transactionid: tx.id ?? '',
+						timestamp: Number(tx.roundTime),
+						note: tx.note?.length ? Buffer.from(tx.note).toString() : undefined
+					})
+				);
 			}
 			walkInner(tx, (inner) => {
 				if (inner.txType !== 'axfer') return;
 				const transfer = requireAssetTransfer(inner);
-				if (
-					transfer.assetId !== innerAssetId ||
-					(inner.sender !== walletId && transfer.receiver !== walletId)
-				)
-					return;
-				newTransfers.push({
-					from: inner.sender,
-					to: transfer.receiver,
-					amount: scaleAmount(transfer.amount, token.decimals),
-					round: Number(tx.confirmedRound),
-					transactionid: inner.id ?? '',
-					timestamp: Number(tx.roundTime),
-					note: inner.note?.length ? Buffer.from(inner.note).toString() : undefined,
-					type: 'inner-payment',
-					parentTxId: tx.id
-				});
+				if (transfer.assetId !== innerAssetId) return;
+				transactionTransfers.push(
+					...assetTransferLegs(transfer, inner, walletId, token.decimals, {
+						round: Number(tx.confirmedRound),
+						transactionid: inner.id ?? '',
+						timestamp: Number(tx.roundTime),
+						note: inner.note?.length ? Buffer.from(inner.note).toString() : undefined,
+						type: 'inner-payment',
+						parentTxId: tx.id
+					})
+				);
 			});
+			// The indexer orders roots newest first; reverse execution order within each root too.
+			newTransfers.push(...transactionTransfers.reverse());
 		}
 		nextToken = next;
 		hasMore = !!next;

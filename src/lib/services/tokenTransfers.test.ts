@@ -521,7 +521,246 @@ describe('fetchTokenTransfers', () => {
 			fee: 0
 		});
 	});
-	it('includes only matching wallet inner VSA transfers recursively and preserves root rows', async () => {
+	it('counts a root VSA close-out from the wallet without a zero amount row', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					txType: 'axfer',
+					assetTransferTransaction: {
+						assetId: 1n,
+						receiver: 'creator',
+						amount: 0n,
+						closeTo: 'creator',
+						closeAmount: 400n
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, type: 'vsa' },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([
+			{
+				from: 'wallet',
+				to: 'creator',
+				amount: '4',
+				transactionid: 'tx',
+				round: 10,
+				timestamp: 20,
+				note: 'memo'
+			}
+		]);
+		expect(result.transfers[0]).not.toHaveProperty('type');
+	});
+	it('counts only the wallet leg of a root VSA close-out to the wallet', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					sender: 'other',
+					txType: 'axfer',
+					assetTransferTransaction: {
+						assetId: 1n,
+						receiver: 'another',
+						amount: 100n,
+						closeTo: 'wallet',
+						closeAmount: 250n
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, type: 'vsa' },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([{ from: 'other', to: 'wallet', amount: '2.5' }]);
+	});
+	it('attributes a root VSA clawback to the wallet holder', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					sender: 'clawback',
+					txType: 'axfer',
+					assetTransferTransaction: {
+						assetId: 1n,
+						receiver: 'other',
+						amount: 300n,
+						sender: 'wallet'
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, type: 'vsa' },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([{ from: 'wallet', to: 'other', amount: '3' }]);
+	});
+	it('uses the transaction sender for a root VSA transfer with a zero-address sender', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					txType: 'axfer',
+					assetTransferTransaction: {
+						assetId: 1n,
+						receiver: 'other',
+						amount: 300n,
+						sender: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ'
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, type: 'vsa' },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([{ from: 'wallet', to: 'other', amount: '3' }]);
+	});
+	it('counts an inner VSA close-out to the wallet with root metadata', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					id: 'root',
+					txType: 'appl',
+					innerTxns: [
+						{
+							id: 'close',
+							sender: 'other',
+							txType: 'axfer',
+							note: new TextEncoder().encode('close memo'),
+							assetTransferTransaction: {
+								assetId: 1n,
+								receiver: 'another',
+								amount: 100n,
+								closeTo: 'wallet',
+								closeAmount: 250n
+							}
+						}
+					]
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, type: 'vsa' },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([
+			{
+				from: 'other',
+				to: 'wallet',
+				amount: '2.5',
+				type: 'inner-payment',
+				parentTxId: 'root',
+				transactionid: 'close',
+				round: 10,
+				timestamp: 20,
+				note: 'close memo'
+			}
+		]);
+	});
+	it('lists inner VSA rows newest first while preserving root transaction order', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					id: 'root',
+					txType: 'appl',
+					innerTxns: [
+						{
+							id: 'incoming',
+							sender: 'other',
+							txType: 'axfer',
+							assetTransferTransaction: { assetId: 1n, receiver: 'wallet', amount: 125n }
+						},
+						{
+							id: 'outgoing',
+							sender: 'wallet',
+							txType: 'axfer',
+							assetTransferTransaction: { assetId: 1n, receiver: 'other', amount: 250n }
+						}
+					]
+				},
+				{
+					...transaction,
+					id: 'older',
+					confirmedRound: 9n,
+					roundTime: 19,
+					sender: 'other',
+					txType: 'axfer',
+					assetTransferTransaction: { assetId: 1n, receiver: 'wallet', amount: 300n }
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, type: 'vsa' },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([
+			{ transactionid: 'outgoing', from: 'wallet', to: 'other', amount: '2.5' },
+			{ transactionid: 'incoming', from: 'other', to: 'wallet', amount: '1.25' },
+			{ transactionid: 'older', from: 'other', to: 'wallet', amount: '3' }
+		]);
+	});
+	it('lists the VSA close leg before the amount leg of the same transaction', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					sender: 'clawback',
+					txType: 'axfer',
+					assetTransferTransaction: {
+						assetId: 1n,
+						sender: 'other',
+						receiver: 'wallet',
+						amount: 100n,
+						closeTo: 'wallet',
+						closeAmount: 50n
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, type: 'vsa' },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toMatchObject([
+			{ from: 'other', to: 'wallet', amount: '0.5', transactionid: 'tx' },
+			{ from: 'other', to: 'wallet', amount: '1', transactionid: 'tx' }
+		]);
+	});
+	it('lists both outgoing legs of a full VSA close-out by the wallet, close leg first', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					sender: 'wallet',
+					txType: 'axfer',
+					assetTransferTransaction: {
+						assetId: 1n,
+						receiver: 'other',
+						amount: 100n,
+						closeTo: 'creator',
+						closeAmount: 50n
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, type: 'vsa' },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toHaveLength(2);
+		expect(result.transfers).toMatchObject([
+			{ from: 'wallet', to: 'creator', amount: '0.5', transactionid: 'tx' },
+			{ from: 'wallet', to: 'other', amount: '1', transactionid: 'tx' }
+		]);
+	});
+	it('filters VSA rows to the wallet and matching inner asset recursively, newest inner first', async () => {
 		const inner = {
 			id: 'incoming',
 			txType: 'axfer',
@@ -572,19 +811,8 @@ describe('fetchTokenTransfers', () => {
 			token: { ...token, type: 'vsa' },
 			walletId: 'wallet'
 		});
-		expect(result.transfers).toHaveLength(3);
+		expect(result.transfers).toHaveLength(2);
 		expect(result.transfers).toMatchObject([
-			{
-				from: 'other',
-				to: 'wallet',
-				amount: '1.25',
-				transactionid: 'incoming',
-				type: 'inner-payment',
-				parentTxId: 'root',
-				round: 10,
-				timestamp: 20,
-				note: 'asset memo'
-			},
 			{
 				from: 'wallet',
 				to: 'other',
@@ -598,15 +826,16 @@ describe('fetchTokenTransfers', () => {
 			},
 			{
 				from: 'other',
-				to: 'another',
-				amount: '3',
-				transactionid: 'plain',
+				to: 'wallet',
+				amount: '1.25',
+				transactionid: 'incoming',
+				type: 'inner-payment',
+				parentTxId: 'root',
 				round: 10,
 				timestamp: 20,
-				note: 'memo'
+				note: 'asset memo'
 			}
 		]);
-		expect(result.transfers[2].type).toBeUndefined();
 		expect(result).toMatchObject({ nextToken: 'next', hasMore: true });
 	});
 	it.each(['incoming', 'outgoing'] as const)(
