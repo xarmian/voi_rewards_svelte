@@ -20,8 +20,6 @@ const html = render(TransferRow, {
 		transfer: { from: 'other', to: 'wallet', amount, round: 1, timestamp: 1, transactionid: 'tx' },
 		walletId: 'wallet',
 		showLPExchangeDetails: false,
-		expandedRows: new Set<string>(),
-		toggleRow: () => {},
 		runningBalance: '1000000.000000000000000000',
 		change: `+${amount}`,
 		getPoolUrl: () => undefined,

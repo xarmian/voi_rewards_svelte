@@ -72,10 +72,14 @@ function exactRunningBalance(
 		if (amount === null) return null;
 		if (t.type === 'fee') {
 			balance += amount;
-		} else if (t.to === walletId) {
+		} else if (t.to === walletId && t.from !== walletId) {
 			balance -= amount;
-		} else if (t.from === walletId) {
+		} else if (t.from === walletId && t.to !== walletId) {
 			balance += amount;
+		}
+		if (t.type === 'payment' && t.from === walletId && typeof t.fee === 'number' && t.fee > 0) {
+			if (!Number.isSafeInteger(t.fee)) return null;
+			balance += BigInt(t.fee);
 		}
 	}
 	return formatBaseUnits(balance, token.decimals);
@@ -106,10 +110,13 @@ export function calculateRunningBalance(
 		// 3. If we paid fees after this point, we need to add them back to get the historical balance
 		if (t.type === 'fee') {
 			runningBalance += amount; // Add back fees that were paid after this point
-		} else if (t.to === walletId) {
+		} else if (t.to === walletId && t.from !== walletId) {
 			runningBalance -= amount; // Subtract money we received after this point
-		} else if (t.from === walletId) {
+		} else if (t.from === walletId && t.to !== walletId) {
 			runningBalance += amount; // Add back money we sent after this point
+		}
+		if (t.type === 'payment' && t.from === walletId && typeof t.fee === 'number' && t.fee > 0) {
+			runningBalance += t.fee / 10 ** token.decimals;
 		}
 	}
 
@@ -130,6 +137,7 @@ export function formatChange(
 	if (transfer.type === 'fee') {
 		return `-${formatted}`; // Fees are always negative
 	}
+	if (transfer.from === walletId && transfer.to === walletId) return '0';
 	if (transfer.to === walletId) {
 		return `+${formatted}`;
 	}
