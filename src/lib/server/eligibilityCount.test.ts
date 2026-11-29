@@ -27,6 +27,15 @@ function addresses(count: number, offset = 0) {
 }
 
 function algodReads(read = vi.fn().mockResolvedValue(online)) {
+	const request = vi
+		.fn<
+			(
+				address: string,
+				headers?: Record<string, string>,
+				options?: { signal?: AbortSignal }
+			) => Promise<typeof online>
+		>()
+		.mockImplementation((address) => read(address));
 	const exclude = vi.fn((value: string) => {
 		expect(value).toBe('all');
 	});
@@ -34,10 +43,14 @@ function algodReads(read = vi.fn().mockResolvedValue(online)) {
 		accountInformation: vi.fn((address: string) => ({
 			exclude: (value: string) => {
 				exclude(value);
-				return { do: () => read(address) };
+				return {
+					do: (headers?: Record<string, string>, options?: { signal?: AbortSignal }) =>
+						request(address, headers, options)
+				};
 			}
 		})),
-		read
+		read,
+		request
 	};
 }
 
@@ -74,6 +87,43 @@ describe('countEligibility', () => {
 		const indexer = indexerPages([{ accounts: addresses(1000) }]);
 		expect((await countEligibility({ indexer, algod: algodReads() })).online).toBe(1000);
 		expect(indexer.query.do).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads and counts every account from two non-empty pages', async () => {
+		const first = addresses(2);
+		const second = addresses(3, 2);
+		const indexer = indexerPages([
+			{ accounts: first, nextToken: 'second' },
+			{ accounts: second }
+		]);
+		const algod = algodReads();
+		expect((await countEligibility({ indexer, algod })).online).toBe(5);
+		expect(algod.read.mock.calls).toEqual([...first, ...second].map(({ address }) => [address]));
+		expect(indexer.query.do).toHaveBeenCalledTimes(2);
+		expect(indexer.query.nextToken).toHaveBeenCalledExactlyOnceWith('second');
+		expect(indexer.query.nextToken.mock.invocationCallOrder[0]).toBeGreaterThan(
+			indexer.query.do.mock.invocationCallOrder[0]
+		);
+		expect(indexer.query.nextToken.mock.invocationCallOrder[0]).toBeLessThan(
+			indexer.query.do.mock.invocationCallOrder[1]
+		);
+	});
+
+	it('passes signals to successful reads without aborting them after settlement', async () => {
+		vi.useFakeTimers();
+		const indexer = indexerPages([{ accounts: addresses(1) }]);
+		const algod = algodReads();
+		await countEligibility({ indexer, algod });
+		await vi.advanceTimersByTimeAsync(UPSTREAM_TIMEOUT_MS);
+		expect(indexer.query.do).toHaveBeenCalledExactlyOnceWith(undefined, {
+			signal: expect.any(AbortSignal)
+		});
+		expect(algod.request).toHaveBeenCalledExactlyOnceWith('account-0', undefined, {
+			signal: expect.any(AbortSignal)
+		});
+		expect(indexer.query.do.mock.calls[0][1].signal.aborted).toBe(false);
+		expect(algod.request.mock.calls[0][2]?.signal?.aborted).toBe(false);
+		expect(vi.getTimerCount()).toBe(0);
 	});
 
 	it('counts only algod-online accounts, inclusive bounds, and explicit eligibility', async () => {
@@ -168,6 +218,12 @@ describe('countEligibility', () => {
 		await vi.advanceTimersByTimeAsync(500);
 		await rejected;
 		expect(algod.read).toHaveBeenCalledTimes(13);
+		const inFlight = algod.request.mock.calls.filter(([address]) => address !== 'account-0');
+		expect(inFlight).toHaveLength(11);
+		for (const [, , options] of inFlight) {
+			expect(options?.signal?.aborted).toBe(true);
+			expect(options?.signal?.reason).toBe(error);
+		}
 		for (const resolve of finish) resolve();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(algod.read).toHaveBeenCalledTimes(13);
@@ -186,9 +242,12 @@ describe('countEligibility', () => {
 		const pending = countEligibility({ indexer, algod });
 		await vi.advanceTimersByTimeAsync(UPSTREAM_TIMEOUT_MS + 499);
 		expect(algod.read).toHaveBeenCalledTimes(1);
+		expect(algod.request.mock.calls[0][2]?.signal?.aborted).toBe(true);
+		expect(algod.request.mock.calls[0][2]?.signal?.reason.name).toBe('TimeoutError');
 		await vi.advanceTimersByTimeAsync(1);
 		expect(algod.read).toHaveBeenCalledTimes(2);
 		expect((await pending).online).toBe(1);
+		expect(algod.request.mock.calls[1][2]?.signal?.aborted).toBe(false);
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
@@ -201,6 +260,9 @@ describe('countEligibility', () => {
 		await vi.advanceTimersByTimeAsync(2 * UPSTREAM_TIMEOUT_MS + 500);
 		expect(failed).toHaveBeenCalledWith(expect.objectContaining({ name: 'TimeoutError' }));
 		expect(algod.read).toHaveBeenCalledTimes(24);
+		for (const [, , options] of algod.request.mock.calls) {
+			expect(options?.signal?.aborted).toBe(true);
+		}
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
@@ -214,6 +276,8 @@ describe('countEligibility', () => {
 		await vi.advanceTimersByTimeAsync(UPSTREAM_TIMEOUT_MS);
 		expect(indexer.query.do).toHaveBeenCalledTimes(2);
 		expect(failed).toHaveBeenCalledWith(expect.objectContaining({ name: 'TimeoutError' }));
+		expect(indexer.query.do.mock.calls[1][1]?.signal?.aborted).toBe(true);
+		expect(indexer.query.do.mock.calls[1][1]?.signal?.reason.name).toBe('TimeoutError');
 		expect(algod.read).not.toHaveBeenCalled();
 		expect(vi.getTimerCount()).toBe(0);
 	});
