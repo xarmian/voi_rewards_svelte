@@ -57,32 +57,59 @@ function startBalanceUnits(token: FungibleTokenType | LPToken): bigint | null {
 	return Number.isSafeInteger(token.balance) ? BigInt(token.balance) : null;
 }
 
-function exactRunningBalance(
-	index: number,
+function runningBalanceSeries(
 	token: FungibleTokenType | LPToken,
-	filteredTransfers: Transfer[],
+	transfers: Transfer[],
 	walletId: string
-): string | null {
-	if (!Number.isInteger(token.decimals) || token.decimals < 0) return null;
-	let balance = startBalanceUnits(token);
-	if (balance === null) return null;
-	for (let i = 0; i < index; i++) {
-		const t = filteredTransfers[i];
-		const amount = toBaseUnits(String(t.amount), token.decimals);
-		if (amount === null) return null;
+): string[] {
+	let exact =
+		Number.isInteger(token.decimals) && token.decimals >= 0 ? startBalanceUnits(token) : null;
+	let balance = Number(token.balance) / 10 ** token.decimals;
+	const balances: string[] = [];
+
+	// Keep the number path in step so a later unparseable amount can fall back to it.
+	for (let i = 0; i <= transfers.length; i++) {
+		balances.push(
+			exact !== null
+				? formatBaseUnits(exact, token.decimals)
+				: trimFraction(balance.toFixed(token.decimals))
+		);
+		if (i === transfers.length) break;
+
+		const t = transfers[i];
+		const amount = Number(t.amount);
+		const units = exact !== null ? toBaseUnits(String(t.amount), token.decimals) : null;
+		if (units === null) exact = null;
 		if (t.type === 'fee') {
 			balance += amount;
+			if (exact !== null && units !== null) exact += units;
 		} else if (t.to === walletId && t.from !== walletId) {
 			balance -= amount;
+			if (exact !== null && units !== null) exact -= units;
 		} else if (t.from === walletId && t.to !== walletId) {
 			balance += amount;
+			if (exact !== null && units !== null) exact += units;
 		}
-		if (t.type === 'payment' && t.from === walletId && typeof t.fee === 'number' && t.fee > 0) {
-			if (!Number.isSafeInteger(t.fee)) return null;
-			balance += BigInt(t.fee);
+		if (
+			(t.type === 'payment' || t.type === 'inner-payment') &&
+			t.from === walletId &&
+			typeof t.fee === 'number' &&
+			t.fee > 0
+		) {
+			balance += t.fee / 10 ** token.decimals;
+			if (!Number.isSafeInteger(t.fee)) exact = null;
+			if (exact !== null) exact += BigInt(t.fee);
 		}
 	}
-	return formatBaseUnits(balance, token.decimals);
+	return balances;
+}
+
+export function runningBalances(
+	token: FungibleTokenType | LPToken,
+	transfers: Transfer[],
+	walletId: string
+): string[] {
+	return runningBalanceSeries(token, transfers, walletId).slice(0, transfers.length);
 }
 
 export function calculateRunningBalance(
@@ -91,36 +118,7 @@ export function calculateRunningBalance(
 	filteredTransfers: Transfer[],
 	walletId: string
 ): string {
-	// Exact base units when the balance and every newer amount parse; otherwise the number path
-	const exact = exactRunningBalance(index, token, filteredTransfers, walletId);
-	if (exact !== null) return exact;
-
-	// Start with current balance in decimal form
-	let runningBalance = Number(token.balance) / Math.pow(10, token.decimals);
-
-	// Go through all newer transactions (from 0 to current index-1)
-	// and reverse their effects to get the historical balance
-	for (let i = 0; i < index; i++) {
-		const t = filteredTransfers[i];
-		const amount = Number(t.amount);
-
-		// When going backwards in time:
-		// 1. If we received money after this point, we need to subtract it to get the historical balance
-		// 2. If we sent money after this point, we need to add it back to get the historical balance
-		// 3. If we paid fees after this point, we need to add them back to get the historical balance
-		if (t.type === 'fee') {
-			runningBalance += amount; // Add back fees that were paid after this point
-		} else if (t.to === walletId && t.from !== walletId) {
-			runningBalance -= amount; // Subtract money we received after this point
-		} else if (t.from === walletId && t.to !== walletId) {
-			runningBalance += amount; // Add back money we sent after this point
-		}
-		if (t.type === 'payment' && t.from === walletId && typeof t.fee === 'number' && t.fee > 0) {
-			runningBalance += t.fee / 10 ** token.decimals;
-		}
-	}
-
-	return trimFraction(runningBalance.toFixed(token.decimals));
+	return runningBalanceSeries(token, filteredTransfers.slice(0, index), walletId)[index];
 }
 
 export function formatChange(

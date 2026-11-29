@@ -252,9 +252,21 @@ export async function fetchTokenTransfers({
 								note: innerTx.note?.length ? Buffer.from(innerTx.note).toString() : undefined,
 								type: 'inner-payment',
 								parentTxId: tx.id,
-								fee: 0
+								fee: Number(innerTx.fee ?? 0)
 							})
 						);
+					} else if (innerTx.sender === walletId && Number(innerTx.fee ?? 0) > 0) {
+						transactionTransfers.push({
+							from: innerTx.sender,
+							to: FEE_SINK_ADDRESS,
+							amount: scaleAmount(innerTx.fee, token.decimals),
+							round: Number(tx.confirmedRound),
+							transactionid: innerTx.id ?? '',
+							timestamp: Number(tx.roundTime),
+							note: innerTx.note?.length ? Buffer.from(innerTx.note).toString() : undefined,
+							type: 'fee',
+							parentTxId: tx.id
+						});
 					}
 				});
 
