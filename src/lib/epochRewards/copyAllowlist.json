@@ -582,15 +582,6 @@
 		"tag": "n/a",
 		"lines": ["epochs: 'rewards',"]
 	},
-	"src/lib/component/ConsensusDetails.svelte": {
-		"tag": "switched",
-		"lines": [
-			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
-			"{EPOCH_REWARDS_ENABLED",
-			"? 'This account is participating in consensus and can earn epoch rewards. Click the voting status button for more details.'",
-			"? 'This account is not participating in consensus. To earn epoch rewards, you need to register a participation key.'"
-		]
-	},
 	"src/lib/component/TransactionExportPanel.svelte": {
 		"tag": "switched",
 		"lines": [

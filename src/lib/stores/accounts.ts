@@ -4,19 +4,6 @@ import algosdk from 'algosdk';
 import { algodClient } from '$lib/utils/algod';
 import { createKeyedCache } from '$lib/utils/asyncCache';
 
-export interface ConsensusInfo {
-	[key: string]: ConsensusDetails;
-}
-
-export interface ConsensusDetails {
-	first_block: number;
-	last_block: number;
-	last_vote_block: number;
-	last_vote_timestamp: string;
-	total_blocks: number;
-	vote_count: number;
-}
-
 export interface SupplyInfo {
 	'current-round': number;
 	'online-money': number;
@@ -99,21 +86,15 @@ function createOnlineStakeStore() {
 export const onlineStakeStore = createOnlineStakeStore();
 
 // Stores
-export const consensusInfo = writable<ConsensusInfo>({});
 export const accountInfo = writable<Record<string, algosdk.modelsv2.Account>>({});
 export const supply = writable<SupplyInfo | null>(null);
 export const nfDomains = writable<Record<string, NFDomainResponse | null>>({});
 
 export const ACCOUNT_CACHE_TTL = Object.freeze({
 	account: 30_000,
-	consensus: 30_000,
 	supply: 5 * 60_000
 });
 
-const consensusCache = createKeyedCache<string, ConsensusDetails | undefined>({
-	ttlMs: ACCOUNT_CACHE_TTL.consensus,
-	onValue: (address, data) => consensusInfo.update((current) => ({ ...current, [address]: data }))
-});
 // TASK-30: publish stores only when the cache accepts the newest non-invalidated result.
 const accountCache = createKeyedCache<string, Account | undefined>({
 	ttlMs: ACCOUNT_CACHE_TTL.account,
@@ -123,32 +104,6 @@ const supplyCache = createKeyedCache<string, SupplyInfo | null>({
 	ttlMs: ACCOUNT_CACHE_TTL.supply,
 	onValue: (_, data) => supply.set(data)
 });
-
-// TASK-30: cache fresh values and share requests for the same address.
-export async function getConsensusInfo(
-	address: string,
-	forceRefresh: boolean = false
-): Promise<ConsensusDetails | undefined> {
-	if (!address) return;
-	return consensusCache.get(
-		address,
-		async () => {
-			try {
-				const url = `${config.proposalApiBaseUrl}?action=walletDetails&wallet=${address}`;
-				const response = await fetch(url, { cache: 'no-store' });
-				if (!response.ok) {
-					throw new Error(`Failed to fetch consensus info: ${response.statusText}`);
-				}
-				const data: ConsensusDetails = await response.json();
-				return data;
-			} catch (error) {
-				console.error('Error fetching consensus info:', error);
-				return undefined;
-			}
-		},
-		{ force: forceRefresh }
-	);
-}
 
 export async function getAccountInfo(
 	address: string,
@@ -295,10 +250,8 @@ export async function getNFDomain(address: string): Promise<NFDomainResponse | n
 
 // Optional: Function to clear caches
 export function clearCaches() {
-	consensusCache.invalidate();
 	accountCache.invalidate();
 	supplyCache.invalidate();
-	consensusInfo.set({});
 	accountInfo.set({});
 	supply.set(null);
 	nfDomains.set({});
