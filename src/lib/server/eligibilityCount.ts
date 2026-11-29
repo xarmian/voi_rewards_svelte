@@ -4,6 +4,9 @@ import {
 	BLOCK_REWARD_MIN_MICROVOI
 } from '$lib/rewards/blockRewardConstants';
 import { algodClient, algodIndexer } from '$lib/utils/algod';
+import { UPSTREAM_TIMEOUT_MS, withDeadline } from './fetchWithTimeout';
+
+export const COUNT_DEADLINE_MS = 20_000;
 
 export type EligibilityCount = {
 	asOf: string;
@@ -23,25 +26,61 @@ type AccountSearch = {
 	do(): Promise<{ accounts: { address: string }[]; nextToken?: string }>;
 };
 type Dependencies = {
+	signal?: AbortSignal;
 	indexer?: { searchAccounts(): AccountSearch };
 	algod?: {
 		accountInformation(address: string): { exclude(value: string): { do(): Promise<Account> } };
 	};
 };
 
+// SDK requests may ignore cancellation; bound our wait and detach the listener on settlement.
+async function withAbort<T>(run: () => Promise<T>, signal: AbortSignal): Promise<T> {
+	signal.throwIfAborted();
+	let onAbort: () => void = () => {};
+	try {
+		const aborted = new Promise<never>((_, reject) => {
+			onAbort = () => reject(signal.reason);
+			signal.addEventListener('abort', onAbort, { once: true });
+		});
+		return await Promise.race([aborted, run()]);
+	} finally {
+		signal.removeEventListener('abort', onAbort);
+	}
+}
+
 export async function countEligibility({
 	indexer = algodIndexer,
-	algod = algodClient
+	algod = algodClient,
+	signal: caller
 }: Dependencies = {}): Promise<EligibilityCount> {
+	const stop = new AbortController();
+	const signal = AbortSignal.any(caller ? [caller, stop.signal] : [stop.signal]);
+	function read<T>(run: () => Promise<T>) {
+		return withDeadline(
+			(deadline) => withAbort(run, AbortSignal.any([signal, deadline])),
+			UPSTREAM_TIMEOUT_MS
+		);
+	}
+	async function retryDelay() {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			await withAbort(
+				() => new Promise<void>((resolve) => (timer = setTimeout(resolve, 500))),
+				AbortSignal.any([signal])
+			);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
 	const addresses: string[] = [];
 	let nextToken: string | undefined;
 	do {
 		const query = indexer.searchAccounts().onlineOnly(true).exclude('all').limit(1000);
 		if (nextToken) query.nextToken(nextToken);
-		const page = await query.do();
+		const page = await read(() => query.do());
 		addresses.push(...page.accounts.map(({ address }) => address));
 		nextToken = page.nextToken;
-		if (page.accounts.length < 1000) break;
+		if (page.accounts.length === 0) break;
 	} while (nextToken);
 
 	const count: EligibilityCount = {
@@ -56,13 +95,20 @@ export async function countEligibility({
 	const max = BigInt(BLOCK_REWARD_MAX_MICROVOI);
 	let cursor = 0;
 	async function worker() {
-		while (cursor < addresses.length) {
+		while (!signal.aborted && cursor < addresses.length) {
 			const address = addresses[cursor++];
 			let account: Account;
 			try {
-				account = await algod.accountInformation(address).exclude('all').do();
-			} catch {
-				account = await algod.accountInformation(address).exclude('all').do();
+				try {
+					account = await read(() => algod.accountInformation(address).exclude('all').do());
+				} catch {
+					await retryDelay();
+					account = await read(() => algod.accountInformation(address).exclude('all').do());
+				}
+			} catch (error) {
+				signal.throwIfAborted();
+				stop.abort(error);
+				throw error;
 			}
 			count.round = Math.max(count.round, Number(account.round));
 			if (account.status !== 'Online') continue;
@@ -77,6 +123,7 @@ export async function countEligibility({
 		}
 	}
 	await Promise.all(Array.from({ length: Math.min(12, addresses.length) }, () => worker()));
+	signal.throwIfAborted();
 	count.asOf = new Date().toISOString();
 	return count;
 }

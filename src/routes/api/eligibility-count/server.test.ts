@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const countEligibility = vi.hoisted(() => vi.fn());
-vi.mock('$lib/server/eligibilityCount', () => ({ countEligibility, COUNT_DEADLINE_MS: 20_000 }));
+vi.mock('$lib/server/eligibilityCount', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/server/eligibilityCount')>()),
+	countEligibility
+}));
 
 const count = {
 	asOf: '2026-11-28T12:00:00.000Z',
@@ -78,6 +81,7 @@ describe('/api/eligibility-count', () => {
 		expect((await GET({} as never)).status).toBe(200);
 		expect(countEligibility).toHaveBeenCalledTimes(2);
 	});
+
 	it('serves the previous count with public cache headers when an expired refresh fails', async () => {
 		vi.useFakeTimers();
 		const error = new Error('refresh unavailable');
@@ -108,7 +112,7 @@ describe('/api/eligibility-count', () => {
 			.mockResolvedValueOnce(count);
 		const GET = await load();
 		const completed = vi.fn();
-		const pending = GET({} as never).then(completed);
+		const pending = Promise.resolve(GET({} as never)).then(completed);
 		await vi.advanceTimersByTimeAsync(19_999);
 		expect(completed).not.toHaveBeenCalled();
 		await vi.advanceTimersByTimeAsync(1);

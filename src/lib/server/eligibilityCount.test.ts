@@ -43,6 +43,7 @@ function algodReads(read = vi.fn().mockResolvedValue(online)) {
 
 describe('countEligibility', () => {
 	afterEach(() => vi.useRealTimers());
+
 	it('continues after a short page with a token and stops on an empty page with a token', async () => {
 		const indexer = indexerPages([
 			{ accounts: addresses(2), nextToken: 'second' },
@@ -151,6 +152,7 @@ describe('countEligibility', () => {
 		expect(active).toBe(0);
 		expect(algod.read).toHaveBeenCalledTimes(74);
 	});
+
 	it('stops taking addresses after a retry fails, even when in-flight reads finish later', async () => {
 		vi.useFakeTimers();
 		const error = new Error('unavailable');
