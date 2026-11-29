@@ -457,8 +457,7 @@
 		"tag": "n/a",
 		"lines": [
 			"import { EPOCH_REWARDS_ENABLED, type WalletEpoch } from '$lib/epochRewards';",
-			"import { startWalletEpochs } from '$lib/epochRewards/client';",
-			"import { getBlacklistBalance } from '$lib/epochRewards/blacklist';",
+			"import { getBlacklistBalance, startWalletEpochs } from '$lib/epochRewards/client';",
 			"/** null when epoch rewards are off. */",
 			"current: WalletEpoch | null;",
 			"history: WalletEpoch[];",
