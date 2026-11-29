@@ -118,16 +118,16 @@ export const GET: RequestHandler = async ({ url }) => {
 		}
 
 		// Group pairs by base token for better organization
-		const groupedPairs = normalizedPairs.reduce(
-			(acc, pair) => {
-				if (!acc[pair.baseSymbol]) {
-					acc[pair.baseSymbol] = [];
-				}
-				acc[pair.baseSymbol].push(pair);
-				return acc;
-			},
-			{} as Record<string, typeof normalizedPairs>
-		);
+		const groups = new Map<string, typeof normalizedPairs>();
+		for (const pair of normalizedPairs) {
+			const group = groups.get(pair.baseSymbol);
+			if (group) {
+				group.push(pair);
+			} else {
+				groups.set(pair.baseSymbol, [pair]);
+			}
+		}
+		const groupedPairs = Object.fromEntries(groups);
 
 		// Get unique base and quote tokens for filters
 		const baseTokens = [
