@@ -12,6 +12,7 @@ import {
 	decodeAltWithdrawEvent
 } from '$lib/chain/arc200Events';
 import { FEE_SINK_ADDRESS } from '$lib/rewards/blockRewardConstants';
+import type { indexerModels } from 'algosdk';
 
 export class TransfersUnavailableError extends Error {
 	constructor(cause: unknown) {
@@ -103,14 +104,21 @@ function scaleArc200Amount(amount: unknown, decimals: number): string {
 	return (Number(amount) / Math.pow(10, decimals)).toString();
 }
 
-function requireAssetTransfer(tx: {
-	id?: string;
-	assetTransferTransaction?: { receiver: string; amount: bigint };
-}) {
+function requireAssetTransfer(tx: indexerModels.Transaction) {
 	if (!tx.assetTransferTransaction) {
 		throw new Error(`Indexer transaction ${tx.id ?? ''} is an asset transfer without a body`);
 	}
 	return tx.assetTransferTransaction;
+}
+
+function walkInner(
+	tx: indexerModels.Transaction,
+	visit: (inner: indexerModels.Transaction) => void
+) {
+	for (const inner of tx.innerTxns ?? []) {
+		visit(inner);
+		walkInner(inner, visit);
+	}
 }
 
 export async function fetchTokenTransfers({
@@ -183,25 +191,23 @@ export async function fetchTokenTransfers({
 				}
 
 				// Handle inner transactions for all transaction types
-				if (tx.innerTxns) {
-					tx.innerTxns.forEach((innerTx) => {
-						if (innerTx.txType === 'pay') {
-							const innerPayment = requirePayment(innerTx);
-							transfers.push({
-								from: innerTx.sender,
-								to: innerPayment.receiver,
-								amount: scaleAmount(innerPayment.amount, token.decimals),
-								round: Number(tx.confirmedRound),
-								transactionid: innerTx.id ?? '',
-								timestamp: Number(tx.roundTime),
-								note: innerTx.note?.length ? Buffer.from(innerTx.note).toString() : undefined,
-								type: 'inner-payment',
-								parentTxId: tx.id,
-								fee: 0
-							});
-						}
-					});
-				}
+				walkInner(tx, (innerTx) => {
+					if (innerTx.txType === 'pay') {
+						const innerPayment = requirePayment(innerTx);
+						transfers.push({
+							from: innerTx.sender,
+							to: innerPayment.receiver,
+							amount: scaleAmount(innerPayment.amount, token.decimals),
+							round: Number(tx.confirmedRound),
+							transactionid: innerTx.id ?? '',
+							timestamp: Number(tx.roundTime),
+							note: innerTx.note?.length ? Buffer.from(innerTx.note).toString() : undefined,
+							type: 'inner-payment',
+							parentTxId: tx.id,
+							fee: 0
+						});
+					}
+				});
 
 				batchTransfers.push(...transfers.filter((t) => t.from === walletId || t.to === walletId));
 			});
@@ -299,6 +305,10 @@ export async function fetchTokenTransfers({
 
 							// Extract the selector for token swap detection
 							const selector = logBuffer.slice(0, 4).toString('hex');
+
+							// An ARC-4 bool return (prefix 151f7c75, one byte), as arc200_transfer logs,
+							// shares the prefix treated below as a Humble withdraw. It is not an event.
+							if (selector === '151f7c75' && logBuffer.length === 5) continue;
 
 							// Determine if this is Humble's format (needs special handling)
 							isHumbleFormat = selector === '192a776c' || selector === '151f7c75';
@@ -408,19 +418,6 @@ export async function fetchTokenTransfers({
 									} catch (e) {
 										console.log('Failed to decode as alternative Withdraw:', e);
 									}
-								}
-							}
-							// If we can't determine the event type from the log, try to infer from the transfer direction
-							else if (!isDeposit && !isWithdraw) {
-								// For LP tokens:
-								// - If user is receiving LP tokens, it's likely an add liquidity operation
-								// - If user is sending LP tokens, it's likely a remove liquidity operation
-								if (transfer.to === walletId) {
-									isDeposit = true;
-									isWithdraw = false;
-								} else if (transfer.from === walletId) {
-									isDeposit = false;
-									isWithdraw = true;
 								}
 							}
 						}
@@ -548,18 +545,6 @@ export async function fetchTokenTransfers({
 								}
 							};
 						}
-						// If we couldn't identify any LP events but it's an LP token transfer
-						else if (isLPToken(token)) {
-							// For LP tokens, if the user is sending the token, it's a remove liquidity operation
-							// If the user is receiving the token, it's an add liquidity operation
-							if (transfer.from === walletId) {
-								transfer.isLpExchange = true;
-								transfer.lpExchangeType = 'remove';
-							} else if (transfer.to === walletId) {
-								transfer.isLpExchange = true;
-								transfer.lpExchangeType = 'add';
-							}
-						}
 					}
 				} catch (err) {
 					transfer.lpLabelUnavailable = true;
@@ -586,11 +571,11 @@ export async function fetchTokenTransfers({
 
 		const next = txns.nextToken;
 
-		newTransfers = txns.transactions
-			.filter((tx) => tx.txType === 'axfer')
-			.map((tx) => {
+		const innerAssetId = BigInt(token.id);
+		for (const tx of txns.transactions) {
+			if (tx.txType === 'axfer') {
 				const transfer = requireAssetTransfer(tx);
-				return {
+				newTransfers.push({
 					from: tx.sender,
 					to: transfer.receiver,
 					amount: scaleAmount(transfer.amount, token.decimals),
@@ -598,8 +583,29 @@ export async function fetchTokenTransfers({
 					transactionid: tx.id ?? '',
 					timestamp: Number(tx.roundTime),
 					note: tx.note?.length ? Buffer.from(tx.note).toString() : undefined
-				};
+				});
+			}
+			walkInner(tx, (inner) => {
+				if (inner.txType !== 'axfer') return;
+				const transfer = requireAssetTransfer(inner);
+				if (
+					transfer.assetId !== innerAssetId ||
+					(inner.sender !== walletId && transfer.receiver !== walletId)
+				)
+					return;
+				newTransfers.push({
+					from: inner.sender,
+					to: transfer.receiver,
+					amount: scaleAmount(transfer.amount, token.decimals),
+					round: Number(tx.confirmedRound),
+					transactionid: inner.id ?? '',
+					timestamp: Number(tx.roundTime),
+					note: inner.note?.length ? Buffer.from(inner.note).toString() : undefined,
+					type: 'inner-payment',
+					parentTxId: tx.id
+				});
 			});
+		}
 		nextToken = next;
 		hasMore = !!next;
 	}
@@ -614,7 +620,6 @@ export async function fetchTokenTransfers({
 		}
 		// Don't append empty results.
 		if (newTransfers.length === 0) {
-			hasMore = false;
 			return { transfers: newTransfers, nextToken, hasMore };
 		}
 		// collect unique addresses
