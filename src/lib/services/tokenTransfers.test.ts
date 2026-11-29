@@ -733,6 +733,33 @@ describe('fetchTokenTransfers', () => {
 			{ from: 'other', to: 'wallet', amount: '1', transactionid: 'tx' }
 		]);
 	});
+	it('lists both outgoing legs of a full VSA close-out by the wallet, close leg first', async () => {
+		query.do.mockResolvedValueOnce({
+			transactions: [
+				{
+					...transaction,
+					sender: 'wallet',
+					txType: 'axfer',
+					assetTransferTransaction: {
+						assetId: 1n,
+						receiver: 'other',
+						amount: 100n,
+						closeTo: 'creator',
+						closeAmount: 50n
+					}
+				}
+			]
+		});
+		const result = await fetchTokenTransfers({
+			token: { ...token, type: 'vsa' },
+			walletId: 'wallet'
+		});
+		expect(result.transfers).toHaveLength(2);
+		expect(result.transfers).toMatchObject([
+			{ from: 'wallet', to: 'creator', amount: '0.5', transactionid: 'tx' },
+			{ from: 'wallet', to: 'other', amount: '1', transactionid: 'tx' }
+		]);
+	});
 	it('filters VSA rows to the wallet and matching inner asset recursively, newest inner first', async () => {
 		const inner = {
 			id: 'incoming',
