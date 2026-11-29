@@ -6,8 +6,8 @@
 	import { Button } from '$lib/ds/Button';
 	import { InlineAlert } from '$lib/ds/InlineAlert';
 	import { BlockRewardStatusPill } from '$lib/ds/BlockRewardStatusPill';
-	import { shortAddr } from '$lib/ds/format';
-	import { BALANCE_RULE, transitionPhase } from '$lib/rewards/transition';
+	import { comma, shortAddr } from '$lib/ds/format';
+	import { BALANCE_RANGE, BALANCE_RULE, transitionPhase } from '$lib/rewards/transition';
 	import { checkEligibility, type EligibilityCheck } from '$lib/wallet/eligibilityCheck';
 
 	let address = $state('');
@@ -15,6 +15,7 @@
 	let checkState = $state<'idle' | 'loading' | 'error' | 'result'>('idle');
 	let invalid = $state(false);
 	let result = $state.raw<EligibilityCheck | null>(null);
+	let eligibilityCount = $state<{ eligibleInBand: number; inBand: number } | null>(null);
 	let generation = 0;
 	const title = $derived(
 		transitionPhase(now) === 'before'
@@ -57,6 +58,13 @@
 	});
 
 	onMount(() => {
+		void fetch('/api/eligibility-count')
+			.then(async (response) => {
+				if (response.ok) eligibilityCount = await response.json();
+			})
+			.catch(() => {
+				// The progress figure is optional; keep the checker usable if it is unavailable.
+			});
 		const timer = setInterval(() => {
 			now = Date.now();
 		}, 60000);
@@ -69,6 +77,12 @@
 
 <Card id="check-eligibility" {title}>
 	<p class="text-sm text-ink-muted">{BALANCE_RULE}</p>
+	{#if eligibilityCount}
+		<p class="mt-2 text-sm text-ink-muted">
+			{comma(eligibilityCount.eligibleInBand)} of {comma(eligibilityCount.inBand)} online accounts holding
+			{BALANCE_RANGE} have registered with the 2 VOI incentive fee.
+		</p>
+	{/if}
 	<form
 		class="mt-4 flex flex-wrap items-end gap-3"
 		onsubmit={(event) => {

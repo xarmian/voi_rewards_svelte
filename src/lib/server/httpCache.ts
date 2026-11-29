@@ -10,6 +10,7 @@ export const CACHE_TTL = Object.freeze({
 	'price-history': Object.freeze({ sMaxAge: 60, staleWhileRevalidate: 300 }),
 	ohlcv: Object.freeze({ sMaxAge: 60, staleWhileRevalidate: 300 }),
 	'voi-price': Object.freeze({ sMaxAge: 60, staleWhileRevalidate: 300 }),
+	'eligibility-count': Object.freeze({ sMaxAge: 3600, staleWhileRevalidate: 3600 }),
 	mimir: Object.freeze({ sMaxAge: 60, staleWhileRevalidate: 300 }),
 	'token-analytics': Object.freeze({ sMaxAge: 120, staleWhileRevalidate: 600 }),
 	'pool-analytics': Object.freeze({ sMaxAge: 120, staleWhileRevalidate: 600 }),
