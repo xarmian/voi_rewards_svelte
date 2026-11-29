@@ -569,7 +569,7 @@
 			"const epoch = EPOCH_REWARDS_ENABLED ? createEpochRewardsState() : null;",
 			"const epochReaders = epochRewardReaders(epoch);",
 			"let pastPayouts: Pick<EpochRewardsState, 'payouts'> = $state({ payouts: { state: 'loading' } });",
-			"// Today's start order: epochs, payouts, daily, account, eligible, dailyStake, supply.",
+			"// Today's start order: epochs, payouts, account, eligible, supply.",
 			"...(epochReaders && { epochs: epochReaders.epochs }),",
 			"epochReaders?.payouts ??",
 			"...(epochReaders && { eligible: epochReaders.eligible }),",
