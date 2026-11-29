@@ -18,9 +18,6 @@
 		transfer: Transfer;
 		walletId: string;
 		showLPExchangeDetails: boolean;
-		// Unused: each row keeps its own note state. Still accepted from the modal.
-		expandedRows?: Set<string>;
-		toggleRow?: (transactionId: string) => void;
 		runningBalance: string;
 		change: string;
 		getPoolUrl: () => string | undefined;
@@ -85,7 +82,7 @@
 							{change}
 							{token.symbol}
 						</span>
-						{#if token.type === 'native' && transfer.type === 'payment' && transfer.fee && transfer.fee > 0 && transfer.from === walletId}
+						{#if token.type === 'native' && (transfer.type === 'payment' || transfer.type === 'inner-payment') && transfer.fee && transfer.fee > 0 && transfer.from === walletId}
 							<div class="text-xs text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
 								-{(transfer.fee / Math.pow(10, token.decimals)).toFixed(token.decimals)}
 								{token.symbol} fee
@@ -223,7 +220,7 @@
 						{change}
 						{token.symbol}
 					</span>
-					{#if token.type === 'native' && transfer.type === 'payment' && transfer.fee && transfer.fee > 0 && transfer.from === walletId}
+					{#if token.type === 'native' && (transfer.type === 'payment' || transfer.type === 'inner-payment') && transfer.fee && transfer.fee > 0 && transfer.from === walletId}
 						<div class="text-xs text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
 							-{(transfer.fee / Math.pow(10, token.decimals)).toFixed(token.decimals)}
 							{token.symbol} fee
@@ -410,7 +407,7 @@
 				<!-- View link consistently positioned at top-right -->
 				<div class="flex-none ml-4">
 					<a
-						href={`https://block.voi.network/explorer/transaction/${transfer.type === 'inner-payment' ? transfer.parentTxId : transfer.transactionid}`}
+						href={`https://block.voi.network/explorer/transaction/${transfer.parentTxId ?? transfer.transactionid}`}
 						class="text-blue-500 hover:text-blue-600 transition-colors text-xs inline-flex items-center gap-1"
 						target="_blank"
 						rel="noopener noreferrer"
