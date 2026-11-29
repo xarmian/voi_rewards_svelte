@@ -2,7 +2,7 @@
 	"static/content/faq/what-is-voi-locking.md": {
 		"tag": "switched",
 		"lines": [
-			"Locking in Voi refers to the process of locking up your VOI tokens in a Smart Contract until a specified date and vesting period. By Locking tokens, you will earn an up-front bonus on the locked tokens, and the full future value of your tokens may be used to Stake on the network and earn epoch rewards. For additional information on the Voi Staking Program, please refer to the [Voi Foundation Medium Article](https://medium.com/@voifoundation/vois-staking-program-140mm-voi-4cbfd3a27f63) on the Voi Staking Program."
+			"Locking in Voi refers to the process of locking up your VOI tokens in a Smart Contract until a specified date and vesting period. Tokens locked during the Voi Staking Program earned an up-front bonus, and the full future value of locked tokens can be used to Stake on the network and earn epoch rewards. For additional information on the Voi Staking Program, please refer to the [Voi Foundation Medium Article](https://medium.com/@voifoundation/vois-staking-program-140mm-voi-4cbfd3a27f63) on the Voi Staking Program."
 		]
 	},
 	"static/content/faq/what-is-voi-vesting.md": {
@@ -14,10 +14,10 @@
 	"static/content/faq/voi-staking-program.md": {
 		"tag": "switched",
 		"lines": [
-			"2. Staking for network security: By staking your locked and bonus tokens on a node, you contribute to network security and earn epoch rewards.",
+			"2. Staking for network security: Locked and bonus tokens can be staked on a node, contributing to network security and earning epoch rewards.",
 			"- Incentivized early lockup with decreasing weekly bonuses",
 			"- Weekly cap of 50 million tokens with an overflow mechanism",
-			"- Immediate bonus and epoch rewards"
+			"- Bonus paid upfront, with epoch rewards from staking"
 		]
 	},
 	"static/content/faq/realtime/voi-staking-program.md": {
