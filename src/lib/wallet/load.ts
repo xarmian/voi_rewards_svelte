@@ -10,6 +10,7 @@ import { fetchFungibleTokens } from '$lib/services/accounts';
 import { fetchVoiPrice, voiPrice } from '$lib/stores/price';
 import { EPOCH_REWARDS_ENABLED, type WalletEpoch } from '$lib/epochRewards';
 import { startWalletEpochs } from '$lib/epochRewards/client';
+import { getBlacklistBalance } from '$lib/epochRewards/blacklist';
 import { finite } from '$lib/home/headline';
 import type { Account, ContractDetails } from '$lib/types';
 import type { DataState } from '$lib/ds/types';
@@ -217,17 +218,20 @@ export async function loadWallet(
 ): Promise<WalletSnapshot> {
 	const epochs = EPOCH_REWARDS_ENABLED ? startWalletEpochs(force) : null;
 	const priceRequest = bounded(fetchVoiPrice(force)).catch(() => undefined);
-	const [supply, locks, dates] = await Promise.all([
+	const [supply, blacklist, locks, dates] = await Promise.all([
 		bounded(getSupplyInfo()),
+		// The epoch blacklist is read only on the epoch path; a failed read fails the load below.
+		epochs ? bounded(getBlacklistBalance()).catch(() => null) : 0,
 		bounded(getLockContractsByOwner(ownerAddress)).catch((error) => {
 			console.error('Lockvest lookup failed:', error);
 			return null;
 		}),
 		epochs?.ranges() ?? null
 	]);
-	if (!supply || (dates !== null && !dates.length))
+	if (!supply || blacklist === null || (dates !== null && !dates.length))
 		throw new Error('Wallet network data unavailable');
-	const stake = (supply['online-money'] - supply['blacklisted-money']) / 1e6;
+	// With epoch rewards on, the stake excludes the blacklist; off, it is algod's online stake.
+	const stake = (supply['online-money'] - blacklist) / 1e6;
 	// Heartbeat staleness needs total online stake: algod's onlineMoney, already in the supply read.
 	const onlineStake = finite(supply['online-money']);
 	async function readAccount(address: string, contractId = 0): Promise<WalletAccount> {

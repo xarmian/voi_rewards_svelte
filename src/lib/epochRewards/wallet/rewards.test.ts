@@ -134,7 +134,7 @@ describe('loadRewardSupply', () => {
 	it('rejects when the blacklist read fails instead of using online stake alone', async () => {
 		vi.mocked(getSupplyInfo).mockResolvedValue(supply);
 		vi.mocked(getBlacklistBalance).mockRejectedValue(new Error('proposals API down'));
-		await expect(loadRewardSupply()).rejects.toThrow();
+		await expect(loadRewardSupply()).rejects.toThrow('Eligible stake unavailable');
 	});
 	it.each([
 		['supply is unavailable', null, 0],

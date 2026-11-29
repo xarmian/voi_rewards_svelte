@@ -2,6 +2,7 @@ import { finite } from '$lib/home/headline';
 import { calculateEpochRewards } from './calculateEpochRewards';
 import { REWARDS_ADDRESSES } from '$lib/chain/rewardSenders';
 import { getSupplyInfo } from '$lib/stores/accounts';
+import { getBlacklistBalance } from '../blacklist';
 import { getTokensByEpoch } from '$lib/utils';
 import { dataTable } from '../dataTable';
 import type { WalletAccount } from '$lib/wallet/summary';
@@ -238,16 +239,21 @@ export async function loadEligibleStakes(
 	});
 }
 export async function loadRewardSupply(): Promise<number> {
-	const raw = await boundedRead(getSupplyInfo());
+	// A failed blacklist read fails the stake as a failed supply read does: never online stake alone.
+	const [raw, blacklist] = await Promise.all([
+		boundedRead(getSupplyInfo()),
+		boundedRead(getBlacklistBalance()).catch(() => null)
+	]);
 	if (
 		!raw ||
+		blacklist === null ||
 		!Number.isFinite(raw['online-money']) ||
-		!Number.isFinite(raw['blacklisted-money']) ||
-		raw['blacklisted-money'] < 0 ||
-		raw['online-money'] <= raw['blacklisted-money']
+		!Number.isFinite(blacklist) ||
+		blacklist < 0 ||
+		raw['online-money'] <= blacklist
 	)
 		throw new Error('Eligible stake unavailable');
-	return (raw['online-money'] - raw['blacklisted-money']) / 1e6;
+	return (raw['online-money'] - blacklist) / 1e6;
 }
 export function recordedPayouts(payouts: Payouts) {
 	let running = 0;

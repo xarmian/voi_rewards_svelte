@@ -8,7 +8,6 @@ export interface SupplyInfo {
 	'current-round': number;
 	'online-money': number;
 	'total-money': number;
-	'blacklisted-money': number;
 }
 
 export interface NFDomainResponse {
@@ -137,23 +136,12 @@ export async function requireAccountInfo(
 export async function getSupplyInfo(): Promise<SupplyInfo | null> {
 	return supplyCache.get('supply', async () => {
 		try {
-			const [supply, res] = await Promise.all([
-				algodClient.supply().do(),
-				fetch(`${config.proposalApiBaseUrl}?action=blacklist-balance`)
-			]);
-			const data = {
+			const supply = await algodClient.supply().do();
+			return {
 				'current-round': Number(supply.currentRound),
 				'online-money': Number(supply.onlineMoney),
 				'total-money': Number(supply.totalMoney)
 			};
-			if (!res.ok) throw new Error(`Failed to fetch blacklist balance: HTTP ${res.status}`);
-			const blacklistData = await res.json();
-			const ballastBalance = Number(blacklistData.blacklist_balance_total);
-			if (!Number.isFinite(ballastBalance) || ballastBalance < 0) {
-				throw new Error('Invalid blacklist balance');
-			}
-			const result = { ...data, 'blacklisted-money': ballastBalance };
-			return result;
 		} catch (error) {
 			console.error('Error fetching supply info:', error);
 			return null;

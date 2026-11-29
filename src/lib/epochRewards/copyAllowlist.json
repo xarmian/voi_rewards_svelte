@@ -458,11 +458,15 @@
 		"lines": [
 			"import { EPOCH_REWARDS_ENABLED, type WalletEpoch } from '$lib/epochRewards';",
 			"import { startWalletEpochs } from '$lib/epochRewards/client';",
+			"import { getBlacklistBalance } from '$lib/epochRewards/blacklist';",
 			"/** null when epoch rewards are off. */",
 			"current: WalletEpoch | null;",
 			"history: WalletEpoch[];",
 			"const epochs = EPOCH_REWARDS_ENABLED ? startWalletEpochs(force) : null;",
+			"// The epoch blacklist is read only on the epoch path; a failed read fails the load below.",
+			"epochs ? bounded(getBlacklistBalance()).catch(() => null) : 0,",
 			"epochs?.ranges() ?? null",
+			"// With epoch rewards on, the stake excludes the blacklist; off, it is algod's online stake.",
 			"dates && epochs ? epochs.live(dates, stake) : null",
 			"const history = dates && epochs ? await epochs.history(dates) : null;",
 			"// With epoch rewards off there are no epoch rows to date the data: it is as of this load."
