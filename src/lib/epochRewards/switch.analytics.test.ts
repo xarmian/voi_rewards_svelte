@@ -147,3 +147,31 @@ test('the snapshot chart shows the fixed final epoch, APR line and public aggreg
 		expect(html).toContain(value);
 	expect(html).toContain('<path');
 });
+
+test.each([
+	['2026-12-09T12:00:00Z', 'Fixed record, snapshot taken 2026-12-09 12:00 UTC · Epochs 1–108'],
+	[undefined, 'Fixed record · Epochs 1–108'],
+	['invalid', 'Fixed record · Epochs 1–108']
+])('the fixed record freshness uses snapshot time %s', async (generated_at, expected) => {
+	const { default: PastWeeklyRewards } = await import('./analytics/PastWeeklyRewards.svelte');
+	const model = pastEpochAnalytics({
+		fetch: async () =>
+			Response.json({
+				final_epoch: 108,
+				generated_at,
+				epochs: [
+					{ epoch_number: 1, apr: 4 },
+					{ epoch_number: 108, apr: 4.5 }
+				]
+			})
+	});
+	await model!.load();
+	const html = render(PastWeeklyRewards, { props: { model: model! } }).body.replace(
+		/<!--[\s\S]*?-->/g,
+		''
+	);
+	const paragraphs = [...html.matchAll(/<p\b[^>]*>([^<]*)<\/p>/g)].map((match) => match[1].trim());
+	expect(paragraphs).toContain(expected);
+	expect(html).not.toContain('source update time unavailable');
+	expect(html).not.toContain('Retrieved');
+});
