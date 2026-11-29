@@ -1,31 +1,20 @@
 <script lang="ts">
 	import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';
-
 	import { onMount, onDestroy } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { getConsensusInfo } from '$lib/stores/accounts';
 	import { createPoller } from '$lib/utils/poller';
 	import InfoButton from './ui/InfoButton.svelte';
 
-	let {
-		walletAddress,
-		accountStatus,
-		accountBalance,
-		autoRefresh = true,
-		refreshInterval = 10000,
-		voteKeyExpiry,
-		voteKeyExpiryDate
-	}: {
-		walletAddress: string;
-		accountStatus: string;
-		accountBalance: number;
-		autoRefresh?: boolean;
-		refreshInterval?: number;
-		voteKeyExpiry?: number;
-		voteKeyExpiryDate?: Date;
-	} = $props();
+	export let walletAddress: string;
+	export let accountStatus: string;
+	export let accountBalance: number;
+	export let autoRefresh = true;
+	export let refreshInterval = 10000;
+	export let voteKeyExpiry: number | undefined = undefined;
+	export let voteKeyExpiryDate: Date | undefined = undefined;
 
-	let isConsensusDetailsExpanded = $state(false);
+	let isConsensusDetailsExpanded = false;
 	let consensusDetails:
 		| {
 				first_block: number;
@@ -35,12 +24,12 @@
 				total_blocks: number;
 				vote_count: number;
 		  }
-		| undefined = $state();
-	let consensusHealth = $state<'good' | 'warning' | 'error' | 'unknown'>();
-	let timeSinceLastVote = $state<number>();
+		| undefined;
+	let consensusHealth: 'good' | 'warning' | 'error' | 'unknown' | undefined;
+	let timeSinceLastVote: number | undefined;
 	let lastVoteTimestamp: number | undefined;
 	let voteTimeInterval: ReturnType<typeof setInterval> | null = null;
-	let consensusPoller = $state<ReturnType<typeof createPoller>>();
+	let consensusPoller: ReturnType<typeof createPoller> | undefined;
 	let mounted = false;
 	let lastWalletAddress: string | undefined;
 
@@ -136,27 +125,23 @@
 		}
 	}
 
-	$effect(() => {
-		if (consensusPoller) {
-			if (isConsensusDetailsExpanded && autoRefresh && accountStatus === 'Online') {
-				consensusPoller.start(refreshInterval);
-			} else {
-				consensusPoller.stop();
-			}
+	$: if (consensusPoller) {
+		if (isConsensusDetailsExpanded && autoRefresh && accountStatus === 'Online') {
+			consensusPoller.start(refreshInterval);
+		} else {
+			consensusPoller.stop();
 		}
-	});
+	}
 
-	$effect(() => {
-		if (
-			consensusPoller &&
-			walletAddress &&
-			accountStatus === 'Online' &&
-			walletAddress !== lastWalletAddress
-		) {
-			void consensusPoller.run();
-			lastWalletAddress = walletAddress;
-		}
-	});
+	$: if (
+		consensusPoller &&
+		walletAddress &&
+		accountStatus === 'Online' &&
+		walletAddress !== lastWalletAddress
+	) {
+		void consensusPoller.run();
+		lastWalletAddress = walletAddress;
+	}
 
 	onMount(() => {
 		mounted = true;
@@ -198,12 +183,12 @@
 		{:else}
 			{EPOCH_REWARDS_ENABLED
 				? 'This account is not participating in consensus. To earn epoch rewards, you need to register a participation key.'
-				: 'To earn real-time block rewards, register a participation key with the 2 VOI incentive fee.'}
+				: 'This account is not participating in consensus. To earn real-time block rewards, register a participation key with the 2 VOI incentive fee.'}
 		{/if}
 	</InfoButton>
 	{#if accountStatus === 'Online' && consensusDetails}
 		<button
-			onclick={() => (isConsensusDetailsExpanded = !isConsensusDetailsExpanded)}
+			on:click={() => (isConsensusDetailsExpanded = !isConsensusDetailsExpanded)}
 			class="text-sm px-2 py-1 rounded-md {consensusHealth === 'good'
 				? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300'
 				: consensusHealth === 'warning'
