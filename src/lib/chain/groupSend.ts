@@ -2,17 +2,23 @@ import {
 	retryable,
 	sendAndConfirm,
 	type Outcome,
+	type PendingOutcome,
 	type SendDependencies,
 	type TrackedOutcome
 } from './sendAndConfirm';
 
 export function sendGroups(
 	signedGroups: Uint8Array[][],
-	deps: SendDependencies & { onOutcome?: (outcome: Outcome, index: number) => void }
+	deps: SendDependencies & {
+		beforeSend?: (pending: PendingOutcome, index: number) => void;
+		onOutcome?: (outcome: Outcome, index: number) => void;
+	}
 ): Promise<Outcome[]> {
 	return Promise.all(
 		signedGroups.map(async (group, index) => {
-			const outcome = await sendAndConfirm(group, deps);
+			const outcome = await sendAndConfirm(group, deps, {
+				beforeSend: deps.beforeSend && ((pending) => deps.beforeSend!(pending, index))
+			});
 			// Publish each outcome immediately, without waiting for the other groups.
 			deps.onOutcome?.(outcome, index);
 			return outcome;

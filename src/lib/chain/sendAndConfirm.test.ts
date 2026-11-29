@@ -94,6 +94,63 @@ describe('sendAndConfirm', () => {
 	});
 });
 
+describe('sendAndConfirm beforeSend', () => {
+	it('calls beforeSend with group info before entering send', async () => {
+		const { signed } = signedGroup();
+		const beforeSend = vi.fn();
+		const send = vi.fn(async () => {
+			expect(beforeSend).toHaveBeenCalledExactlyOnceWith({
+				status: 'pending',
+				...groupInfo(signed)
+			});
+		});
+		const outcome = await sendAndConfirm(
+			signed,
+			{
+				send,
+				waitForConfirmation: async () => ({ 'confirmed-round': 5 })
+			},
+			{ beforeSend }
+		);
+		expect(send).toHaveBeenCalledOnce();
+		expect(outcome.status).toBe('confirmed');
+		expect(beforeSend).toHaveBeenCalledExactlyOnceWith({ status: 'pending', ...groupInfo(signed) });
+	});
+
+	it('propagates a beforeSend error without submitting', async () => {
+		const { signed } = signedGroup();
+		const error = new Error('cannot persist');
+		const send = vi.fn(async () => ({}));
+		await expect(
+			sendAndConfirm(
+				signed,
+				{
+					send,
+					waitForConfirmation: async () => ({ 'confirmed-round': 5 })
+				},
+				{
+					beforeSend: () => {
+						throw error;
+					}
+				}
+			)
+		).rejects.toBe(error);
+		expect(send).not.toHaveBeenCalled();
+	});
+
+	it('confirms as before when no hooks are supplied', async () => {
+		const { signed, txIds } = signedGroup();
+		const send = vi.fn(async () => ({}));
+		expect(
+			await sendAndConfirm(signed, {
+				send,
+				waitForConfirmation: async () => ({ 'confirmed-round': 5 })
+			})
+		).toEqual({ status: 'confirmed', txIds, confirmedRound: 5 });
+		expect(send).toHaveBeenCalledExactlyOnceWith(signed);
+	});
+});
+
 describe('trackPending', () => {
 	beforeEach(() => vi.useFakeTimers());
 	afterEach(() => vi.useRealTimers());

@@ -1,7 +1,7 @@
 import algosdk from 'algosdk';
 import { describe, expect, it, vi } from 'vitest';
 import { retryRecipients, sendGroups } from './groupSend';
-import { retryable, trackPending, type TrackedOutcome } from './sendAndConfirm';
+import { groupInfo, retryable, trackPending, type TrackedOutcome } from './sendAndConfirm';
 
 describe('group retry safety', () => {
 	it('never re-sends a pending group; only rejection or tracked expiry permits retry', async () => {
@@ -61,5 +61,47 @@ describe('group retry safety', () => {
 		);
 		expect(outcomes[0].status).toBe('expired');
 		expect(retryRecipients(outcomes, recipientsByGroup)).toEqual(recipientsByGroup.flat());
+	});
+});
+
+describe('sendGroups beforeSend', () => {
+	it('calls beforeSend with each group and index before its send', async () => {
+		const account = algosdk.generateAccount();
+		const groups = [1, 2].map((amount) => [
+			algosdk
+				.makePaymentTxnWithSuggestedParamsFromObject({
+					sender: account.addr,
+					receiver: account.addr,
+					amount,
+					suggestedParams: {
+						fee: 1000,
+						minFee: 1000,
+						flatFee: true,
+						firstValid: 1,
+						lastValid: 100,
+						genesisID: 'voimain-v1.0',
+						genesisHash: new Uint8Array(32)
+					}
+				})
+				.signTxn(account.sk)
+		]);
+		const beforeSend = vi.fn();
+		const send = vi.fn(async (group: Uint8Array[]) => {
+			const index = groups.indexOf(group);
+			expect(beforeSend).toHaveBeenCalledTimes(index + 1);
+			expect(beforeSend).toHaveBeenNthCalledWith(
+				index + 1,
+				{ status: 'pending', ...groupInfo(group) },
+				index
+			);
+		});
+		const outcomes = await sendGroups(groups, {
+			send,
+			beforeSend,
+			waitForConfirmation: async () => ({ 'confirmed-round': 5 })
+		});
+		expect(outcomes.map((outcome) => outcome.status)).toEqual(['confirmed', 'confirmed']);
+		expect(send).toHaveBeenCalledTimes(2);
+		expect(beforeSend).toHaveBeenCalledTimes(2);
 	});
 });

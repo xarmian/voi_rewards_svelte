@@ -46,10 +46,13 @@ export function groupInfo(signedGroup: Uint8Array[]) {
 
 export async function sendAndConfirm(
 	signedGroup: Uint8Array[],
-	deps: SendDependencies
+	deps: SendDependencies,
+	hooks: { beforeSend?(pending: PendingOutcome): void } = {}
 ): Promise<Outcome> {
 	// Retain the signed txids even if the POST response or confirmation wait is lost.
 	const pending: PendingOutcome = { status: 'pending', ...groupInfo(signedGroup) };
+	// Persist first so a reload during submission or confirmation can resume the send.
+	hooks.beforeSend?.(pending);
 	try {
 		await deps.send(signedGroup);
 	} catch (error) {
