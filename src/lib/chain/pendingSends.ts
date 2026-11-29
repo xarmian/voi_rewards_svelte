@@ -85,6 +85,11 @@ export type PendingSendEntry = {
 };
 
 export type PendingTracker = {
+	persist(record: PendingSendRecord): void;
+	settle(
+		firstTxId: string,
+		outcome: { status: 'confirmed'; confirmedRound: number } | { status: 'rejected' }
+	): void;
 	add(record: PendingSendRecord): Promise<TrackedOutcome>;
 	resume(): void;
 	stop(): void;
@@ -171,6 +176,20 @@ export function createPendingTracker({
 	}
 
 	return {
+		persist(record) {
+			addPending(record, storage);
+		},
+		settle(firstTxId, outcome) {
+			removePending(wallet, firstTxId, storage);
+			const item = items.get(firstTxId);
+			if (!item) return;
+			item.controller?.abort();
+			item.controller = undefined;
+			item.tracking = undefined;
+			if (outcome.status === 'rejected') items.delete(firstTxId);
+			else item.entry = { record: item.entry.record, ...outcome };
+			onChange(entries());
+		},
 		async add(record) {
 			addPending(record, storage);
 			let item = items.get(record.firstTxId);
@@ -204,22 +223,37 @@ export function createPendingTracker({
 	};
 }
 
-// Capture this handler's tracker and display data before starting the send. A late
-// outcome must still be saved after the modal has closed and reset its form.
+// Capture the tracker and display data for both hooks before starting the send.
+// Persist before submission and handle late outcomes even after the modal closes.
 export function createOutcomeHandler({
 	tracker,
 	record,
 	signal,
 	onOutcome
 }: {
-	tracker: Pick<PendingTracker, 'add'>;
+	tracker: Pick<PendingTracker, 'add' | 'persist' | 'settle'>;
 	record: (outcome: PendingOutcome, index: number) => PendingSendRecord;
 	signal: AbortSignal;
 	onOutcome: (outcome: Outcome, index: number) => void;
-}): (outcome: Outcome, index: number) => void {
-	return (outcome, index) => {
-		if (outcome.status === 'pending') void tracker.add(record(outcome, index));
-		if (signal.aborted) return;
-		onOutcome(outcome, index);
+}): {
+	beforeSend: (pending: PendingOutcome, index: number) => void;
+	onOutcome: (outcome: Outcome, index: number) => void;
+} {
+	return {
+		beforeSend(pending, index) {
+			tracker.persist(record(pending, index));
+		},
+		onOutcome(outcome, index) {
+			if (outcome.status === 'pending') void tracker.add(record(outcome, index));
+			// groupInfo sets firstTxId to txIds[0].
+			else if (outcome.status === 'confirmed')
+				tracker.settle(outcome.txIds[0], {
+					status: 'confirmed',
+					confirmedRound: outcome.confirmedRound
+				});
+			else tracker.settle(outcome.txIds[0], { status: 'rejected' });
+			if (signal.aborted) return;
+			onOutcome(outcome, index);
+		}
 	};
 }

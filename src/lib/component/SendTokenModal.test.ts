@@ -311,7 +311,7 @@ test.each(['native', 'vsa'])('%s send stays with the page account', async (type)
 					MAX_TXN_PER_GROUP: 16,
 					MAX_GROUPS_PER_SIGNING: 16,
 					sendDeps: {},
-					createOutcomeHandler: vi.fn(),
+					createOutcomeHandler: vi.fn(() => ({ beforeSend: vi.fn(), onOutcome: vi.fn() })),
 					recordOutcome: vi.fn()
 				}
 			);
@@ -654,7 +654,7 @@ function nativeSendHarness(
 		MAX_TXN_PER_GROUP: 16,
 		MAX_GROUPS_PER_SIGNING: 16,
 		sendDeps: {},
-		createOutcomeHandler: vi.fn(),
+		createOutcomeHandler: vi.fn(() => ({ beforeSend: vi.fn(), onOutcome: vi.fn() })),
 		recordOutcome: vi.fn()
 	});
 	return { run, payment, signTransactions, sendGroups, wallet, requireAccountInfo };
@@ -761,4 +761,22 @@ test('native send includes built fees from every transaction group before signin
 	expect(run('isSending')).toBe(false);
 	expect(run('txState')).toBe('idle');
 	wallet.flow.dispose();
+});
+
+test.each(['sending', 'idle', 'building', 'awaiting'])(
+	'guardUnload guards only sending when txState is %s',
+	(txState) => {
+		const event = { preventDefault: vi.fn(), returnValue: 'unchanged' };
+		const run = componentFunctions(['guardUnload'], { txState, event });
+		run('guardUnload(event)');
+		expect(event.preventDefault).toHaveBeenCalledTimes(txState === 'sending' ? 1 : 0);
+		expect(event.returnValue).toBe(txState === 'sending' ? '' : 'unchanged');
+	}
+);
+
+test('registers and cleans up the unload guard and wires beforeSend into sendGroups', () => {
+	const script = source.slice(0, source.indexOf('</script>'));
+	expect(script).toContain("addEventListener('beforeunload', guardUnload)");
+	expect(script).toContain("removeEventListener('beforeunload', guardUnload)");
+	expect(script).toMatch(/sendGroups\(signedGroups,\s*\{[^}]*beforeSend:/);
 });

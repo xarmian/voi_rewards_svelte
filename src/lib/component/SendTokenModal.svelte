@@ -24,7 +24,7 @@
 	} from '$lib/chain/wallet.svelte';
 	import { algodClient, algodIndexer } from '$lib/utils/algod';
 	import algosdk from 'algosdk';
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { sendGroups, retryRecipients } from '$lib/chain/groupSend';
 	import { decimalToBaseUnits, exactBalance, sumBaseUnits } from '$lib/chain/baseUnits';
 	import {
@@ -280,11 +280,22 @@
 		tracker?.stop();
 		showCloseConfirm = false;
 	}
+	onMount(() => {
+		window.addEventListener('beforeunload', guardUnload);
+		return () => window.removeEventListener('beforeunload', guardUnload);
+	});
 	onDestroy(() => {
 		pendingController?.abort();
 		tracker?.stop();
 		flow.dispose();
 	});
+
+	function guardUnload(event: BeforeUnloadEvent) {
+		if (txState === 'sending') {
+			event.preventDefault();
+			event.returnValue = '';
+		}
+	}
 
 	function syncTracker(isOpen: boolean, wallet: string | undefined) {
 		if (!isOpen) return;
@@ -960,23 +971,25 @@
 			const attemptRecipients = recipientsByGroup.map((group) =>
 				group.map((recipient) => ({ address: recipient.address!, amount: recipient.amount }))
 			);
+			const hooks = createOutcomeHandler({
+				tracker: senderTracker,
+				record: (outcome, index) => ({
+					kind: 'send',
+					wallet: sender,
+					txIds: outcome.txIds,
+					firstTxId: outcome.firstTxId,
+					lastValid: outcome.lastValid,
+					recipients: attemptRecipients[index],
+					symbol,
+					createdAt: Date.now()
+				}),
+				signal: controller.signal,
+				onOutcome: recordOutcome
+			});
 			await sendGroups(signedGroups, {
 				...sendDeps,
-				onOutcome: createOutcomeHandler({
-					tracker: senderTracker,
-					record: (outcome, index) => ({
-						kind: 'send',
-						wallet: sender,
-						txIds: outcome.txIds,
-						firstTxId: outcome.firstTxId,
-						lastValid: outcome.lastValid,
-						recipients: attemptRecipients[index],
-						symbol,
-						createdAt: Date.now()
-					}),
-					signal: controller.signal,
-					onOutcome: recordOutcome
-				})
+				beforeSend: hooks.beforeSend,
+				onOutcome: hooks.onOutcome
 			});
 			if (controller.signal.aborted) return;
 			showResults = true;

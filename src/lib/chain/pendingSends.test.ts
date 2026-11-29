@@ -2,7 +2,7 @@ import algosdk from 'algosdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { retryRecipients, sendGroups } from './groupSend';
 import * as sendAndConfirmModule from './sendAndConfirm';
-import { retryable, type Outcome, type TrackingDependencies } from './sendAndConfirm';
+import { groupInfo, retryable, type Outcome, type TrackingDependencies } from './sendAndConfirm';
 import {
 	addPending,
 	createOutcomeHandler,
@@ -154,6 +154,188 @@ describe('pending send tracker', () => {
 		vi.useRealTimers();
 	});
 
+	function sendFixture() {
+		const account = algosdk.generateAccount();
+		const group = [
+			algosdk
+				.makePaymentTxnWithSuggestedParamsFromObject({
+					sender: account.addr,
+					receiver: account.addr,
+					amount: 1,
+					suggestedParams: {
+						fee: 1000,
+						minFee: 1000,
+						flatFee: true,
+						firstValid: 1,
+						lastValid: 100,
+						genesisID: 'voimain-v1.0',
+						genesisHash: new Uint8Array(32)
+					}
+				})
+				.signTxn(account.sk)
+		];
+		const expected = record(groupInfo(group));
+		const onChange = vi.fn();
+		const active = tracker(onChange);
+		const hooks = createOutcomeHandler({
+			tracker: active,
+			record: (pending) =>
+				record({
+					txIds: pending.txIds,
+					firstTxId: pending.firstTxId,
+					lastValid: pending.lastValid
+				}),
+			signal: new AbortController().signal,
+			onOutcome: vi.fn()
+		});
+		return { group, expected, active, hooks, onChange };
+	}
+
+	it('stores the record before send resolves without starting tracking', async () => {
+		const { group, expected, active, hooks, onChange } = sendFixture();
+		const submission = Promise.withResolvers<void>();
+		const sending = sendGroups([group], {
+			...hooks,
+			send: () => submission.promise,
+			waitForConfirmation: async () => ({ 'confirmed-round': 5 })
+		});
+		try {
+			await vi.advanceTimersByTimeAsync(0);
+			expect(loadPending('sender', storage)).toEqual([expected]);
+			expect(active.entries()).toEqual([]);
+			expect(onChange).not.toHaveBeenCalled();
+			expect(deps.pendingInfo).not.toHaveBeenCalled();
+		} finally {
+			submission.resolve();
+			await sending;
+		}
+	});
+
+	it('resumes a persisted in-flight send on a new tracker after reload', async () => {
+		const { group, expected, hooks } = sendFixture();
+		const submission = Promise.withResolvers<void>();
+		const sending = sendGroups([group], {
+			...hooks,
+			send: () => submission.promise,
+			waitForConfirmation: async () => ({ 'confirmed-round': 5 })
+		});
+		try {
+			await vi.advanceTimersByTimeAsync(0);
+			vi.mocked(deps.pendingInfo).mockResolvedValue({ 'confirmed-round': 5 });
+			const reloaded = tracker();
+			reloaded.resume();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(reloaded.entries()).toEqual([
+				{ record: expected, status: 'confirmed', confirmedRound: 5 }
+			]);
+			expect(loadPending('sender', storage)).toEqual([]);
+		} finally {
+			submission.resolve();
+			await sending;
+		}
+	});
+
+	it.each(['rejected', 'confirmed'] as const)(
+		'clears the persisted record on a %s send outcome',
+		async (status) => {
+			const { group, expected, active, hooks, onChange } = sendFixture();
+			const outcomes = await sendGroups([group], {
+				...hooks,
+				send: async () => {
+					expect(loadPending('sender', storage)).toEqual([expected]);
+					if (status === 'rejected')
+						throw Object.assign(new Error('refused'), { response: { status: 400 } });
+				},
+				waitForConfirmation: async () => ({ 'confirmed-round': 5 })
+			});
+			expect(outcomes[0].status).toBe(status);
+			expect(loadPending('sender', storage)).toEqual([]);
+			expect(active.entries()).toEqual([]);
+			expect(onChange).not.toHaveBeenCalled();
+		}
+	);
+
+	it.each(['rejected', 'confirmed'] as const)(
+		'settles a resumed poll as %s even after the send signal aborts',
+		async (status) => {
+			const onChange = vi.fn();
+			const active = tracker(onChange);
+			const lookup = Promise.withResolvers<{ 'confirmed-round'?: number }>();
+			vi.mocked(deps.pendingInfo).mockReturnValue(lookup.promise);
+			const controller = new AbortController();
+			const onOutcome = vi.fn();
+			const hooks = createOutcomeHandler({
+				tracker: active,
+				record: () => record(),
+				signal: controller.signal,
+				onOutcome
+			});
+			hooks.beforeSend({ status: 'pending', ...groupInfoForRecord() }, 0);
+			active.resume();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(active.entries()[0].status).toBe('pending');
+			expect(deps.pendingInfo).toHaveBeenCalledOnce();
+			onChange.mockClear();
+			controller.abort();
+			hooks.onOutcome(
+				status === 'confirmed'
+					? { status, txIds: record().txIds, confirmedRound: 5 }
+					: { status, txIds: record().txIds, error: 'refused' },
+				0
+			);
+			const expected =
+				status === 'confirmed' ? [{ record: record(), status, confirmedRound: 5 }] : [];
+			expect(active.entries()).toEqual(expected);
+			expect(loadPending('sender', storage)).toEqual([]);
+			expect(onChange).toHaveBeenCalledExactlyOnceWith(expected);
+			expect(onOutcome).not.toHaveBeenCalled();
+			lookup.resolve({ 'confirmed-round': 99 });
+			await vi.advanceTimersByTimeAsync(10);
+			expect(active.entries()).toEqual(expected);
+			expect(loadPending('sender', storage)).toEqual([]);
+			expect(onChange).toHaveBeenCalledOnce();
+			expect(deps.pendingInfo).toHaveBeenCalledOnce();
+		}
+	);
+
+	function groupInfoForRecord() {
+		const { txIds, firstTxId, lastValid } = record();
+		return { txIds, firstTxId, lastValid };
+	}
+
+	it('persists beforeSend on a stopped tracker with an aborted signal without tracking', () => {
+		const onChange = vi.fn();
+		const active = tracker(onChange);
+		active.stop();
+		const controller = new AbortController();
+		controller.abort();
+		const hooks = createOutcomeHandler({
+			tracker: active,
+			record: () => record(),
+			signal: controller.signal,
+			onOutcome: vi.fn()
+		});
+		hooks.beforeSend({ status: 'pending', ...groupInfoForRecord() }, 0);
+		expect(loadPending('sender', storage)).toEqual([record()]);
+		expect(active.entries()).toEqual([]);
+		expect(onChange).not.toHaveBeenCalled();
+		expect(deps.pendingInfo).not.toHaveBeenCalled();
+	});
+
+	it('tracks a pending wait outcome without duplicating the persisted record', async () => {
+		const { group, expected, active, hooks } = sendFixture();
+		const outcomes = await sendGroups([group], {
+			...hooks,
+			send: async () => ({}),
+			waitForConfirmation: async () => {
+				throw new Error('wait timed out');
+			}
+		});
+		expect(outcomes[0].status).toBe('pending');
+		expect(loadPending('sender', storage)).toEqual([expected]);
+		expect(active.entries()).toEqual([{ record: expected, status: 'pending' }]);
+	});
+
 	it('forwards the same deps including algodRound and indexerHasBlock to trackPending', async () => {
 		const spy = vi.spyOn(sendAndConfirmModule, 'trackPending');
 		try {
@@ -280,7 +462,10 @@ describe('pending send tracker', () => {
 			signal: controller.signal,
 			onOutcome
 		});
-		handler({ status: 'pending', txIds: ['tx-a', 'tx-b'], firstTxId: 'tx-a', lastValid: 100 }, 0);
+		handler.onOutcome(
+			{ status: 'pending', txIds: ['tx-a', 'tx-b'], firstTxId: 'tx-a', lastValid: 100 },
+			0
+		);
 		expect(loadPending('sender', storage)).toEqual([record()]);
 		expect(onOutcome).not.toHaveBeenCalled();
 	});
@@ -318,7 +503,7 @@ describe('pending send tracker', () => {
 		await sendGroups(groups, {
 			send,
 			waitForConfirmation,
-			onOutcome: createOutcomeHandler({
+			...createOutcomeHandler({
 				tracker: active,
 				record: (pending, index) => record({ ...pending, recipients: recipients[index] }),
 				signal: new AbortController().signal,
