@@ -7,7 +7,7 @@
 	import { InlineAlert } from '$lib/ds/InlineAlert';
 	import { BlockRewardStatusPill } from '$lib/ds/BlockRewardStatusPill';
 	import { comma, shortAddr } from '$lib/ds/format';
-	import { BALANCE_RANGE, BALANCE_RULE, transitionPhase } from '$lib/rewards/transition';
+	import { BALANCE_RANGE, BALANCE_RULE, rewardsPhase } from '$lib/rewards/transition';
 	import { checkEligibility, type EligibilityCheck } from '$lib/wallet/eligibilityCheck';
 
 	let address = $state('');
@@ -18,7 +18,7 @@
 	let eligibilityCount = $state<{ eligibleInBand: number; inBand: number } | null>(null);
 	let generation = 0;
 	const title = $derived(
-		transitionPhase(now) === 'before'
+		rewardsPhase(now) === 'before'
 			? 'Will your account keep earning after December 8?'
 			: 'Is your account earning real-time rewards?'
 	);

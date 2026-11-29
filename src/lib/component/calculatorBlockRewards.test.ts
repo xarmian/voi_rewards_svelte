@@ -141,7 +141,7 @@ describe('calculator block reward wording', () => {
 			'No real-time block rewards: stake must be between 30,000 and 70,000,000 VOI.'
 		);
 		expect(BLOCK_REWARD_FEE_NOTE).toBe(
-			'Requires going online with the 2 VOI incentive fee. Staking contracts cannot pay it.'
+			'Requires going online with the 2 VOI incentive fee. Older staking contract programs cannot pay it.'
 		);
 	});
 

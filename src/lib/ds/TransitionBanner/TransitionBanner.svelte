@@ -19,9 +19,10 @@
 	import {
 		BANNER_BUTTON,
 		bannerText,
+		bannerMode,
 		countdownText,
 		reasonsText,
-		transitionPhase,
+		rewardsPhase,
 		warningText
 	} from '$lib/rewards/transition';
 
@@ -36,7 +37,7 @@
 				account.isNode && !account.status.registered && !dismissedWarnings.has(account.address)
 		) ?? null
 	);
-	const phase = $derived(transitionPhase(now));
+	const phase = $derived(rewardsPhase(now));
 	const countdown = $derived(countdownText(now));
 	const checkHref = $derived(
 		$selectedWallet
@@ -100,7 +101,7 @@
 	}
 </script>
 
-{#if mounted && (warning || !dismissed)}
+{#if mounted && bannerMode({ warning: Boolean(warning), dismissed })}
 	<div
 		role="region"
 		aria-label="Rewards change notice"
