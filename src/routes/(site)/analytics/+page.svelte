@@ -9,8 +9,9 @@
 	import { chainStatus } from '$lib/stores/chainStatus';
 	import { createNetwork } from '$lib/network/model';
 	import { domain, freshness, status, timeAxis } from '$lib/network/view';
-	import { epochAnalytics } from '$lib/epochRewards/client';
+	import { epochAnalytics, pastEpochAnalytics } from '$lib/epochRewards/client';
 	import {
+		PastWeeklyRewards,
 		EpochAccountsChart,
 		EpochAnalyticsLede,
 		EpochAprChart,
@@ -27,9 +28,11 @@
 
 	const model = createNetwork();
 	const epochs = epochAnalytics();
+	const pastEpochs = pastEpochAnalytics();
 	onMount(() => {
 		// The epoch read starts first, as it did when one model held every resource.
 		void epochs?.load();
+		void pastEpochs?.load();
 		void model.load();
 	});
 	let blockSource: Source<NetworkBlockRewardDay[]> = $state({ state: 'loading' });
@@ -83,6 +86,7 @@
 	</div>
 
 	{#if epochs}<EpochAprChart model={epochs} />{/if}
+	{#if pastEpochs}<PastWeeklyRewards model={pastEpochs} />{/if}
 
 	<ChartFrame
 		title="Online stake"

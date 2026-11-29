@@ -2,6 +2,7 @@
 // the client-safe helpers (the header badge is on every page) don't bundle them.
 export { default as EpochAccountsChart } from './analytics/EpochAccountsChart.svelte';
 export { default as EpochAnalyticsLede } from './analytics/EpochAnalyticsLede.svelte';
+export { default as PastWeeklyRewards } from './analytics/PastWeeklyRewards.svelte';
 export { default as EpochAprChart } from './analytics/EpochAprChart.svelte';
 export { default as EpochAprLede } from './home/EpochAprLede.svelte';
 export { default as EpochEstimate } from './calculator/EpochEstimate.svelte';

@@ -24,7 +24,12 @@
 		dailyProposals
 	} from '$lib/wallet/rewards';
 	import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards';
-	import { createEpochRewardsState, epochRewardReaders } from '$lib/epochRewards/client';
+	import {
+		createEpochRewardsState,
+		epochRewardReaders,
+		loadPayouts,
+		type EpochRewardsState
+	} from '$lib/epochRewards/client';
 	import { WalletEpochPayouts, WalletEpochRewards } from '$lib/epochRewards/components';
 	import {
 		BLOCK_REWARD_LAG_ALERT_ROUNDS,
@@ -95,12 +100,16 @@
 	// The epoch sources and their readers, or null when epoch rewards are off.
 	const epoch = EPOCH_REWARDS_ENABLED ? createEpochRewardsState() : null;
 	const epochReaders = epochRewardReaders(epoch);
+	let pastPayouts: Pick<EpochRewardsState, 'payouts'> = $state({ payouts: { state: 'loading' } });
 	// Retries swap alerts for loading states or clear them; these stable regions keep focus in place.
 	let dailyRegion: HTMLDivElement | undefined = $state();
 	let blockRegion: HTMLDivElement | undefined = $state();
 	// Today's start order: epochs, payouts, daily, account, eligible, dailyStake, supply.
 	const readers = {
-		...(epochReaders && { epochs: epochReaders.epochs, payouts: epochReaders.payouts }),
+		...(epochReaders && { epochs: epochReaders.epochs }),
+		payouts:
+			epochReaders?.payouts ??
+			createReadSource(loadPayouts, (result) => (pastPayouts.payouts = result)),
 		daily: createReadSource(loadDailyProposals, (result) => (sources.daily = result)),
 		account: createReadSource(loadRewardAccount, (result) => (sources.account = result)),
 		...(epochReaders && { eligible: epochReaders.eligible }),
@@ -407,7 +416,7 @@
 		<div
 			bind:this={dailyRegion}
 			tabindex="-1"
-			class="min-w-0 space-y-3 focus:outline-none {epoch ? 'lg:col-span-8' : 'lg:col-span-12'}"
+			class="min-w-0 space-y-3 focus:outline-none lg:col-span-8"
 		>
 			{@render warning('daily', 'Daily proposals unavailable', () => dailyRegion)}
 			{@render warning('dailyStake', 'Expected proposals unavailable', () => dailyRegion)}
@@ -456,8 +465,7 @@
 					/>{/snippet}
 			</ChartFrame>
 		</div>
-		<!-- history slot: regate on EPOCH_HISTORY_VIEWABLE when a snapshot source exists -->
-		{#if epoch}<WalletEpochPayouts {epoch} {at} {retry} />{/if}
+		<WalletEpochPayouts epoch={epoch ?? pastPayouts} {at} {retry} />
 	</div>
 	<Card title={REALTIME_BLOCK_REWARDS_TITLE}>
 		{#snippet actions()}<div class="flex min-w-0 flex-wrap items-center justify-end gap-2">

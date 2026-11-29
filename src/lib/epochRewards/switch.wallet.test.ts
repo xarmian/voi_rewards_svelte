@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'svelte/server';
 
-// The switch-off wallet: no epoch read starts and no epoch figure is returned.
+// With weekly rewards off, retain recorded payments and skip live epoch estimates.
 // The flag is a getter so one case can compare against the switch-on summary.
 const flag = vi.hoisted(() => ({ on: false }));
 vi.mock('$lib/epochRewards/config', () => ({
@@ -215,18 +218,63 @@ test('the Contracts table has no blocks-this-epoch column or detail', () => {
 	}
 });
 
-test('the Rewards tab has no epoch table, payouts chart or epoch refresh, and its daily chart is full width', () => {
+test('the Rewards tab keeps past payments without live epoch estimates', () => {
 	const html = render(WalletRewards, {
 		props: { pageAddress: 'Y', now: new Date('2026-11-07T12:00:00Z') }
 	}).body;
 	for (const gone of ['Rewards by epoch', 'Recorded epoch rewards', 'Refresh rewards'])
 		expect(html).not.toContain(gone);
 	expect(html).toContain('Daily proposals');
-	expect(html).toMatch(/class="[^"]*lg:col-span-12[^"]*"/);
-	expect(html).not.toContain('lg:col-span-8');
+	expect(html).toMatch(/class="[^"]*lg:col-span-8[^"]*"/);
+	expect(html).toContain('Past weekly rewards');
 	expect(createEpochRewardsState).not.toHaveBeenCalled();
 });
 
 test('no epoch reader is made without the epoch sources', () => {
 	expect(epochRewardReaders(null)).toBeNull();
+});
+
+test('the switch-off wallet retains the chain payment reader without live epoch reads', async () => {
+	const { createReadSource } = await import('$lib/wallet/read');
+	const { loadPayouts } = await import('$lib/epochRewards/client');
+	const { createRewardsState } = await import('$lib/wallet/rewards');
+	// Execute the component's reader declarations; server rendering removes effect-only readers.
+	const source = readFileSync(
+		new URL('../ds/WalletRewards/WalletRewards.svelte', import.meta.url),
+		'utf8'
+	);
+	const script = source.split('<script lang="ts">')[1].split('</script>')[0];
+	const ast = ts.createSourceFile('wallet.ts', script, ts.ScriptTarget.Latest, true);
+	const names = ['sources', 'epoch', 'epochReaders', 'pastPayouts', 'readers'];
+	const declarations = ast.statements.filter(
+		(node) =>
+			ts.isVariableStatement(node) &&
+			node.declarationList.declarations.some(
+				(d) => ts.isIdentifier(d.name) && names.includes(d.name.text)
+			)
+	);
+	expect(declarations).toHaveLength(names.length);
+	const readers = runInNewContext(
+		declarations.map((node) => ts.transpile(node.getText(ast))).join('\n') + '\nreaders;',
+		{
+			EPOCH_REWARDS_ENABLED: false,
+			$state: <T>(value: T) => value,
+			createReadSource,
+			createRewardsState,
+			createEpochRewardsState,
+			epochRewardReaders,
+			loadPayouts,
+			loadDailyProposals: vi.fn(),
+			loadRewardAccount: vi.fn(),
+			loadDailyStake: vi.fn()
+		}
+	);
+	expect(Object.keys(readers).sort()).toEqual(['account', 'daily', 'dailyStake', 'payouts']);
+	await readers.payouts.load('Y');
+	const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+	expect(urls).toHaveLength(1);
+	expect(urls[0]).toContain('get_account_transactions_multi');
+	expect(urls.some((url) => /epoch-summary|\/api\/epochs/.test(url))).toBe(false);
+	expect(createEpochRewardsState).not.toHaveBeenCalled();
+	readers.payouts.dispose();
 });

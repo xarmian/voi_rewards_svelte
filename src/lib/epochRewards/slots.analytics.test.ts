@@ -8,7 +8,7 @@ import stake from '$lib/network/fixtures/online-stake-history.json';
 import prices from '$lib/network/fixtures/price-history-7d.json';
 import transactions from '$lib/network/fixtures/tx-counts-day-30.json';
 import { createNetwork } from '$lib/network/model';
-import { epochAnalytics } from '$lib/epochRewards/client';
+import { epochAnalytics, pastEpochAnalytics } from '$lib/epochRewards/client';
 import Page from '../../routes/(site)/analytics/+page.svelte';
 
 // The switch-on analytics page, unmocked: the epoch read starts first and the epoch charts
@@ -33,18 +33,20 @@ test('the epoch read is the first of the page reads', () => {
 		(node) =>
 			(ts.isVariableStatement(node) &&
 				node.declarationList.declarations.some(
-					(d) => ts.isIdentifier(d.name) && ['model', 'epochs'].includes(d.name.text)
+					(d) => ts.isIdentifier(d.name) && ['model', 'epochs', 'pastEpochs'].includes(d.name.text)
 				)) ||
 			(ts.isExpressionStatement(node) && /^onMount\(/.test(node.getText(ast)))
 	);
-	expect(wanted).toHaveLength(3);
+	expect(wanted).toHaveLength(4);
 	runInNewContext(wanted.map((node) => ts.transpile(node.getText(ast))).join('\n'), {
 		createNetwork: () => createNetwork({ fetch, now: () => now }),
 		epochAnalytics: () => epochAnalytics({ fetch, now: () => now }),
+		pastEpochAnalytics: () => pastEpochAnalytics({ fetch, now: () => now }),
 		onMount: (start: () => void) => start()
 	});
 	const urls = fetch.mock.calls.map(([url]) => String(url));
 	expect(urls[0]).toBe('/api/epochs');
+	expect(urls).not.toContain('/data/epoch-history.json');
 	expect(urls).toHaveLength(4);
 	expect(urls.filter((url) => url === '/api/epochs')).toHaveLength(1);
 });

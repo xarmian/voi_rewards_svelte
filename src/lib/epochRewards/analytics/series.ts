@@ -4,6 +4,8 @@ export type Range = '12' | '26' | 'all';
 export type Split = { online: number; community: number; ballast: number; eligible: number };
 export type EpochRow = {
 	epoch: number;
+	start?: string;
+	reward?: number | null;
 	apr: number | null;
 	accounts: number | null;
 	inProgress: boolean;
@@ -12,6 +14,7 @@ export type EpochRow = {
 	split: Split | null;
 };
 export type EpochResource = Resource<EpochRow> & {
+	finalEpoch?: number;
 	current: EpochRow | null;
 	previous: EpochRow | null;
 };
@@ -53,6 +56,8 @@ export function epochSeries(
 			if (!finite(epoch) || !Number.isInteger(epoch) || epoch <= 0) return [];
 			const entryRow: EpochRow = {
 				epoch,
+				start: typeof row?.epoch_start === 'string' ? row.epoch_start : undefined,
+				reward: nonnegative(row?.reward),
 				apr: nonnegative(row?.apr),
 				accounts: nonnegative(row?.participating_wallets),
 				inProgress: epoch === data.current_epoch,
@@ -82,6 +87,7 @@ export function epochSeries(
 			rows.length ? `Epochs ${rows[0].epoch}–${rows.at(-1)!.epoch}` : null,
 			rows.length > 0
 		),
+		...(finite(data.final_epoch) ? { finalEpoch: data.final_epoch } : {}),
 		current,
 		previous: completed.at(-1) ?? null
 	};

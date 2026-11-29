@@ -15,3 +15,6 @@ yarn.lock
 
 # Binary fixtures stored as base64
 *.b64
+
+# Public aggregate snapshot: one epoch per line for data refresh reviews.
+static/data/epoch-history.json
