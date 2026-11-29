@@ -256,9 +256,10 @@
 		"lines": ["// Chart helpers the analytics page and the module's epoch charts share."]
 	},
 	"src/lib/network/blockRewards.ts": {
-		"tag": "n/a",
+		"tag": "switched",
 		"lines": [
-			"return `Real-time block rewards paid to block proposers, in VOI per UTC day over the last ${rows.length} UTC ${rows.length === 1 ? 'day' : 'days'}, totalling ${comma(total, 2)} VOI. Today (UTC) is still in progress, and epoch rewards are not included.`;"
+			"import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';",
+			"return `Real-time block rewards paid to block proposers, in VOI per UTC day over the last ${rows.length} UTC ${rows.length === 1 ? 'day' : 'days'}, totalling ${comma(total, 2)} VOI. Today (UTC) is still in progress${EPOCH_REWARDS_ENABLED ? ', and epoch rewards are not included' : ''}.`;"
 		]
 	},
 	"src/lib/data/chartEvents.ts": {
