@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import fixture from '$lib/server/__fixtures__/poolAggregates.json';
 const mocks = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 const equivalents = vi.hoisted(() => ({ ids: [390001] as number[] }));
@@ -70,6 +70,9 @@ it('replaces aVOI-level history using the Humble pool already fetched for market
 
 it('never reports the VOI price as the aggregate price of another token', async () => {
 	equivalents.ids = [];
+	onTestFinished(() => {
+		equivalents.ids = [390001];
+	});
 	const pool = {
 		pool_id: 500,
 		token_a_id: 12345,
@@ -97,5 +100,4 @@ it('never reports the VOI price as the aggregate price of another token', async 
 	expect(body.voiUsd).toBe(7.15e-5);
 	expect(body.aggregates.totalVolume).toBe(0);
 	expect(body.aggregates.weightedAveragePrice).toBe(0);
-	equivalents.ids = [390001];
 });

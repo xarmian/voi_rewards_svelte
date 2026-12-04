@@ -66,3 +66,7 @@ Deno.test('Humble computes price changes from a nonzero historical price', () =>
 		assertEquals(missing?.price_change_percentage_24h, undefined);
 	}
 });
+
+Deno.test('Humble stores no-volume as null so no volume-weighted formula prices it at zero', () => {
+	assertEquals(humbleSnapshot(catalog, agg, null)?.volume_24h, null);
+});

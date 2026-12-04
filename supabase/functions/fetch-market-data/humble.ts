@@ -48,7 +48,9 @@ export function humbleSnapshot(
 		trading_pair_id: 2,
 		price,
 		tvl: 2 * usd,
-		volume_24h: volume,
+		// No volume is stored as null, not 0: a volume-weighted price formula turns a 0-volume
+		// row into a 0 price, while every formula skips a null.
+		volume_24h: volume > 0 ? volume : null,
 		price_change_24h: change,
 		price_change_percentage_24h:
 			change !== undefined ? (change / historicalPrice!) * 100 : undefined
