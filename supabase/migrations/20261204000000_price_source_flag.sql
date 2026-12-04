@@ -1,7 +1,10 @@
--- Restrict aggregate VOI history to valid price sources and preserve zero-volume prices.
--- Apply before deploying the fetch-market-data function.
-ALTER TABLE public.trading_pairs ADD COLUMN IF NOT EXISTS is_price_source boolean NOT NULL DEFAULT true;
-UPDATE public.trading_pairs SET is_price_source = false WHERE id IN (1, 3, 4, 5, 22);
+-- Restrict VOI price history to valid price sources and preserve zero-volume prices.
+-- Pairs are opted in: only the Humble aUSDC/VOI pair (id 2) is a price source. A pair that is
+-- not a source returns no history, whether or not it is requested explicitly.
+-- Apply after the fetch-market-data deploy has written a fresh pair-2 snapshot, so the
+-- default history is never empty.
+ALTER TABLE public.trading_pairs ADD COLUMN IF NOT EXISTS is_price_source boolean NOT NULL DEFAULT false;
+UPDATE public.trading_pairs SET is_price_source = (id = 2);
 
 CREATE OR REPLACE FUNCTION get_price_history(
     p_period text DEFAULT '24h',
@@ -63,10 +66,8 @@ BEGIN
         WHERE
             ms.timestamp >= start_date
             AND ms.price > 0
-            AND (
-                (p_trading_pair_id IS NULL AND tp.is_price_source)
-                OR ms.trading_pair_id = p_trading_pair_id
-            )
+            AND tp.is_price_source
+            AND (p_trading_pair_id IS NULL OR ms.trading_pair_id = p_trading_pair_id)
         GROUP BY bucket
         ORDER BY bucket
     )

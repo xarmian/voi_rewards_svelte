@@ -33,6 +33,9 @@ async function fetchHistoricalPrice(tradingPairId: number): Promise<number | nul
 	}
 }
 
+// The VOI price source: the Humble aUSDC/VOI pool (395553), read from the Mimir database.
+// Required function secrets: MIMIR_URL and MIMIR_ANON_KEY (the site's public Mimir URL and anon
+// key). Without them every run writes nothing and the function answers 502.
 async function fetchHumbleData(): Promise<MarketSnapshot | null> {
 	const mimirUrl = Deno.env.get('MIMIR_URL');
 	const mimirKey = Deno.env.get('MIMIR_ANON_KEY');

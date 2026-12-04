@@ -59,19 +59,17 @@ export async function fetchHumbleVoiUsd(client: MimirClient): Promise<HumblePric
 	}
 }
 
-export function crossCheckVoiUsd(
+// Humble's live reserves ARE the VOI price; the snapshot history (written from the same pool)
+// only stands in when they cannot be read. Either way, a non-positive value is never chosen.
+export function chooseVoiUsd(
 	reference: number | null,
-	live: number | null,
-	maxRelDeviation = 0.5
+	live: number | null
 ): { voiUsd: number | null; source: 'history' | 'humble-live' | 'none' } {
-	const validLive = live !== null && Number.isFinite(live) && live > 0;
-	if (
-		reference !== null &&
-		Number.isFinite(reference) &&
-		reference > 0 &&
-		(!validLive || Math.abs(reference - live) / live <= maxRelDeviation)
-	) {
+	if (live !== null && Number.isFinite(live) && live > 0) {
+		return { voiUsd: live, source: 'humble-live' };
+	}
+	if (reference !== null && Number.isFinite(reference) && reference > 0) {
 		return { voiUsd: reference, source: 'history' };
 	}
-	return validLive ? { voiUsd: live, source: 'humble-live' } : { voiUsd: null, source: 'none' };
+	return { voiUsd: null, source: 'none' };
 }

@@ -115,3 +115,13 @@ it('returns the uncached error response when neither source has a price', async 
 	});
 	expect(response.headers.has('Cache-Control')).toBe(false);
 });
+
+it('prefers live Humble reserves over a close but older history price', async () => {
+	rpc.mockResolvedValue({ data: [{ value: 7e-5 }], error: null });
+	live.mockResolvedValue({ price: 7.15e-5, asOf: '2026-12-04T12:00:00Z' });
+	const GET = await load();
+	expect(await (await GET({} as never)).json()).toMatchObject({
+		price: 7.15e-5,
+		source: 'humble-live'
+	});
+});

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { crossCheckVoiUsd, fetchHumbleVoiUsd, humbleVoiUsd } from './humblePrice';
+import { chooseVoiUsd, fetchHumbleVoiUsd, humbleVoiUsd } from './humblePrice';
 import type { MimirClient } from '$lib/tokens/equivalents';
 import { UPSTREAM_TIMEOUT_MS } from '$lib/server/fetchWithTimeout';
 
@@ -45,22 +45,22 @@ describe('humbleVoiUsd', () => {
 	});
 });
 
-describe('crossCheckVoiUsd', () => {
+describe('chooseVoiUsd', () => {
+	// Live Humble reserves are the price; the snapshot history only stands in when they are unreadable.
 	it.each([
 		[1.2e-7, 7.15e-5, 7.15e-5, 'humble-live'],
-		[7e-5, 7.15e-5, 7e-5, 'history'],
+		[7e-5, 7.15e-5, 7.15e-5, 'humble-live'],
+		[1.5, 1, 1, 'humble-live'],
 		[0, 7.15e-5, 7.15e-5, 'humble-live'],
 		[null, 7.15e-5, 7.15e-5, 'humble-live'],
+		[7e-5, null, 7e-5, 'history'],
+		[7e-5, 0, 7e-5, 'history'],
+		[7e-5, NaN, 7e-5, 'history'],
 		[NaN, Infinity, null, 'none'],
 		[null, 0, null, 'none'],
-		[7e-5, null, 7e-5, 'history'],
-		[1.5, 1, 1.5, 'history'],
-		[1.5001, 1, 1, 'humble-live']
-	])('checks reference %s against live %s', (reference, live, voiUsd, source) => {
-		expect(crossCheckVoiUsd(reference, live)).toEqual({ voiUsd, source });
-	});
-	it('supports an explicit deviation threshold', () => {
-		expect(crossCheckVoiUsd(1.2, 1, 0.1)).toEqual({ voiUsd: 1, source: 'humble-live' });
+		[0, null, null, 'none']
+	])('chooses between history %s and live %s', (reference, live, voiUsd, source) => {
+		expect(chooseVoiUsd(reference, live)).toEqual({ voiUsd, source });
 	});
 });
 

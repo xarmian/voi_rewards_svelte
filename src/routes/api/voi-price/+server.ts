@@ -4,10 +4,10 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { supabasePrivateClient } from '$lib/server/supabase';
 import { mimirClient } from '$lib/mimir';
-import { crossCheckVoiUsd, fetchHumbleVoiUsd } from '$lib/server/markets/humblePrice';
+import { chooseVoiUsd, fetchHumbleVoiUsd } from '$lib/server/markets/humblePrice';
 
 let cachedPrice = 0;
-let cachedSource: ReturnType<typeof crossCheckVoiUsd>['source'] = 'none';
+let cachedSource: ReturnType<typeof chooseVoiUsd>['source'] = 'none';
 let lastFetched: Date | null = null;
 const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 
@@ -50,7 +50,7 @@ export const GET: RequestHandler = async () => {
 			})(),
 			fetchHumbleVoiUsd(mimirClient)
 		]);
-		const checked = crossCheckVoiUsd(history, live?.price ?? null);
+		const checked = chooseVoiUsd(history, live?.price ?? null);
 		if (checked.voiUsd !== null && checked.voiUsd > 0) {
 			cachedPrice = checked.voiUsd;
 			cachedSource = checked.source;
