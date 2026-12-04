@@ -125,7 +125,9 @@ export function marketAggregates(
 		tvl?: number | null;
 		price?: number | null;
 	}[],
-	voiUsd?: number | null
+	// VOI's USD reference price. Given only for VOI's own markets, it IS the aggregate price: a
+	// volume average across pools whose USD prices derive from it adds nothing but thin-pool noise.
+	voiReferencePrice?: number | null
 ) {
 	// Pool IDs belong to a network and exchange; keep the first row for each source-qualified pool.
 	const uniquePools = new Set<string>();
@@ -151,8 +153,8 @@ export function marketAggregates(
 		if (totalVolume === 0) return acc;
 		return acc + (market.price || 0) * (volume / totalVolume);
 	}, 0);
-	if (aggregates.totalVolume === 0 && voiUsd != null && Number.isFinite(voiUsd) && voiUsd > 0) {
-		weightedAveragePrice = voiUsd;
+	if (voiReferencePrice != null && Number.isFinite(voiReferencePrice) && voiReferencePrice > 0) {
+		weightedAveragePrice = voiReferencePrice;
 	}
 	return { ...aggregates, weightedAveragePrice };
 }

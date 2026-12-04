@@ -192,7 +192,9 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 		// Process market data and sort by volume
 		const processedMarketData = sortByVolume(marketData);
 
-		const aggregates = marketAggregates(processedMarketData, voiUsd);
+		// Only VOI's own markets take the VOI reference as their aggregate price.
+		const isVoiToken = equivalentIds.some((id) => id === 0 || id === 390001);
+		const aggregates = marketAggregates(processedMarketData, isVoiToken ? voiUsd : null);
 
 		return json(
 			{

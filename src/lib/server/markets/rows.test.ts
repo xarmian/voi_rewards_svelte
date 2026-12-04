@@ -270,6 +270,17 @@ describe('market row processing', () => {
 	});
 });
 
+it('uses the VOI reference price even when thin pools carry volume', () => {
+	expect(
+		marketAggregates(
+			[
+				{ network: 'Voi', exchange: 'humble', trading_pair_id: 1, volume_24h: 5, price: 1.2e-7 },
+				{ network: 'Voi', exchange: 'humble', trading_pair_id: 2, volume_24h: 1, price: 7.1e-5 }
+			],
+			7.15e-5
+		).weightedAveragePrice
+	).toBe(7.15e-5);
+});
 it('uses VOI USD for zero-volume markets', () => {
 	expect(
 		marketAggregates(

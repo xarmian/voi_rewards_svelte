@@ -1,9 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import fixture from '$lib/server/__fixtures__/poolAggregates.json';
 const mocks = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
+const equivalents = vi.hoisted(() => ({ ids: [390001] as number[] }));
 vi.mock('$lib/mimir', () => ({ mimirClient: mocks }));
 vi.mock('$lib/tokens/equivalents', () => ({
-	getTokenEquivalents: async () => ({ ids: [390001], failed: false })
+	getTokenEquivalents: async () => ({ ids: equivalents.ids, failed: false })
 }));
 vi.mock('$lib/server/markets/sources', () => ({
 	fetchCrossChainSnapshots: async () => [],
@@ -65,4 +66,36 @@ it('replaces aVOI-level history using the Humble pool already fetched for market
 	expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('get_pool_aggregates', {
 		p_pool_ids: [395553]
 	});
+});
+
+it('never reports the VOI price as the aggregate price of another token', async () => {
+	equivalents.ids = [];
+	const pool = {
+		pool_id: 500,
+		token_a_id: 12345,
+		token_b_id: 395614,
+		token_a_symbol: 'TOK',
+		token_b_symbol: 'aUSDC',
+		token_a_decimals: 6,
+		token_b_decimals: 6,
+		exchange: 'humble'
+	};
+	const query = {
+		select: () => query,
+		abortSignal: () => query,
+		or: async () => ({ data: [pool], error: null })
+	};
+	mocks.from.mockReturnValue(query);
+	mocks.rpc.mockReturnValue({ abortSignal: async () => ({ data: [], error: null }) });
+	const response = await GET({
+		url: new URL('https://example.test/api/markets?tokenId=12345'),
+		fetch: vi
+			.fn()
+			.mockResolvedValue(Response.json([{ time: new Date().toISOString(), value: 7.15e-5 }]))
+	} as never);
+	const body = await response.json();
+	expect(body.voiUsd).toBe(7.15e-5);
+	expect(body.aggregates.totalVolume).toBe(0);
+	expect(body.aggregates.weightedAveragePrice).toBe(0);
+	equivalents.ids = [390001];
 });
