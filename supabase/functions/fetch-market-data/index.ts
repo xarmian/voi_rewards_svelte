@@ -1,102 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { ethers } from 'https://esm.sh/ethers@6.9.0';
 import { createHandler, type MarketSnapshot } from './handler.ts';
-
-/*interface NautilusPool {
-  contractId: number;
-  providerId: string;
-  poolId: string;
-  tokAId: string;
-  tokBId: string;
-  symbolA: string;
-  symbolB: string;
-  poolBalA: string;
-  poolBalB: string;
-  tvlA: string;
-  tvlB: string;
-  volA: string;
-  volB: string;
-  apr: string;
-  supply: string;
-  deleted: number;
-  tokADecimals: number;
-  tokBDecimals: number;
-  tvl: number;
-  creator: string;
-  mintRound: number;
-}
-*/
-
-interface PactPoolResponse {
-	id: number;
-	on_chain_id: string;
-	on_chain_address: string;
-	name: string;
-	version: number;
-	assets: Array<{
-		id: number;
-		on_chain_id: string;
-		name: string;
-		unit_name: string;
-		decimals: number;
-		is_liquidity_token: boolean;
-		is_verified: boolean;
-		tvl_usd: string;
-		price: string;
-		volume_24h_usd: string;
-		volume_7d_usd: string;
-		tvl_24h_change_pct: string;
-		price_24h_change_pct: string;
-		url: string | null;
-		collection: string | null;
-		author: string | null;
-		description: string | null;
-	}>;
-	fee_bps: number;
-	pool_type: string;
-	liquidity_asset: {
-		id: number;
-		on_chain_id: string;
-		name: string;
-		unit_name: string;
-		decimals: number;
-		is_liquidity_token: boolean;
-		is_verified: boolean;
-		tvl_usd: string;
-		price: string;
-		volume_24h_usd: string;
-		volume_7d_usd: string;
-		tvl_24h_change_pct: string;
-		price_24h_change_pct: string;
-		url: string | null;
-		collection: string | null;
-		author: string | null;
-		description: string | null;
-	};
-	is_verified: boolean;
-	auto_verified_100k: boolean;
-	auto_verified_1m: boolean;
-	balance: string;
-	tvl_usd: string;
-	rewards: unknown[];
-	volume_24h_usd: string;
-	volume_7d_usd: string;
-	fee_amount_24h: number;
-	is_eligible_for_governance: boolean;
-	fee_amount_7d: number;
-	fee_usd_24h: string;
-	fee_usd_7d: string;
-	apr_7d: string;
-	apr_7d_all: string;
-	apr_governance: string;
-	tvl_24h_change_pct: string;
-	volume_24h_change_pct: string;
-	fee_24h_change_pct: string;
-	pact_fee_bps: string;
-	is_deprecated: boolean;
-	is_eligible_for_consensus: boolean;
-}
+import { humbleSnapshot, type PoolAggregateLike } from './humble.ts';
 
 // Initialize Supabase client
 const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
@@ -105,14 +10,6 @@ const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
 // Constants
 const SOURCE_TIMEOUT_MS = 10_000;
-
-// Define the Uniswap V3 Pool ABI inline since we can't import it
-const IUniswapV3PoolABI = [
-	'function slot0() external view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint8 feeProtocol, bool unlocked)',
-	'function liquidity() external view returns (uint128)',
-	'function token0() external view returns (address)',
-	'function token1() external view returns (address)'
-];
 
 // Helper function to fetch historical price data
 async function fetchHistoricalPrice(tradingPairId: number): Promise<number | null> {
@@ -136,278 +33,41 @@ async function fetchHistoricalPrice(tradingPairId: number): Promise<number | nul
 	}
 }
 
-/* Response format:
-[
-  {
-    "ticker_id": "395614_0",
-    "base_currency": "aUSDC",
-    "base_currency_id": "395614",
-    "target_currency": "VOI",
-    "target_currency_id": "0",
-    "pool_id": "395553",
-    "last_price": "1034.86065205898022189646",
-    "base_volume": "122.52800224249084891404",
-    "target_volume": "126799.40829614827077200865018092",
-    "liquidity_in_usd": "25660.83502800000012707337968274",
-    "update_datetime": "2025-07-09T13:48:30+0000",
-    "high": "1050.1763451591657",
-    "low": "1034.8606520589801",
-    "base_volume_24h": "122.52800224249084891404",
-    "target_volume_24h": "126799.40829614827077200865018092",
-    "base_volume_7d": "2979.246311643040611886",
-    "target_volume_7d": "3083104.78071122880742374346512878",
-    "base_volume_30d": "25469.86307571265506777979",
-    "target_volume_30d": "26357759.11038494176397168012194866",
-    "base_volume_1y": "152524.74688231714554543776",
-    "target_volume_1y": "157841859.01376563192575107289968426",
-    "base_volume_all": "152524.74688231714554543776",
-    "target_volume_all": "157841859.01376563192575107289968426",
-    "base_price": "1034.86065205898022189646",
-    "target_price": "1.000000"
-  },
-  ...
-]
-*/
-
-async function fetchTinymanData(): Promise<MarketSnapshot | null> {
-	try {
-		// VOI-USDC pool on Tinyman (Algorand)
-		const poolId = 'D6NWRMDOIBMOTAQABMZQW5FO3E5JS4K3ING73FM3YZVFYPS4DQ4NMSQZNA';
-
-		// Fetch pool data from Tinyman API
-		const response = await fetch(`https://mainnet.analytics.tinyman.org/api/v1/pools/${poolId}`);
-		if (!response.ok) {
-			throw new Error(`Failed to fetch Tinyman data: ${response.statusText}`);
-		}
-
-		const poolData = await response.json();
-
-		// Verify we're looking at the correct pool
-		if (poolData.asset_1.id !== '2320775407' || poolData.asset_2.id !== '31566704') {
-			throw new Error('Unexpected asset IDs in pool data');
-		}
-
-		// Calculate price (USDC per VOI)
-		const price =
-			parseFloat(poolData.current_asset_2_reserves) / parseFloat(poolData.current_asset_1_reserves);
-
-		// Get TVL in USD (sum of both assets in USD)
-		const tvl = parseFloat(poolData.liquidity_in_usd);
-
-		// Get 24h volume in USD
-		const volume24h = parseFloat(poolData.last_day_volume_in_usd);
-
-		// Fetch historical price and calculate price change
-		const historicalPrice = await fetchHistoricalPrice(4); // Tinyman trading_pair_id = 4
-		const priceChange24h = historicalPrice !== null ? price - historicalPrice : undefined;
-		const priceChangePercentage24h =
-			historicalPrice !== null && historicalPrice !== 0
-				? ((price - historicalPrice) / historicalPrice) * 100
-				: undefined;
-
-		return {
-			trading_pair_id: 4, // Tinyman VOI/USDC pair
-			price: price,
-			volume_24h: volume24h,
-			tvl: tvl,
-			high_24h: undefined,
-			low_24h: undefined,
-			price_change_24h: priceChange24h,
-			price_change_percentage_24h: priceChangePercentage24h
-		};
-	} catch (error) {
-		console.error('Error fetching Tinyman data:', error);
+async function fetchHumbleData(): Promise<MarketSnapshot | null> {
+	const mimirUrl = Deno.env.get('MIMIR_URL');
+	const mimirKey = Deno.env.get('MIMIR_ANON_KEY');
+	if (!mimirUrl || !mimirKey) {
+		console.error('Humble price requires MIMIR_URL and MIMIR_ANON_KEY');
 		return null;
 	}
-}
-
-async function fetchPactFiData(): Promise<MarketSnapshot | null> {
 	try {
-		// Fetch both pools in parallel
-		const [pool1Response, pool2Response] = await Promise.all([
-			fetch('https://api.pact.fi/api/internal/pools_details/2326213647'),
-			fetch('https://api.pact.fi/api/internal/pools_details/2674008580')
+		const mimir = createClient(mimirUrl, mimirKey);
+		const signal = AbortSignal.timeout(SOURCE_TIMEOUT_MS);
+		const [catalog, aggregates, historicalPrice] = await Promise.all([
+			mimir
+				.from('pool_catalog')
+				.select('token_a_id, token_b_id')
+				.eq('pool_id', 395553)
+				.abortSignal(signal)
+				.maybeSingle(),
+			mimir.rpc('get_pool_aggregates', { p_pool_ids: [395553] }).abortSignal(signal),
+			fetchHistoricalPrice(2)
 		]);
-
-		if (!pool1Response.ok || !pool2Response.ok) {
-			throw new Error('Failed to fetch one or both PactFi pool data');
-		}
-
-		const [pool1Data, pool2Data]: [PactPoolResponse, PactPoolResponse] = await Promise.all([
-			pool1Response.json(),
-			pool2Response.json()
-		]);
-
-		const pools = [pool1Data, pool2Data];
-
-		// Calculate volume-weighted price
-		let totalVolume = 0;
-		let weightedPriceSum = 0;
-		let totalTvl = 0;
-
-		for (const pool of pools) {
-			const volume = parseFloat(pool.volume_24h_usd);
-			totalVolume += volume;
-
-			// Find VOI asset in the pool to get its price
-			const voiAsset = pool.assets.find(
-				(asset) => asset.unit_name === 'aVoi' || asset.name.includes('VOI')
-			);
-
-			if (voiAsset) {
-				const price = parseFloat(voiAsset.price);
-				weightedPriceSum += price * volume;
-			}
-
-			// Add pool TVL
-			totalTvl += parseFloat(pool.tvl_usd);
-		}
-
-		// Calculate weighted average price
-		const price = totalVolume > 0 ? weightedPriceSum / totalVolume : 0;
-
-		// If we couldn't calculate a weighted price, fall back to the largest pool
-		let finalPrice = price;
-		if (price === 0) {
-			const largestPool = pools.reduce((max, current) => {
-				return parseFloat(current.tvl_usd) > parseFloat(max.tvl_usd) ? current : max;
-			});
-
-			const voiAsset = largestPool.assets.find(
-				(asset) => asset.unit_name === 'aVoi' || asset.name.includes('VOI')
-			);
-
-			if (voiAsset) {
-				finalPrice = parseFloat(voiAsset.price);
-			}
-		}
-
-		// Fetch historical price and calculate price change
-		const historicalPrice = await fetchHistoricalPrice(5); // PactFi trading_pair_id = 5
-		const priceChange24h = historicalPrice !== null ? finalPrice - historicalPrice : undefined;
-		const priceChangePercentage24h =
-			historicalPrice !== null && historicalPrice !== 0
-				? ((finalPrice - historicalPrice) / historicalPrice) * 100
-				: undefined;
-
-		return {
-			trading_pair_id: 5, // PactFi VOI/USDC pair
-			price: finalPrice,
-			volume_24h: totalVolume,
-			tvl: totalTvl,
-			high_24h: undefined,
-			low_24h: undefined,
-			price_change_24h: priceChange24h,
-			price_change_percentage_24h: priceChangePercentage24h
-		};
-	} catch (error) {
-		console.error('Error fetching PactFi data:', error);
-		return null;
-	}
-}
-
-async function fetchUniswapData(): Promise<MarketSnapshot | null> {
-	try {
-		const POOL_ADDRESS = '0x11DeE17647b8cC8d1b6897D8f3CdFB50d6A11685';
-		const BASE_RPC = 'https://mainnet.base.org';
-
-		// Initialize provider and contract
-		const provider = new ethers.JsonRpcProvider(BASE_RPC);
-		const poolContract = new ethers.Contract(POOL_ADDRESS, IUniswapV3PoolABI, provider);
-
-		// Fetch pool data
-		const [slot0, token0, token1] = await Promise.all([
-			poolContract.slot0(),
-			poolContract.token0(),
-			poolContract.token1()
-		]);
-
-		// Get token contracts to fetch decimals and balances
-		const token0Contract = new ethers.Contract(
-			token0,
-			[
-				'function decimals() view returns (uint8)',
-				'function balanceOf(address) view returns (uint256)'
-			],
-			provider
+		if (catalog.error) throw catalog.error;
+		if (aggregates.error) throw aggregates.error;
+		const agg = (aggregates.data as (PoolAggregateLike & { pool_id: number })[] | null)?.find(
+			(row) => row.pool_id === 395553
 		);
-		const token1Contract = new ethers.Contract(
-			token1,
-			[
-				'function decimals() view returns (uint8)',
-				'function balanceOf(address) view returns (uint256)'
-			],
-			provider
-		);
-
-		const [decimals0, decimals1, balance0, balance1] = await Promise.all([
-			token0Contract.decimals(),
-			token1Contract.decimals(),
-			token0Contract.balanceOf(POOL_ADDRESS),
-			token1Contract.balanceOf(POOL_ADDRESS)
-		]);
-
-		// Calculate price from sqrtPriceX96
-		const sqrtPriceX96 = BigInt(slot0.sqrtPriceX96.toString());
-		const Q96 = BigInt(2) ** BigInt(96);
-
-		// Calculate price maintaining BigInt precision
-		// Note: token0 is VOI, token1 is USDC, so we need to invert the price
-		const decimalAdjustment = BigInt(10) ** BigInt(decimals1 - decimals0);
-		const priceNumerator = Q96 * Q96;
-		const priceDenominator = sqrtPriceX96 * sqrtPriceX96 * decimalAdjustment;
-		const price = Number(priceNumerator) / Number(priceDenominator);
-
-		// Calculate TVL in USDC using actual token balances
-		// Convert everything to BigInt first to avoid precision loss
-		const balance0BigInt = BigInt(balance0.toString());
-		const balance1BigInt = BigInt(balance1.toString());
-
-		// Convert price to BigInt with 18 decimals of precision
-		const priceScaled = BigInt(Math.round(price * 1e18));
-
-		// Calculate VOI value in USDC (all in BigInt)
-		const voiValueScaled = (balance1BigInt * priceScaled) / BigInt(10) ** BigInt(decimals1);
-		const voiValue = Number(voiValueScaled) / 1e18;
-
-		// Calculate USDC value (all in BigInt first)
-		const usdcValueScaled = balance0BigInt / BigInt(10) ** BigInt(decimals0);
-		const usdcValue = Number(usdcValueScaled);
-
-		// Sum the values
-		const tvl = voiValue + usdcValue;
-
-		// Fetch historical price and calculate price change
-		const historicalPrice = await fetchHistoricalPrice(22); // Uniswap trading_pair_id = 22
-		const priceChange24h = historicalPrice !== null ? price - historicalPrice : undefined;
-		const priceChangePercentage24h =
-			historicalPrice !== null && historicalPrice !== 0
-				? ((price - historicalPrice) / historicalPrice) * 100
-				: undefined;
-
-		return {
-			trading_pair_id: 22, // Uniswap VOI/USDC pair
-			price: price,
-			volume_24h: null, // Swap volume is unavailable from this RPC.
-			tvl: tvl,
-			high_24h: undefined,
-			low_24h: undefined,
-			price_change_24h: priceChange24h,
-			price_change_percentage_24h: priceChangePercentage24h
-		};
+		return catalog.data && agg ? humbleSnapshot(catalog.data, agg, historicalPrice) : null;
 	} catch (error) {
-		console.error('Error fetching Uniswap data:', error);
+		console.error('Error fetching Humble data:', error);
 		return null;
 	}
 }
 
 serve(
 	createHandler({
-		sources: [
-			{ name: 'Tinyman', fetch: fetchTinymanData },
-			{ name: 'PactFi', fetch: fetchPactFiData },
-			{ name: 'Uniswap', fetch: fetchUniswapData }
-		],
+		sources: [{ name: 'Humble', fetch: fetchHumbleData }],
 		insert: async (snapshots) => {
 			const { error } = await supabase.from('market_snapshots').insert(snapshots);
 			if (error) throw error;
