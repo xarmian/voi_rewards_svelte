@@ -47,6 +47,7 @@ export async function fetchCrossChainSnapshots(
                     timestamp,
                     trading_pairs!inner(
                         id,
+                        is_price_source,
                         base_token,
                         quote_token,
                         exchange:exchanges!inner(name, type, network)
@@ -77,7 +78,9 @@ export async function fetchCrossChainSnapshots(
 		return Array.from(latestSnapshots.values())
 			.filter(
 				(snapshot) =>
-					snapshot.trading_pairs.exchange.network !== 'Voi' && snapshot.trading_pair_id !== 1
+					snapshot.trading_pairs.is_price_source !== false &&
+					snapshot.trading_pairs.exchange.network !== 'Voi' &&
+					snapshot.trading_pair_id !== 1
 			)
 			.map((snapshot) => ({
 				trading_pair_id: snapshot.trading_pair_id,

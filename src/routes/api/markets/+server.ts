@@ -8,6 +8,11 @@ import { getTokenEquivalents } from '$lib/tokens/equivalents';
 import { fetchVestigeMarketsForAsset } from '$lib/utils/vestige';
 import type { VestigeMarket } from '$lib/utils/vestige';
 import { fetchPoolAggregates } from '$lib/server/poolAggregates';
+import {
+	crossCheckVoiUsd,
+	humbleVoiUsd,
+	HUMBLE_VOI_POOL_ID
+} from '$lib/server/markets/humblePrice';
 import { resolveVoiUsd } from '$lib/server/voiUsdReference';
 import type { VoiUsdStatus } from '$lib/server/voiUsdReference';
 
@@ -65,6 +70,7 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 			| VestigeMarket
 		)[] = [];
 		let voiUsd: number | null = null;
+		let voiUsdSource: ReturnType<typeof crossCheckVoiUsd>['source'] = 'none';
 		// null = no VOI/USD conversion was attempted (no pools), so nothing to flag
 		let voiUsdStatus: VoiUsdStatus | null = null;
 		let voiUsdAsOf: string | null = null;
@@ -91,6 +97,7 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 				{
 					marketData: [],
 					voiUsd,
+					voiUsdSource,
 					voiUsdStatus,
 					voiUsdAsOf,
 					aggregates: { totalVolume: 0, totalTvl: 0, weightedAveragePrice: 0 },
@@ -128,6 +135,18 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 			fetchAlgoAssetId(tokenId, supabaseMimirClient, onFailure)
 		]);
 		({ voiUsd, status: voiUsdStatus, asOf: voiUsdAsOf } = voiUsdRef);
+		const humble = humbleVoiUsd(
+			poolsRes.data?.find((pool) => pool.pool_id === HUMBLE_VOI_POOL_ID),
+			poolAggregates.get(HUMBLE_VOI_POOL_ID)
+		);
+		const checked = crossCheckVoiUsd(voiUsd, humble?.price ?? null);
+		voiUsd = checked.voiUsd;
+		voiUsdSource = checked.source;
+		if (checked.source === 'humble-live') {
+			voiUsdStatus = 'ok';
+			voiUsdAsOf = humble?.asOf ?? null;
+		}
+
 		if (voiUsdStatus !== 'ok') {
 			console.warn('VOI USD reference status:', voiUsdStatus);
 		}
@@ -173,12 +192,13 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 		// Process market data and sort by volume
 		const processedMarketData = sortByVolume(marketData);
 
-		const aggregates = marketAggregates(processedMarketData);
+		const aggregates = marketAggregates(processedMarketData, voiUsd);
 
 		return json(
 			{
 				marketData: processedMarketData,
 				voiUsd,
+				voiUsdSource,
 				voiUsdStatus,
 				voiUsdAsOf,
 				aggregates,

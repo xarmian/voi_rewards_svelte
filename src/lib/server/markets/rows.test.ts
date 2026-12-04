@@ -269,3 +269,15 @@ describe('market row processing', () => {
 		expect(rows.map((row) => row.volume_24h)).toEqual([1, 3, null]);
 	});
 });
+
+it('uses VOI USD for zero-volume markets', () => {
+	expect(
+		marketAggregates(
+			[{ network: 'Voi', exchange: 'humble', trading_pair_id: 395553, volume_24h: 0 }],
+			7.15e-5
+		).weightedAveragePrice
+	).toBe(7.15e-5);
+});
+it.each([0, -1, NaN, Infinity, null])('does not use invalid zero-volume fallback %s', (price) => {
+	expect(marketAggregates([], price).weightedAveragePrice).toBe(0);
+});

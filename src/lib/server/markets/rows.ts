@@ -124,7 +124,8 @@ export function marketAggregates(
 		volume_24h?: number | null;
 		tvl?: number | null;
 		price?: number | null;
-	}[]
+	}[],
+	voiUsd?: number | null
 ) {
 	// Pool IDs belong to a network and exchange; keep the first row for each source-qualified pool.
 	const uniquePools = new Set<string>();
@@ -144,11 +145,14 @@ export function marketAggregates(
 	);
 
 	// Calculate volume-weighted average price
-	const weightedAveragePrice = uniqueMarkets.reduce((acc, market) => {
+	let weightedAveragePrice = uniqueMarkets.reduce((acc, market) => {
 		const volume = market.volume_24h || 0;
 		const totalVolume = aggregates.totalVolume;
 		if (totalVolume === 0) return acc;
 		return acc + (market.price || 0) * (volume / totalVolume);
 	}, 0);
+	if (aggregates.totalVolume === 0 && voiUsd != null && Number.isFinite(voiUsd) && voiUsd > 0) {
+		weightedAveragePrice = voiUsd;
+	}
 	return { ...aggregates, weightedAveragePrice };
 }

@@ -480,7 +480,12 @@ describe('TASK-29 VOI price response caching', () => {
 			expect((await response.json()).price).toBe(0.01);
 			expect(response.headers.get('Cache-Control')).toBe(minuteCache);
 		}
-		expect(mocks.rpc).toHaveBeenCalledTimes(1);
+		expect(mocks.rpc).toHaveBeenCalledTimes(2);
+		expect(mocks.rpc).toHaveBeenCalledWith('get_price_history', {
+			p_period: '24h',
+			p_trading_pair_id: null
+		});
+		expect(mocks.rpc).toHaveBeenCalledWith('get_pool_aggregates', { p_pool_ids: [395553] });
 	});
 
 	it('does not cache the expired-cache fallback after an upstream 500', async () => {
