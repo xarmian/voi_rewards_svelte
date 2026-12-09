@@ -1,6 +1,6 @@
 {
-  "final_epoch": 108,
-  "generated_at": "2026-11-29T13:37:23.022Z",
+  "final_epoch": 110,
+  "generated_at": "2026-12-09T14:41:15.024Z",
   "source": "epoch-detail",
   "epochs": [
     {"epoch_number":1,"epoch_start":"2024-10-30T00:00:00.000Z","epoch_end":"2024-11-05T23:59:59.000Z","reward":3000000,"online_stake":877136899.200695,"ballast_stake":680171198.3047671,"eligible_online_stake":262620934.52790385,"apr":59.401205117341775,"participating_wallets":651},
@@ -110,6 +110,8 @@
     {"epoch_number":105,"epoch_start":"2026-10-28T00:00:00.000Z","epoch_end":"2026-11-03T23:59:59.000Z","reward":2230442,"online_stake":729362587.584083,"ballast_stake":0,"eligible_online_stake":729362587.584083,"apr":15.90196508216555,"participating_wallets":110},
     {"epoch_number":106,"epoch_start":"2026-11-04T00:00:00.000Z","epoch_end":"2026-11-10T23:59:59.000Z","reward":2224094,"online_stake":735772851.05011,"ballast_stake":0,"eligible_online_stake":735772851.05011,"apr":15.718558769182343,"participating_wallets":114},
     {"epoch_number":107,"epoch_start":"2026-11-11T00:00:00.000Z","epoch_end":"2026-11-17T23:59:59.000Z","reward":2217764,"online_stake":740269690.156132,"ballast_stake":0,"eligible_online_stake":740269690.156132,"apr":15.578610003021577,"participating_wallets":123},
-    {"epoch_number":108,"epoch_start":"2026-11-18T00:00:00.000Z","epoch_end":"2026-11-24T23:59:59.000Z","reward":2211452,"online_stake":432868744.149297,"ballast_stake":0,"eligible_online_stake":432868744.149297,"apr":26.5659060752924,"participating_wallets":128}
+    {"epoch_number":108,"epoch_start":"2026-11-18T00:00:00.000Z","epoch_end":"2026-11-24T23:59:59.000Z","reward":2211452,"online_stake":432868744.149297,"ballast_stake":0,"eligible_online_stake":432868744.149297,"apr":26.5659060752924,"participating_wallets":128},
+    {"epoch_number":109,"epoch_start":"2026-11-25T00:00:00.000Z","epoch_end":"2026-12-01T23:59:59.000Z","reward":2205158,"online_stake":764169534.539579,"ballast_stake":0,"eligible_online_stake":764169534.539579,"apr":15.00559899565859,"participating_wallets":129},
+    {"epoch_number":110,"epoch_start":"2026-12-02T00:00:00.000Z","epoch_end":"2026-12-08T23:59:59.000Z","reward":2198882,"online_stake":507173392.500632,"ballast_stake":0,"eligible_online_stake":507173392.500632,"apr":22.544925599553707,"participating_wallets":141}
   ]
 }
