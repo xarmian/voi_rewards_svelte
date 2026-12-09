@@ -629,7 +629,8 @@
 		"tag": "n/a",
 		"lines": [
 			"import RealtimeTestingBadge from '$lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte';",
-			"<RealtimeTestingBadge />"
+			"<RealtimeTestingBadge />",
+			"<p>* {FORECAST_ASSUMPTIONS}{fundingPaused ? ' Forecasts show rewards while funded.' : ''}</p>"
 		]
 	}
 }

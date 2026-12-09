@@ -184,6 +184,19 @@ describe('CalculatorBlockRewards', () => {
 		expect(draw()).not.toContain(BLOCK_REWARDS_PAUSED_TEXT);
 	});
 
+	it('notes that forecasts show rewards while funded only for paused funding', () => {
+		const note = 'Forecasts show rewards while funded.';
+		const paused = draw(undefined, {
+			funding: ready({ funding: 'paused' as const, bonus: 5_000_000 })
+		});
+		expect(text(paused)).toContain(`${FORECAST_ASSUMPTIONS} ${note}`);
+		const unknown = draw(undefined, {
+			funding: ready({ funding: 'unknown' as const, bonus: 5_000_000 })
+		});
+		expect(text(unknown)).not.toContain(note);
+		expect(text(draw())).not.toContain(note);
+	});
+
 	it('shows an alert with a retry when a read fails', () => {
 		const html = draw(undefined, { onlineStake: { state: 'error', error: 'offline' } });
 		expect(text(html)).toContain(ERROR);

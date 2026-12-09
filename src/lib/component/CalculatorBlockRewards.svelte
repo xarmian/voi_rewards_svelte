@@ -133,7 +133,7 @@
 	<div
 		class="space-y-2 rounded-card border border-line bg-surface-2 p-card text-label text-ink-muted"
 	>
-		<p>* {FORECAST_ASSUMPTIONS}</p>
+		<p>* {FORECAST_ASSUMPTIONS}{fundingPaused ? ' Forecasts show rewards while funded.' : ''}</p>
 		<p>* {BLOCK_REWARD_FEE_NOTE}</p>
 	</div>
 </section>
