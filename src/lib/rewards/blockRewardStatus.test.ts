@@ -149,7 +149,7 @@ describe('blockRewardStatus', () => {
 			'above-range':
 				'Balance above 70,000,000 VOI: no real-time block rewards while outside this range.',
 			contract:
-				"This contract's program can't register for real-time block rewards yet. Epoch rewards continue until it is upgraded."
+				"This contract's program can't register for real-time block rewards, so it earns no rewards until it is upgraded."
 		});
 		expect(BLOCK_REWARD_NOT_REGISTERED_TEXT).toBe('Not registered for real-time block rewards');
 		expect(BLOCK_REWARD_REASON_SHORT).toEqual({
@@ -165,7 +165,7 @@ describe('blockRewardStatus', () => {
 			'Changes take effect after about 320 rounds (~15 minutes).'
 		);
 		expect(BLOCK_REWARDS_PAUSED_TEXT).toBe(
-			'Real-time block rewards are paused while they are in testing. Epoch rewards continue until testing is complete.'
+			'Real-time block rewards are paused until the fee sink is refilled.'
 		);
 		expect(BLOCK_REWARDS_UNKNOWN_TEXT).toBe('Real-time block reward status unavailable');
 	});

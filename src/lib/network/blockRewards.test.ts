@@ -57,7 +57,7 @@ describe('shareText', () => {
 });
 
 describe('blockRewardSummary', () => {
-	it('names the day count, the in-progress day, the total and the excluded epoch rewards', () => {
+	it('names the day count, the in-progress day and the total', () => {
 		const rows = blockRewardDayRows([
 			day({ day: '2026-11-13', amount: 1_500_000 }),
 			day({ day: '2026-11-14', amount: 2_250_000 })
@@ -66,7 +66,7 @@ describe('blockRewardSummary', () => {
 		expect(text).toContain('2 UTC days');
 		expect(text).toContain('in progress');
 		expect(text).toContain('3.75 VOI');
-		expect(text).toMatch(/epoch rewards are not included/i);
+		expect(text).not.toMatch(/epoch/i);
 		expect(text).not.toMatch(/payout/i);
 	});
 });

@@ -112,14 +112,14 @@ describe('calculatorBlockRewardInputs', () => {
 });
 
 describe('rateText', () => {
-	it('reads the simple yearly rate with two decimals while funded', () => {
+	it('reads the simple yearly rate with two decimals', () => {
 		const result = calculatorBlockRewardInputs(30_000, sources());
 		if (result.kind !== 'ready') throw new Error('not ready');
 		const rate = (result.year.expectedMicroVoi / result.stake) * 100;
-		expect(rateText(result.year, result.stake)).toBe(`≈ ${rate.toFixed(2)}% a year while funded`);
+		expect(rateText(result.year, result.stake)).toBe(`≈ ${rate.toFixed(2)}% a year`);
 		expect(
 			rateText({ chance: 1, expectedCount: 1, range: [0, 2], expectedMicroVoi: 1_500_000 }, 100e6)
-		).toBe('≈ 1.50% a year while funded');
+		).toBe('≈ 1.50% a year');
 	});
 
 	it('never reads NaN or Infinity', () => {

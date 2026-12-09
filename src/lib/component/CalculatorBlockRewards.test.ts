@@ -103,7 +103,7 @@ beforeEach(() => {
 });
 
 describe('CalculatorBlockRewards', () => {
-	it('server-renders the heading, the Testing badge and the loading state without reading', () => {
+	it('server-renders the heading without a Testing badge and the loading state without reading', () => {
 		vi.mocked(createCalculatorBlockRewardsState).mockReturnValue({
 			funding: { state: 'loading' },
 			network: { state: 'loading' },
@@ -117,7 +117,7 @@ describe('CalculatorBlockRewards', () => {
 				/<h2 id="estimated-block-rewards-heading" class="text-h2">Estimated real-time block rewards(?:<!---->)?<\/h2>/g
 			)?.length
 		).toBe(1);
-		expect(text(html)).toContain('Testing');
+		expect(text(html)).not.toContain('Testing');
 		expect(html).toContain('aria-busy="true"');
 		for (const label of TILES) expect(html).toContain(`Loading ${label}…`);
 		expect(loadNetworkBlockRewardsDaily).not.toHaveBeenCalled();
@@ -136,7 +136,7 @@ describe('CalculatorBlockRewards', () => {
 			/ >99% \d+ block rewards \(\d+–\d+\), ≈ [\d.,]+ VOI /
 		);
 		const all = text(html);
-		expect(all).toMatch(/≈ \d+\.\d{2}% a year while funded/);
+		expect(all).toMatch(/≈ \d+\.\d{2}% a year/);
 		expect(all).toContain(FORECAST_ASSUMPTIONS);
 		expect(all).toContain(FEE_NOTE);
 		expect(all).not.toContain(OUT_OF_RANGE);
@@ -158,7 +158,7 @@ describe('CalculatorBlockRewards', () => {
 			const html = draw({ stake, price: 0.01 });
 			expect(text(html)).toContain(OUT_OF_RANGE);
 			for (const label of TILES) expect(html).not.toContain(`>${label}</div>`);
-			expect(text(html)).not.toContain('a year while funded');
+			expect(text(html)).not.toMatch(/% a year/);
 			expect(alerts).toEqual([]);
 		}
 	});
@@ -169,7 +169,7 @@ describe('CalculatorBlockRewards', () => {
 			expect(tile(html, label)).toContain('Unavailable');
 		expect(alerts).toEqual([]);
 		expect(text(html)).not.toContain(OUT_OF_RANGE);
-		expect(text(html)).not.toContain('a year while funded');
+		expect(text(html)).not.toMatch(/% a year/);
 	});
 
 	it('shows the paused banner only for paused funding', () => {
