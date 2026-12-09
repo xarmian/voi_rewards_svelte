@@ -1,0 +1,247 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { render } from 'svelte/server';
+import { get } from 'svelte/store';
+import Page from './+page.svelte';
+import { createNetwork } from '$lib/network/model';
+import stake from '$lib/network/fixtures/online-stake-history.json';
+import prices from '$lib/network/fixtures/price-history-7d.json';
+import transactions from '$lib/network/fixtures/tx-counts-day-30.json';
+import { MISSING } from '$lib/ds/format';
+import { loadNetworkBlockRewardsDaily, type NetworkBlockRewardDay } from '$lib/wallet/blockRewards';
+import type { Source } from '$lib/wallet/read';
+
+// The network sections of the analytics page, which do not depend on the epoch-rewards switch.
+// Unpinned: they run in the live (flag off) state. The epoch cases live in page.test.ts.
+const plots = vi.hoisted(() => ({
+	points: [] as { x: unknown; y: number }[][],
+	scales: [] as (string | undefined)[]
+}));
+vi.mock('$lib/network/model', async (original) => {
+	const actual = await original<typeof import('$lib/network/model')>();
+	return { ...actual, createNetwork: vi.fn(actual.createNetwork) };
+});
+vi.mock('$lib/ds/charts/LineChart.svelte', async (original) => {
+	const actual = await original<typeof import('$lib/ds/charts/LineChart.svelte')>();
+	return {
+		default: (...args: Parameters<typeof actual.default>) => {
+			plots.points.push(args[1].points);
+			return actual.default(...args);
+		}
+	};
+});
+vi.mock('$lib/ds/charts/scales', async (original) => {
+	const actual = await original<typeof import('$lib/ds/charts/scales')>();
+	return {
+		...actual,
+		makeY: (...args: Parameters<typeof actual.makeY>) => {
+			plots.scales.push(args[2]);
+			return actual.makeY(...args);
+		}
+	};
+});
+
+const blockRead = vi.hoisted(() => ({
+	result: null as Source<unknown> | null,
+	loads: [] as [string, boolean | undefined][]
+}));
+vi.mock('$lib/wallet/blockRewards', async (original) => ({
+	...(await original<typeof import('$lib/wallet/blockRewards')>()),
+	loadNetworkBlockRewardsDaily: vi.fn()
+}));
+vi.mock('$lib/wallet/read', async (original) => {
+	const actual = await original<typeof import('$lib/wallet/read')>();
+	return {
+		...actual,
+		createReadSource: <T>(
+			read: (address: string, force: boolean) => Promise<T>,
+			publish: (result: Source<T>) => void
+		) => {
+			if (!blockRead.result) return actual.createReadSource(read, publish);
+			publish(blockRead.result as Source<T>);
+			return {
+				load: async (key: string, force?: boolean) => {
+					blockRead.loads.push([key, force]);
+				},
+				dispose: () => {}
+			};
+		}
+	};
+});
+
+const BLOCK_TITLE = 'Real-time block rewards by day';
+const blockDay = (
+	day: string,
+	over: Partial<NetworkBlockRewardDay> = {}
+): NetworkBlockRewardDay => ({
+	day,
+	blocks: 30_000,
+	rewardedBlocks: 1_234,
+	amount: 2_500_000_000,
+	feesCollected: 0,
+	lastRound: null,
+	...over
+});
+const blockDays = [
+	blockDay('2026-11-04', { blocks: 0, rewardedBlocks: 0, amount: 0 }),
+	blockDay('2026-11-05'),
+	blockDay('2026-11-06', { amount: 1_000_000_000 })
+];
+const visible = (html: string) =>
+	html
+		.replace(/<[^>]+>/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+
+const now = Date.parse('2026-11-06T12:00:00Z');
+function setup(overrides: { price?: unknown; tx?: unknown; fail?: string } = {}) {
+	const fetcher = vi.fn<typeof fetch>(async (url) => {
+		const path = String(url);
+		if (overrides.fail && path.includes(overrides.fail))
+			return new Response('Unavailable', { status: 503 });
+		if (path.includes('online-stake-history')) return Response.json(stake);
+		if (path === '/api/price-history?period=7d') return Response.json(overrides.price ?? prices);
+		if (path.startsWith('/api/mimir?action=get_tx_counts'))
+			return Response.json(overrides.tx ?? transactions);
+		throw new Error(`Unexpected request ${path}`);
+	});
+	return { model: createNetwork({ fetch: fetcher, now: () => now }), fetcher };
+}
+function section(html: string, title: string) {
+	return (
+		[...html.matchAll(/<section\b[^>]*>[\s\S]*?<\/section>/g)]
+			.map((m) => m[0])
+			.find((s) => s.includes(`>${title}</h2>`)) ?? ''
+	);
+}
+const htmlFor = (model: ReturnType<typeof setup>['model']) => {
+	vi.mocked(createNetwork).mockReturnValueOnce(model);
+	return render(Page).body.replace(/<!--[\s\S]*?-->/g, '');
+};
+
+afterEach(() => {
+	blockRead.result = null;
+	blockRead.loads = [];
+	vi.mocked(loadNetworkBlockRewardsDaily).mockClear();
+	plots.points = [];
+	plots.scales = [];
+	vi.restoreAllMocks();
+});
+
+it('sends only positive finite observations and missing gaps to the logarithmic price plot', async () => {
+	const { model } = setup({
+		price: [
+			...prices,
+			{ time: prices[0].time, value: 0 },
+			{ time: prices[0].time, value: -1 },
+			{ time: '2026-11-07T00:00:00Z', value: null }
+		]
+	});
+	await model.load();
+	const html = htmlFor(model);
+	expect(plots.scales).toContain('log');
+	// The price plot is the one whose x values are the price rows' dates.
+	const dates = JSON.stringify(get(model).price!.rows.map((r) => r.date));
+	const points = plots.points.find((p) => JSON.stringify(p.map((q) => q.x)) === dates)!;
+	expect(points).toBeDefined();
+	expect(points.filter((p) => Number.isFinite(p.y)).every((p) => p.y > 0)).toBe(true);
+	expect(points.some((p) => Number.isNaN(p.y))).toBe(true);
+	expect(section(html, 'VOI price')).toContain('logarithmic');
+	expect(section(html, 'VOI price')).toContain('daily UTC mean');
+	expect(section(html, 'VOI price')).toContain('href="/markets"');
+});
+
+it('places the curated offline event on the plot and repeats its text outside SVG', async () => {
+	const { model } = setup();
+	await model.load();
+	const html = section(htmlFor(model), 'Online stake');
+	expect(html.match(/<svg\b[\s\S]*?<\/svg>/)?.[0]).toContain('~243M VOI went offline');
+	expect(html.replace(/<svg\b[\s\S]*?<\/svg>/g, '')).toContain('Oct 8-12: ~243M VOI went offline');
+});
+
+it('renders a legitimate zero tx bucket as 0 and a failed response as an error', async () => {
+	const good = setup({ tx: { data: [{ bucket_start: '2026-11-05T00:00:00', tx_count: 0 }] } });
+	await good.model.load();
+	const html = section(htmlFor(good.model), 'Transaction activity');
+	expect(html).toMatch(/<td[^>]*>0<\/td>/);
+	expect(html).not.toContain("Couldn't load");
+	const failed = setup({ fail: 'get_tx_counts' });
+	await failed.model.load();
+	const error = section(htmlFor(failed.model), 'Transaction activity');
+	expect(error).toContain("Couldn't load Transaction activity.");
+	expect(error).toContain('Retry');
+	expect(error).not.toContain('<svg');
+	expect(error).not.toMatch(/<td[^>]*>0<\/td>/);
+});
+
+it('shows actual totals and a dashed, labelled full-period projection in chart and table', async () => {
+	const { model } = setup();
+	await model.load();
+	const html = section(htmlFor(model), 'Transaction activity');
+	expect(html).toContain('stroke-dasharray="6 4"');
+	expect(html).toContain('projected full day');
+	expect(html).toContain('Actual transactions');
+	expect(html).toMatch(/<td[^>]*>690<\/td>/);
+	expect(html).toMatch(/<td[^>]*>1380<\/td>/);
+	await model.setPeriod('week');
+	expect(section(htmlFor(model), 'Transaction activity')).toContain('projected full week');
+});
+
+it('retries only the failed resource and retains original stale metadata', async () => {
+	const { model, fetcher } = setup();
+	await model.load();
+	const original = get(model).price;
+	fetcher.mockResolvedValueOnce(new Response('Unavailable', { status: 503 }));
+	await model.retry('price');
+	expect(get(model).price).toEqual({ ...original, status: 'stale' });
+	const html = section(htmlFor(model), 'VOI price');
+	expect(html).toContain('Stale - data as of');
+	expect(html).toContain('Retry');
+	expect(fetcher.mock.calls.slice(3).map(([url]) => url)).toEqual(['/api/price-history?period=7d']);
+});
+
+it('server-renders the daily block reward chart as loading after online stake without a read', async () => {
+	const { model } = setup();
+	await model.load();
+	const html = htmlFor(model);
+	const titles = [...html.matchAll(/<h2\b[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
+	expect(titles.indexOf(BLOCK_TITLE)).toBe(titles.indexOf('Online stake') + 1);
+	const block = section(html, BLOCK_TITLE);
+	expect(block).toContain('aria-busy="true"');
+	expect(block).toContain(`Loading ${BLOCK_TITLE}`);
+	expect(loadNetworkBlockRewardsDaily).not.toHaveBeenCalled();
+});
+
+it('tabulates and plots ready daily block rewards with a missing share for a day with no blocks', async () => {
+	blockRead.result = { state: 'ready', value: blockDays, asOf: now };
+	const { model } = setup();
+	await model.load();
+	const block = section(htmlFor(model), BLOCK_TITLE);
+	const headers = [...block.matchAll(/<th\b[^>]*>([^<]+)<\/th>/g)].map((m) => m[1]);
+	expect(headers).toEqual(['UTC date', 'Blocks', 'Blocks rewarded', 'Share rewarded', 'VOI']);
+	const rows = [
+		...(block.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0] ?? '').matchAll(/<tr>([\s\S]*?)<\/tr>/g)
+	].map((m) => [...m[1].matchAll(/<td\b[^>]*>([^<]*)<\/td>/g)].map((c) => c[1]));
+	expect(rows).toEqual([
+		['2026-11-04', '0', '0', MISSING, '0'],
+		['2026-11-05', '30,000', '1,234', '4.1%', '2,500'],
+		['2026-11-06', '30,000', '1,234', '4.1%', '1,000']
+	]);
+	expect(plots.points).toContainEqual([
+		{ x: '2026-11-04', y: 0 },
+		{ x: '2026-11-05', y: 2500 },
+		{ x: '2026-11-06', y: 1000 }
+	]);
+	expect(block).toContain('<svg');
+	expect(block).toContain('3 UTC days');
+	expect(visible(block)).not.toContain('Testing');
+});
+
+it('shows the daily block reward error state with a retry control', async () => {
+	blockRead.result = { state: 'error', error: 'Request failed' };
+	const { model } = setup();
+	await model.load();
+	const block = section(htmlFor(model), BLOCK_TITLE);
+	expect(block).toContain(`Couldn't load ${BLOCK_TITLE}.`);
+	expect(block).toContain('Retry');
+	expect(block).not.toContain('<svg');
+});
