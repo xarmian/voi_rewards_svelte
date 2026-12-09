@@ -387,7 +387,10 @@ describe('node health eligibility and heartbeat', () => {
 				now: NOW
 			}
 		}).body.replace(/<!--[\s\S]*?-->/g, '');
-		const health = html.slice(0, html.indexOf('This epoch so far'));
+		// The health card ends where the Holdings card begins (no epoch card with the switch off).
+		const end = html.indexOf('Holdings');
+		expect(end).toBeGreaterThan(0);
+		const health = html.slice(0, end);
 		return {
 			html: health,
 			text: health

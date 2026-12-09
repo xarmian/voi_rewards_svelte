@@ -65,9 +65,7 @@ describe('legacy slugs and hash resolution', () => {
 
 	it('decodes a percent-encoded legitimate slug before resolving', () => {
 		const item = faqData[0];
-		const encoded = [...slugify(item.question)]
-			.map((c) => `%${c.charCodeAt(0).toString(16)}`)
-			.join('');
+		const encoded = [...item.anchor].map((c) => `%${c.charCodeAt(0).toString(16)}`).join('');
 		expect(resolveHash(faqData, `#${encoded}`)).toBe(item);
 	});
 
