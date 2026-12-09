@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The epoch cases cover the rollback (flag on) path; the live-state block turns it off.
+const flag = vi.hoisted(() => ({ on: true }));
+vi.mock('$lib/epochRewards/config', () => ({
+	get EPOCH_REWARDS_ENABLED() {
+		return flag.on;
+	}
+}));
 import { load } from '../../routes/(site)/+page.server';
 import { config } from '$lib/config';
 import type { EpochHomeData } from '$lib/epochRewards';
@@ -60,6 +67,10 @@ function dashboard(data: HomeData) {
 		if (data[key] === undefined) throw new Error(`Expected ${key}`);
 	return data as HomeData & EpochHomeData;
 }
+function page(data: HomeData) {
+	if (data.page !== 'dashboard') throw new Error('Expected dashboard');
+	return data;
+}
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.setSystemTime(now);
@@ -67,6 +78,7 @@ beforeEach(() => {
 	vi.stubGlobal('fetch', fetcher);
 });
 afterEach(() => {
+	flag.on = true;
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
@@ -105,52 +117,6 @@ it.each(['/api/markets', '/api/mimir', 'online-stake-history'])(
 		expect(await streamed).toMatchObject({ state: 'error' });
 	}
 );
-it('streams stake history that takes 6s (past the 5s stream deadline) with the same filtered 30-day VOI series', async () => {
-	const history = [
-		{ date: '2026-10-25', avg_online_stake: 725200000e6 },
-		{ date: '2026-09-25', avg_online_stake: 800000000e6 },
-		{ date: '2026-09-26', avg_online_stake: 750000000e6 },
-		{ date: '2026-10-26', avg_online_stake: 700000000e6 },
-		{ date: '2026-10-24', avg_online_stake: 'invalid' }
-	];
-	fetcher.mockImplementation((input) =>
-		String(input).includes('online-stake-history')
-			? new Promise((resolve) => {
-					setTimeout(() => resolve(Response.json(history)), 6000);
-				})
-			: Promise.resolve(Response.json(body(String(input))))
-	);
-	const loaded = vi.fn();
-	const pending = run().then((result) => {
-		loaded();
-		return result;
-	});
-	await vi.advanceTimersByTimeAsync(0);
-	expect(loaded).toHaveBeenCalledOnce();
-	const result = dashboard(await pending);
-	await vi.advanceTimersByTimeAsync(6000);
-	expect(await result.onlineStake).toEqual({
-		state: 'ready',
-		value: [
-			{ date: '2026-09-26', stake: 750000000 },
-			{ date: '2026-10-25', stake: 725200000 }
-		]
-	});
-});
-it.each([0, null, NaN])('rejects invalid price and online count %s', async (value) => {
-	fetcher.mockImplementation(async (input) =>
-		Response.json(
-			String(input).includes('/api/mimir')
-				? { data: value }
-				: String(input).includes('/api/markets')
-					? { aggregates: { weightedAveragePrice: value } }
-					: body(String(input))
-		)
-	);
-	const result = dashboard(await run());
-	expect((await result.onlineCount).state).toBe('error');
-	expect((await result.price).state).toBe('error');
-});
 it.each(['failure', 'timeout'])('isolates base date-range %s from both charts', async (mode) => {
 	fetcher.mockImplementation(async (input) =>
 		String(input) === config.proposalApiBaseUrl
@@ -383,65 +349,6 @@ it('does not start a lag correction when processing the base response exhausts t
 	expect(fetcher.mock.calls.filter(([url]) => String(url).includes('?start'))).toHaveLength(1);
 });
 
-it('one markets request feeds both independent streams', async () => {
-	const result = dashboard(await run());
-	expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/api/markets'))).toHaveLength(
-		1
-	);
-	expect((await result.price).state).toBe('ready');
-	expect(await result.markets).toMatchObject({
-		state: 'ready',
-		value: {
-			rows: [{ exchange: 'Uniswap', price: 0.000129, tvl: 7765 }],
-			volume24h: 63.6,
-			liquidity: 14719.1
-		}
-	});
-});
-it('the 24h change comes from the highest-volume row that has one (TASK-89)', async () => {
-	// A Mimir pool row has a null change when its pool has no 24h price window.
-	fetcher.mockImplementation(async (input) => {
-		const url = String(input);
-		if (!url.includes('/api/markets')) return Response.json(body(url));
-		const markets = body(url) as { marketData: Record<string, unknown>[] };
-		const noWindow = {
-			...markets.marketData[0],
-			trading_pair_id: 'pool',
-			price_change_percentage_24h: null
-		};
-		return Response.json({ ...markets, marketData: [noWindow, ...markets.marketData] });
-	});
-	const result = dashboard(await run());
-	expect(await result.price).toMatchObject({ state: 'ready', value: { change24h: -1.01 } });
-});
-it('an unresponsive markets request does not hold the critical load and resolves both streams to error', async () => {
-	fetcher.mockImplementation(async (input) =>
-		String(input).includes('/api/markets')
-			? new Promise(() => {})
-			: Response.json(body(String(input)))
-	);
-	const pending = run();
-	await vi.advanceTimersByTimeAsync(0);
-	const result = dashboard(await pending);
-	await vi.advanceTimersByTimeAsync(STREAM_TIMEOUT_MS);
-	expect(await result.markets).toMatchObject({ state: 'error' });
-	expect(await result.price).toMatchObject({ state: 'error' });
-});
-it('empty pools yield empty markets with missing aggregates and no price', async () => {
-	fetcher.mockImplementation(async (input) =>
-		Response.json(
-			String(input).includes('/api/markets')
-				? { marketData: [], aggregates: { totalVolume: 0, totalTvl: 0, weightedAveragePrice: 0 } }
-				: body(String(input))
-		)
-	);
-	const result = dashboard(await run());
-	expect(await result.markets).toMatchObject({
-		state: 'ready',
-		value: { rows: [], volume24h: null, liquidity: null }
-	});
-	expect((await result.price).state).toBe('error');
-});
 it.each(['103', '0', '999999', 'abc', '103.5'])(
 	'SSR epoch=%s affects only rewards',
 	async (query) => {
@@ -466,3 +373,114 @@ it.each(['103', '0', '999999', 'abc', '103.5'])(
 		);
 	}
 );
+
+describe('with epoch rewards off (live state)', () => {
+	beforeEach(() => {
+		flag.on = false;
+	});
+	it('streams stake history that takes 6s (past the 5s stream deadline) with the same filtered 30-day VOI series', async () => {
+		const history = [
+			{ date: '2026-10-25', avg_online_stake: 725200000e6 },
+			{ date: '2026-09-25', avg_online_stake: 800000000e6 },
+			{ date: '2026-09-26', avg_online_stake: 750000000e6 },
+			{ date: '2026-10-26', avg_online_stake: 700000000e6 },
+			{ date: '2026-10-24', avg_online_stake: 'invalid' }
+		];
+		fetcher.mockImplementation((input) =>
+			String(input).includes('online-stake-history')
+				? new Promise((resolve) => {
+						setTimeout(() => resolve(Response.json(history)), 6000);
+					})
+				: Promise.resolve(Response.json(body(String(input))))
+		);
+		const loaded = vi.fn();
+		const pending = run().then((result) => {
+			loaded();
+			return result;
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		expect(loaded).toHaveBeenCalledOnce();
+		const result = page(await pending);
+		await vi.advanceTimersByTimeAsync(6000);
+		expect(await result.onlineStake).toEqual({
+			state: 'ready',
+			value: [
+				{ date: '2026-09-26', stake: 750000000 },
+				{ date: '2026-10-25', stake: 725200000 }
+			]
+		});
+	});
+	it.each([0, null, NaN])('rejects invalid price and online count %s', async (value) => {
+		fetcher.mockImplementation(async (input) =>
+			Response.json(
+				String(input).includes('/api/mimir')
+					? { data: value }
+					: String(input).includes('/api/markets')
+						? { aggregates: { weightedAveragePrice: value } }
+						: body(String(input))
+			)
+		);
+		const result = page(await run());
+		expect((await result.onlineCount).state).toBe('error');
+		expect((await result.price).state).toBe('error');
+	});
+	it('one markets request feeds both independent streams', async () => {
+		const result = page(await run());
+		expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/api/markets'))).toHaveLength(
+			1
+		);
+		expect((await result.price).state).toBe('ready');
+		expect(await result.markets).toMatchObject({
+			state: 'ready',
+			value: {
+				rows: [{ exchange: 'Uniswap', price: 0.000129, tvl: 7765 }],
+				volume24h: 63.6,
+				liquidity: 14719.1
+			}
+		});
+	});
+	it('the 24h change comes from the highest-volume row that has one (TASK-89)', async () => {
+		// A Mimir pool row has a null change when its pool has no 24h price window.
+		fetcher.mockImplementation(async (input) => {
+			const url = String(input);
+			if (!url.includes('/api/markets')) return Response.json(body(url));
+			const markets = body(url) as { marketData: Record<string, unknown>[] };
+			const noWindow = {
+				...markets.marketData[0],
+				trading_pair_id: 'pool',
+				price_change_percentage_24h: null
+			};
+			return Response.json({ ...markets, marketData: [noWindow, ...markets.marketData] });
+		});
+		const result = page(await run());
+		expect(await result.price).toMatchObject({ state: 'ready', value: { change24h: -1.01 } });
+	});
+	it('an unresponsive markets request does not hold the critical load and resolves both streams to error', async () => {
+		fetcher.mockImplementation(async (input) =>
+			String(input).includes('/api/markets')
+				? new Promise(() => {})
+				: Response.json(body(String(input)))
+		);
+		const pending = run();
+		await vi.advanceTimersByTimeAsync(0);
+		const result = page(await pending);
+		await vi.advanceTimersByTimeAsync(STREAM_TIMEOUT_MS);
+		expect(await result.markets).toMatchObject({ state: 'error' });
+		expect(await result.price).toMatchObject({ state: 'error' });
+	});
+	it('empty pools yield empty markets with missing aggregates and no price', async () => {
+		fetcher.mockImplementation(async (input) =>
+			Response.json(
+				String(input).includes('/api/markets')
+					? { marketData: [], aggregates: { totalVolume: 0, totalTvl: 0, weightedAveragePrice: 0 } }
+					: body(String(input))
+			)
+		);
+		const result = page(await run());
+		expect(await result.markets).toMatchObject({
+			state: 'ready',
+			value: { rows: [], volume24h: null, liquidity: null }
+		});
+		expect((await result.price).state).toBe('error');
+	});
+});

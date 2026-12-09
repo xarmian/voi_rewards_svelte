@@ -5,7 +5,8 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { epochRange } from './calendar';
 
-// The switch-on wallet, unmocked: reads start in today's order.
+// The rollback (flag on) path: with the switch pinned on, reads start in today's order.
+vi.mock('$lib/epochRewards/config', () => ({ EPOCH_REWARDS_ENABLED: true }));
 const order = vi.hoisted(() => [] as string[]);
 const mocks = vi.hoisted(() => ({ rows: vi.fn(), account: vi.fn() }));
 vi.mock('$lib/utils/algod', () => ({

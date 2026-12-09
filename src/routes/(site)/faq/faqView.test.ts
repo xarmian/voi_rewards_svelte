@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { faqData, type FAQItem } from '$lib/faqData';
+import faqRaw from '$lib/faqData.json';
 import { copyUrl, filterGroups, resolveHash, slugify, visibleAfterResolve } from './faqView';
 
 const flatten = (groups: Record<string, FAQItem[]>) => Object.values(groups).flat();
@@ -41,27 +42,30 @@ describe('legacy slugs and hash resolution', () => {
 			'i-m-a-developer-how-can-i-build-on-voi-network-'
 		]
 	])('preserves the hand-computed legacy slug for %s', (question, expected) => {
-		expect(faqData.some((item) => item.question === question)).toBe(true);
-		expect(slugify(question)).toBe(expected);
+		// The anchor is fixed by the source question, whichever question text is shown.
+		const raw = faqRaw.find((entry) => entry.anchor === expected);
+		expect(raw?.question).toBe(question);
+		expect(slugify(raw!.question)).toBe(raw!.anchor);
 		expect(expected.endsWith('-')).toBe(true);
-		expect(resolveHash(faqData, `#${expected}`)?.question).toBe(question);
+		const item = faqData.find((entry) => entry.anchor === expected);
+		expect(item).toBeDefined();
+		expect(resolveHash(faqData, `#${expected}`)).toBe(item);
 	});
 
 	it('resolves every real legacy hash to exactly its original question without collisions', () => {
-		const slugs = faqData.map((item) => slugify(item.question));
-		expect(new Set(slugs).size).toBe(faqData.length);
-		for (const item of faqData) {
-			const slug = slugify(item.question);
-			expect(faqData.filter((candidate) => slugify(candidate.question) === slug)).toEqual([item]);
-			expect(resolveHash(faqData, `#${slug}`)).toBe(item);
+		expect(faqRaw).toHaveLength(faqData.length);
+		expect(new Set(faqRaw.map((raw) => raw.anchor)).size).toBe(faqRaw.length);
+		for (const raw of faqRaw) {
+			expect(slugify(raw.question)).toBe(raw.anchor);
+			const item = faqData.find((candidate) => candidate.anchor === raw.anchor)!;
+			expect(faqData.filter((candidate) => candidate.anchor === raw.anchor)).toEqual([item]);
+			expect(resolveHash(faqData, `#${raw.anchor}`)).toBe(item);
 		}
 	});
 
 	it('decodes a percent-encoded legitimate slug before resolving', () => {
 		const item = faqData[0];
-		const encoded = [...slugify(item.question)]
-			.map((c) => `%${c.charCodeAt(0).toString(16)}`)
-			.join('');
+		const encoded = [...item.anchor].map((c) => `%${c.charCodeAt(0).toString(16)}`).join('');
 		expect(resolveHash(faqData, `#${encoded}`)).toBe(item);
 	});
 
@@ -138,9 +142,9 @@ describe('visibleAfterResolve', () => {
 });
 
 it('copies the full URL with the legacy slug', () => {
-	for (const { question, anchor } of faqData) {
+	for (const { anchor } of faqData) {
 		expect(copyUrl('https://example.test', '/faq', anchor)).toBe(
-			`https://example.test/faq#${slugify(question)}`
+			`https://example.test/faq#${anchor}`
 		);
 	}
 });

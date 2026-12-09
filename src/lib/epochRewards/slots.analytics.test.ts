@@ -11,8 +11,9 @@ import { createNetwork } from '$lib/network/model';
 import { epochAnalytics, pastEpochAnalytics } from '$lib/epochRewards/client';
 import Page from '../../routes/(site)/analytics/+page.svelte';
 
-// The switch-on analytics page, unmocked: the epoch read starts first and the epoch charts
-// keep their places among the network ones.
+// The rollback (flag on) path: with the switch pinned on, the epoch read starts first and the
+// epoch charts keep their places among the network ones.
+vi.mock('$lib/epochRewards/config', () => ({ EPOCH_REWARDS_ENABLED: true }));
 const now = Date.parse('2026-11-06T12:00:00Z');
 const source = readFileSync(
 	new URL('../../routes/(site)/analytics/+page.svelte', import.meta.url),

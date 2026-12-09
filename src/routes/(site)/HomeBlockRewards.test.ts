@@ -31,8 +31,7 @@ import { loadBlockRewardFunding, loadNetworkBlockRewardsDaily } from '$lib/walle
 import HomeBlockRewards from './HomeBlockRewards.svelte';
 
 const ready = <T>(value: T) => ({ state: 'ready' as const, value, asOf: 1 });
-const PAUSED =
-	'Real-time block rewards are paused while they are in testing. Epoch rewards continue until testing is complete.';
+const PAUSED = 'Real-time block rewards are paused until the fee sink is refilled.';
 const UNKNOWN = 'Real-time block reward status unavailable';
 const SPARKLINE = 'Daily real-time block rewards, last 7 complete UTC days (VOI)';
 const NOW = new Date('2026-11-16T12:00:00Z');

@@ -28,12 +28,12 @@ it.each([true, false])('loads FAQ without fetching when browser is %s', async (b
 });
 
 it('uses a legacy hash for the highlighted FAQ and meta title', async () => {
-	const question = 'Can **Locked** or Non-vested Voi tokens earn epoch rewards?';
-	const result = (await load(
-		event(vi.fn(), '#can-locked-or-non-vested-voi-tokens-earn-epoch-rewards-')
-	)) as LoadResult;
-	expect(result.highlightedFAQ).toBe(faqData.find((item) => item.question === question));
-	expect(result.pageMetaTags.title).toBe(`FAQ: ${question} | Voi Network`);
+	const anchor = 'can-locked-or-non-vested-voi-tokens-earn-epoch-rewards-';
+	const item = faqData.find((entry) => entry.anchor === anchor);
+	expect(item).toBeDefined();
+	const result = (await load(event(vi.fn(), `#${anchor}`))) as LoadResult;
+	expect(result.highlightedFAQ).toBe(item);
+	expect(result.pageMetaTags.title).toBe(`FAQ: ${item!.question} | Voi Network`);
 });
 
 it('keeps the default title and a null highlight for an unknown hash', async () => {

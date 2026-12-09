@@ -67,7 +67,7 @@ describe('wallet shell hash integration', () => {
 		}).body;
 		if (content === 'overview') expect(html).toContain('Node health');
 		else if (content === 'lockvest') expect(html).toContain('Scheduled unlocks');
-		else if (content === 'epochs') expect(html).toContain('Rewards by epoch');
+		else if (content === 'epochs') expect(html).toContain('Past weekly rewards');
 		else expect(html).toContain(`Legacy ${content} content`);
 		expect(html).toMatch(new RegExp(`href="#${expected}"[^>]*aria-current="page"`));
 		if (hash === '#consensus') expect(html).toMatch(/<details[^>]* open/);

@@ -10,4 +10,4 @@
  * When off, analytics reads fixed aggregate history and the wallet retains chain payments.
  * Typed `boolean` so neither branch narrows away.
  */
-export const EPOCH_REWARDS_ENABLED: boolean = true;
+export const EPOCH_REWARDS_ENABLED: boolean = false;

@@ -27,8 +27,7 @@ import { BLOCK_REWARD_STATUS_TEXT, type BlockRewardReason } from '$lib/rewards/b
 import WalletBlockRewards from './WalletBlockRewards.svelte';
 
 const ready = <T>(value: T) => ({ state: 'ready' as const, value, asOf: 1 });
-const PAUSED =
-	'Real-time block rewards are paused while they are in testing. Epoch rewards continue until testing is complete.';
+const PAUSED = 'Real-time block rewards are paused until the fee sink is refilled.';
 const UNKNOWN_REGISTRATION = 'Real-time block reward registration status unavailable';
 const networkRows = (days = 8, end = '2026-11-07') =>
 	Array.from({ length: days }, (_, i) => ({

@@ -79,21 +79,14 @@ it('server-renders the complete Overview skeleton without claiming zero balances
 			now: 0
 		}
 	}).body;
-	for (const title of [
-		'Node health',
-		'This epoch so far',
-		'Blocks vs expected',
-		'Next unlocks',
-		'Lock contracts',
-		'Holdings'
-	]) {
+	for (const title of ['Node health', 'Next unlocks', 'Lock contracts', 'Holdings']) {
 		expect(html).toContain(title);
 	}
 	expect(html).toContain('aria-busy="true"');
 	expect(html).not.toContain('0 VOI');
 });
 
-it('renders chart, Holdings, Lock contracts, and Next unlocks in DOM order', () => {
+it('renders Holdings, Lock contracts, and Next unlocks in DOM order', () => {
 	const summary = summarizeWallet({
 		owner: null,
 		contracts: [],
@@ -112,12 +105,10 @@ it('renders chart, Holdings, Lock contracts, and Next unlocks in DOM order', () 
 			now: 0
 		}
 	}).body;
-	const chart = html.indexOf('Blocks vs expected');
 	const holdings = html.indexOf('Holdings');
 	const contracts = html.indexOf('Lock contracts');
 	const unlocks = html.indexOf('Next unlocks');
-	expect(chart).toBeGreaterThanOrEqual(0);
-	expect(chart).toBeLessThan(holdings);
+	expect(holdings).toBeGreaterThanOrEqual(0);
 	expect(holdings).toBeLessThan(contracts);
 	expect(contracts).toBeLessThan(unlocks);
 });
@@ -396,7 +387,10 @@ describe('node health eligibility and heartbeat', () => {
 				now: NOW
 			}
 		}).body.replace(/<!--[\s\S]*?-->/g, '');
-		const health = html.slice(0, html.indexOf('This epoch so far'));
+		// The health card ends where the Holdings card begins (no epoch card with the switch off).
+		const end = html.indexOf('Holdings');
+		expect(end).toBeGreaterThan(0);
+		const health = html.slice(0, end);
 		return {
 			html: health,
 			text: health
