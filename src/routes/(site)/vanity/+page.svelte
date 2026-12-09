@@ -749,6 +749,7 @@
 								allowWatchAccounts={false}
 								showSignInStatus={false}
 								displayMode="dropdown"
+								connectLabel="Connect Wallet"
 								{algodClient}
 								indexerClient={algodIndexer}
 								wcConfig={{

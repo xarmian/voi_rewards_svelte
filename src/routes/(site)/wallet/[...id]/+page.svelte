@@ -367,6 +367,7 @@
 						allowWatchAccounts={true}
 						showSignInStatus={false}
 						displayMode="dropdown"
+						connectLabel="Connect Wallet"
 						onAccountPicked={handleAccountPicked}
 					>
 						{#snippet trigger({ toggle })}
