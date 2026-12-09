@@ -11,7 +11,8 @@ import Page from '../../routes/(site)/+page.svelte';
 import { epochHomeData } from '$lib/epochRewards';
 import { homeData } from './home/fixture';
 
-// The switch-on state, unmocked: each epoch slot is filled as before.
+// The rollback (flag on) path: with the switch pinned on, each epoch slot is filled as before.
+vi.mock('$lib/epochRewards/config', () => ({ EPOCH_REWARDS_ENABLED: true }));
 const { live, ready } = vi.hoisted(() => {
 	const minute = 60_000;
 	const live: ChainStatus = {

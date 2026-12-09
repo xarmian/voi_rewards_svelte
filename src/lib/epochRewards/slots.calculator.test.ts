@@ -4,7 +4,9 @@ import ts from 'typescript';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'svelte/server';
 
-// The switch-on calculator, unmocked: reads start in today's order and the epoch cards render.
+// The rollback (flag on) path: with the switch pinned on, reads start in today's order and the
+// epoch cards render.
+vi.mock('$lib/epochRewards/config', () => ({ EPOCH_REWARDS_ENABLED: true }));
 const order = vi.hoisted(() => [] as string[]);
 vi.mock('$lib/stores/accounts', () => ({
 	requireAccountInfo: async () => {
