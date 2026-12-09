@@ -14,6 +14,8 @@ import Home from '../../routes/(site)/HomeBlockRewards.svelte';
 import Calculator from '$lib/component/CalculatorBlockRewards.svelte';
 import Export from '$lib/component/TransactionExportPanel.svelte';
 import NodePage from '../../routes/(site)/how_to_node/+page.svelte';
+import { faqData } from '$lib/faqData';
+import { resolveHash } from '../../routes/(site)/faq/faqView';
 
 test('real-time constants describe the active program', () => {
 	expect(REALTIME_BLOCK_REWARDS_TESTING).toBe(false);
@@ -55,4 +57,9 @@ test('real-time surfaces remove testing and ongoing weekly copy', () => {
 			/Testing|\(testing\)|epoch|each week/i
 		);
 	expect(bodies[2]).toContain('Past weekly epoch rewards');
+});
+test('the legacy epoch-rewards FAQ hash resolves to the rewritten question', () => {
+	expect(
+		resolveHash(faqData, '#can-locked-or-non-vested-voi-tokens-earn-epoch-rewards-')?.question
+	).toBe('Can **Locked** or Non-vested Voi tokens earn rewards?');
 });
