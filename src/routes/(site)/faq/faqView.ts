@@ -50,3 +50,19 @@ export function visibleAfterResolve(
 export function copyUrl(origin: string, pathname: string, anchor: string): string {
 	return `${origin}${pathname}#${anchor}`;
 }
+
+// Plain text for meta tags. Every pattern uses negated character classes, so
+// matching stays linear in the input length.
+export function plainText(markdown: string): string {
+	return markdown
+		.replace(/!\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+		.replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+		.replace(/`([^`\n]*)`/g, '$1')
+		.replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+\.[ \t]+)/gm, '')
+		.replace(/\*\*([^*\n]+)\*\*/g, '$1')
+		.replace(/(?<!\w)__([^_\n]+)__(?!\w)/g, '$1')
+		.replace(/(?<![\w*])\*(?![\s*])([^*\n]+?)(?<!\s)\*(?![\w*])/g, '$1')
+		.replace(/(?<!\w)_(?![\s_])([^_\n]+?)(?<!\s)_(?!\w)/g, '$1')
+		.replace(/\s+/g, ' ')
+		.trim();
+}

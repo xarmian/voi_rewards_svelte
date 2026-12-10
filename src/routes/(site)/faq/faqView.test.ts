@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { faqData, type FAQItem } from '$lib/faqData';
 import faqRaw from '$lib/faqData.json';
-import { copyUrl, filterGroups, resolveHash, slugify, visibleAfterResolve } from './faqView';
+import {
+	copyUrl,
+	filterGroups,
+	plainText,
+	resolveHash,
+	slugify,
+	visibleAfterResolve
+} from './faqView';
 
 const flatten = (groups: Record<string, FAQItem[]>) => Object.values(groups).flat();
 const examples: FAQItem[] = [
@@ -147,4 +154,23 @@ it('copies the full URL with the legacy slug', () => {
 			`https://example.test/faq#${anchor}`
 		);
 	}
+});
+
+describe('plainText', () => {
+	it.each([
+		[
+			'Can **Locked** or Non-vested Voi tokens earn epoch rewards?',
+			'Can Locked or Non-vested Voi tokens earn epoch rewards?'
+		],
+		['__bold__ text', 'bold text'],
+		['See [the docs](https://example.test/a_b) now', 'See the docs now'],
+		['## Heading\n\n- one\n- two\n1. three', 'Heading one two three'],
+		['> quoted\n* star\n+ plus\n###### deep', 'quoted star plus deep'],
+		['keep snake_case and 2 * 3', 'keep snake_case and 2 * 3'],
+		['*soft* and _soft_ and `code`', 'soft and soft and code'],
+		['![logo](x.png) text', 'logo text'],
+		['  \n\n  first line  \n\n\n  second\tline  \n\n', 'first line second line']
+	])('turns %j into %j', (input, expected) => {
+		expect(plainText(input)).toBe(expected);
+	});
 });
