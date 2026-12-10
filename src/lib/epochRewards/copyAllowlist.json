@@ -261,5 +261,29 @@
 		"lines": [
 			"<p>* {FORECAST_ASSUMPTIONS}{fundingPaused ? ' Forecasts show rewards while funded.' : ''}</p>"
 		]
+	},
+	"src/lib/server/validate.ts": {
+		"tag": "n/a",
+		"lines": [
+			"get_block_rewards_network_weekly: {",
+			"get_block_rewards_proposer_weekly: {",
+			"// Block rewards started in the week of epoch 104; the reward schedule has 1042 epochs.",
+			"p_epoch: (value) => parseInteger(value, 104, 1042),"
+		]
+	},
+	"src/lib/wallet/blockRewards.ts": {
+		"tag": "realtime",
+		"lines": [
+			"epoch: number;",
+			"/** Network block rewards by epoch week, oldest first, ending with the week in progress. */",
+			"export async function loadNetworkBlockRewardsWeekly(",
+			"{ action: 'get_block_rewards_network_weekly', p_weeks: String(weeks) },",
+			"epoch: integer(row.epoch, 1),",
+			"/** One epoch week's block proposers, largest amount first. */",
+			"export async function loadProposerBlockRewardsWeekly(",
+			"epoch: number,",
+			"action: 'get_block_rewards_proposer_weekly',",
+			"p_epoch: String(epoch),"
+		]
 	}
 }

@@ -32,6 +32,23 @@ export type NetworkBlockRewardDay = {
 	feesCollected: number;
 	lastRound: number | null;
 };
+export type NetworkBlockRewardWeek = {
+	epoch: number;
+	weekStart: string;
+	blocks: number;
+	rewardedBlocks: number;
+	amount: number;
+	/** Days with data: 7 for a complete week. */
+	daysCounted: number;
+};
+export type ProposerBlockRewardWeek = {
+	proposer: string;
+	blocks: number;
+	rewardedBlocks: number;
+	amount: number;
+	/** Days of the week with data, the same on every row. */
+	daysCounted: number;
+};
 
 export const BLOCK_REWARD_PAGE_SIZE = 100;
 export const BLOCK_REWARD_LAG_ALERT_ROUNDS = 200;
@@ -55,6 +72,17 @@ function day(value: unknown): string {
 		new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value
 	)
 		throw new Error(INVALID);
+	return value;
+}
+
+function daysCounted(value: unknown): number {
+	const days = integer(value);
+	if (days > 7) throw new Error(INVALID);
+	return days;
+}
+
+function proposer(value: unknown): string {
+	if (typeof value !== 'string' || !/^[A-Z2-7]{58}$/.test(value)) throw new Error(INVALID);
 	return value;
 }
 
@@ -148,6 +176,48 @@ export async function loadNetworkBlockRewardsDaily(
 			amount: integer(row.amount),
 			feesCollected: integer(row.fees_collected),
 			lastRound: row.last_round === null ? null : integer(row.last_round, 1)
+		})
+	);
+}
+
+/** Network block rewards by epoch week, oldest first, ending with the week in progress. */
+export async function loadNetworkBlockRewardsWeekly(
+	weeks: number,
+	force = false
+): Promise<NetworkBlockRewardWeek[]> {
+	return rows(
+		{ action: 'get_block_rewards_network_weekly', p_weeks: String(weeks) },
+		force,
+		(row) => ({
+			epoch: integer(row.epoch, 1),
+			weekStart: day(row.week_start),
+			blocks: integer(row.blocks),
+			rewardedBlocks: integer(row.rewarded_blocks),
+			amount: integer(row.amount),
+			daysCounted: daysCounted(row.days_counted)
+		})
+	);
+}
+
+/** One epoch week's block proposers, largest amount first. */
+export async function loadProposerBlockRewardsWeekly(
+	epoch: number,
+	limit: number,
+	force = false
+): Promise<ProposerBlockRewardWeek[]> {
+	return rows(
+		{
+			action: 'get_block_rewards_proposer_weekly',
+			p_epoch: String(epoch),
+			p_limit: String(limit)
+		},
+		force,
+		(row) => ({
+			proposer: proposer(row.proposer),
+			blocks: integer(row.blocks),
+			rewardedBlocks: integer(row.rewarded_blocks),
+			amount: integer(row.amount),
+			daysCounted: daysCounted(row.days_counted)
 		})
 	);
 }
