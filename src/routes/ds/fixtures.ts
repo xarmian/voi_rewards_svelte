@@ -1134,17 +1134,6 @@ export const lockContracts = [
 export type Proposer = (typeof proposers)[number];
 export type LockContract = (typeof lockContracts)[number];
 
-export function epochRange(epoch: number): string {
-	const start = new Date(Date.UTC(2026, 9, 21) + (epoch - 104) * 7 * 86_400_000);
-	const end = new Date(start.getTime() + 6 * 86_400_000);
-	const date = new Intl.DateTimeFormat('en-US', {
-		month: 'short',
-		day: 'numeric',
-		timeZone: 'UTC'
-	});
-	return `${date.format(start)} – ${date.format(end)}, ${end.getUTCFullYear()}`;
-}
-
 // C3: literal chart series from phase1/data/snapshot.json.
 export const aprEpochs = [
 	{

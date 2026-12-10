@@ -4,16 +4,28 @@ import { render } from 'svelte/server';
 import { readable } from 'svelte/store';
 import type { ChainStatus } from '$lib/stores/chainStatus';
 import { config } from '$lib/config';
-import { epochHomeData, headerEpoch, liveEpoch } from '$lib/epochRewards';
-import { loadHome } from '$lib/server/home';
+import { loadHome, type HomeData } from '$lib/server/home';
 import Layout from '../../routes/(site)/+layout.svelte';
 import Page from '../../routes/(site)/+page.svelte';
-import { homeData } from './home/fixture';
 
-// The switch-off state: every epoch surface must disappear, nothing else.
-// The badge's own clock epoch is set in onMount, which server rendering never runs, so
-// it is covered through liveEpoch below rather than by rendering the badge.
-vi.mock('$lib/epochRewards/config', () => ({ EPOCH_REWARDS_ENABLED: false }));
+// With weekly rewards ended, no epoch surface is left on the home page or in the header.
+const homeData: HomeData = {
+	page: 'dashboard',
+	chrome: 'hero',
+	markets: Promise.resolve({
+		state: 'ready',
+		value: { rows: [], volume24h: null, liquidity: null, asOf: '2026-10-25T02:38:45Z' }
+	}),
+	onlineStake: Promise.resolve({
+		state: 'ready',
+		value: [{ date: '2026-10-25', stake: 725200000 }]
+	}),
+	price: Promise.resolve({
+		state: 'ready',
+		value: { price: 0.000127, change24h: -1.01, mcap: 265986 }
+	}),
+	onlineCount: Promise.resolve({ state: 'ready', value: 152 })
+};
 const { live, ready } = vi.hoisted(() => {
 	const minute = 60_000;
 	const live: ChainStatus = {
@@ -43,12 +55,6 @@ test('the home layout passes no epoch to the header badge', () => {
 	expect(html).not.toContain('Epoch');
 });
 
-test('the header, the live clock and the home page get no epoch', () => {
-	expect(headerEpoch(ready)).toBeUndefined();
-	expect(epochHomeData(homeData(true))).toBeNull();
-	expect(liveEpoch(new Date('2026-10-25T02:38:00Z'))).toBeUndefined();
-});
-
 test('the home load skips every epoch read and returns no epoch fields', async () => {
 	const fetcher = vi.fn<typeof fetch>(async (input) => {
 		const url = String(input);
@@ -68,7 +74,6 @@ test('the home load skips every epoch read and returns no epoch fields', async (
 	);
 	const urls = fetcher.mock.calls.map(([url]) => String(url));
 	expect(urls).not.toContain(config.proposalApiBaseUrl);
-	expect(urls.filter((url) => url.includes('?start') || url.includes('/api/epochs'))).toEqual([]);
 	expect(urls).toEqual([
 		`${config.proposalApiBaseUrl}?action=online-stake-history`,
 		'/api/markets?token=VOI',
@@ -95,10 +100,7 @@ test('the home load skips every epoch read and returns no epoch fields', async (
 });
 
 test('the home page shows the non-epoch tiles and cards, with no empty slot left behind', () => {
-	const html = render(Page, { props: { data: homeData(false) } }).body.replace(
-		/<!--[\s\S]*?-->/g,
-		''
-	);
+	const html = render(Page, { props: { data: homeData } }).body.replace(/<!--[\s\S]*?-->/g, '');
 	expect(html.match(/<h1\b/g)).toHaveLength(1);
 	expect(html).toContain('role="search"');
 	for (const text of ['Online stake', 'Online accounts', 'VOI price']) expect(html).toContain(text);

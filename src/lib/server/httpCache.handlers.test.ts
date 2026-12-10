@@ -35,7 +35,6 @@ import { GET as poolGET } from '../../routes/api/pool-analytics/+server';
 import { GET as infoGET } from '../../routes/api/token-info/+server';
 import { GET as mediumGET } from '../../routes/api/medium-posts/+server';
 import { GET as relayGET } from '../../routes/api/relay-rewards/+server';
-import { GET as epochsGET } from '../../routes/api/epochs/+server';
 
 const minuteCache = 'public, max-age=0, s-maxage=60, stale-while-revalidate=300';
 const analyticsCache = 'public, max-age=0, s-maxage=120, stale-while-revalidate=600';
@@ -633,64 +632,6 @@ describe('TASK-29 hourly cache exclusions', () => {
 		expect(response.status).toBe(200);
 		expect(response.headers.has('Cache-Control')).toBe(false);
 	});
-});
-
-describe('TASK-29 epoch response caching', () => {
-	it.each([null, ''])('does not cache an empty current_epoch %j', async (current_epoch) => {
-		vi.stubGlobal(
-			'fetch',
-			vi
-				.fn()
-				.mockResolvedValueOnce(Response.json({ epochs: [], current_epoch: '42' }))
-				.mockResolvedValueOnce(Response.json({ epochs: [], current_epoch }))
-		);
-		const complete = await epochsGET(event('/api/epochs'));
-		expect(complete.status).toBe(200);
-		expect(await complete.json()).toEqual({ epochs: [], current_epoch: 42 });
-		expect(complete.headers.get('Cache-Control')).toBe(
-			'public, max-age=0, s-maxage=300, stale-while-revalidate=3600'
-		);
-
-		const response = await epochsGET(event('/api/epochs'));
-		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ epochs: [], current_epoch: 0 });
-		expect(response.headers.has('Cache-Control')).toBe(false);
-	});
-
-	it.each([
-		{ current_epoch: 1 },
-		{ epochs: {}, current_epoch: 1 },
-		{ epochs: [], current_epoch: 'invalid' },
-		{ epochs: [], current_epoch: 'Infinity' }
-	])('does not cache incomplete epoch data %j', async (data) => {
-		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(data)));
-		const response = await epochsGET(event('/api/epochs'));
-		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({
-			epochs: [],
-			current_epoch: Number.isFinite(Number(data.current_epoch)) ? Number(data.current_epoch) : null
-		});
-		expect(response.headers.has('Cache-Control')).toBe(false);
-	});
-
-	it.each([false, true])(
-		'does not cache an upstream error carried in a 200 body (error=%s)',
-		async (error) => {
-			vi.stubGlobal(
-				'fetch',
-				vi
-					.fn()
-					.mockResolvedValue(
-						Response.json(error ? { error: 'upstream failure' } : { epochs: [], current_epoch: 1 })
-					)
-			);
-			const response = await epochsGET(event('/api/epochs'));
-			expect(response.status).toBe(200);
-			expect(response.headers.get('Cache-Control')).toBe(
-				error ? null : 'public, max-age=0, s-maxage=300, stale-while-revalidate=3600'
-			);
-		}
-	);
 });
 
 describe('TASK-29 relay rewards response caching', () => {

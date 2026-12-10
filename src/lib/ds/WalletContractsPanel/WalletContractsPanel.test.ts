@@ -4,7 +4,6 @@ import WalletContractsPanel from './WalletContractsPanel.svelte';
 import { contractFixture, scheduleNow } from '$lib/wallet/contracts.fixtures';
 import type { WalletContract } from '$lib/wallet/summary';
 const props = {
-	current: null,
 	pageAddress: 'OWNER',
 	accountState: { state: 'read-only' as const },
 	state: 'ready' as const,

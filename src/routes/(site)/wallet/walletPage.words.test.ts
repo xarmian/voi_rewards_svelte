@@ -91,7 +91,6 @@ test('all wallet surfaces use account and read-only wording', () => {
 					render(Contracts, {
 						props: {
 							contracts: [contractFixture(1, { owner: 'Y' })],
-							current: null,
 							pageAddress: 'Y',
 							accountState: pageAccountState('Y', entries),
 							state: 'ready',

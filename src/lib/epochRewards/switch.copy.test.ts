@@ -1,6 +1,5 @@
 import { expect, test, vi } from 'vitest';
 import { render } from 'svelte/server';
-vi.mock('$lib/epochRewards/config', () => ({ EPOCH_REWARDS_ENABLED: false }));
 vi.mock('$app/state', () => ({ page: { url: new URL('https://example.test/') } }));
 import {
 	BLOCK_REWARDS_PAUSED_TEXT,

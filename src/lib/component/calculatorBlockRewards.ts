@@ -1,4 +1,3 @@
-import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';
 import { comma, MISSING } from '$lib/ds/format';
 import {
 	BLOCK_REWARD_MAX_MICROVOI,
@@ -99,5 +98,5 @@ export function calculatorBlockRewardInputs(
 export function rateText(year: Forecast, stakeMicroVoi: number): string {
 	const rate = (year.expectedMicroVoi / stakeMicroVoi) * 100;
 	const shown = stakeMicroVoi > 0 && Number.isFinite(rate) ? `${rate.toFixed(2)}%` : MISSING;
-	return `≈ ${shown} a year${EPOCH_REWARDS_ENABLED ? ' while funded' : ''}`;
+	return `≈ ${shown} a year`;
 }

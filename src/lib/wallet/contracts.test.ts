@@ -110,8 +110,6 @@ it('a child route reads and shows that child only and never adds its balance twi
 	const summary = summarizeWallet({
 		owner: child,
 		contracts: [child],
-		current: null,
-		history: [],
 		state: 'ready',
 		now: scheduleNow,
 		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0 }

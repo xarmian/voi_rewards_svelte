@@ -7,7 +7,6 @@ import {
 	validateCustomPrice,
 	validateStake
 } from './calculatorView';
-import { validateNodeCost } from '$lib/epochRewards/calculator/view';
 
 describe('priceLabel', () => {
 	test('a custom price is clearly labelled even when the market fetch failed', () => {
@@ -27,7 +26,6 @@ describe('priceLabel', () => {
 
 for (const [name, validate, message] of [
 	['stake', validateStake, 'Enter a stake of 0 or more.'],
-	['monthly cost', validateNodeCost, 'Enter a monthly cost of 0 or more.'],
 	['custom price', validateCustomPrice, 'Enter a price of 0 or more.']
 ] as const) {
 	describe(`${name} validation`, () => {
@@ -49,19 +47,9 @@ test('price freshness uses only a real timestamp and becomes stale after fifteen
 	expect(isPriceStale(new Date(now.getTime() - PRICE_STALE_MS - 1), now)).toBe(true);
 });
 
-// The calculator's markup is split between the component and the epoch module's slots.
-const source = [
-	'./CalculatorComponent.svelte',
-	'../epochRewards/calculator/EpochEstimate.svelte',
-	'../epochRewards/calculator/EpochSchedule.svelte',
-	'../epochRewards/calculator/EpochNodeCost.svelte'
-]
-	.map((path) => readFileSync(new URL(path, import.meta.url), 'utf8'))
-	.join('\n');
-test('shared calculator uses the design system, original model and view helpers', () => {
-	for (const module of ['$lib/epochRewards/calculator/model', './calculatorView']) {
-		expect(source).toContain(`from '${module}'`);
-	}
+const source = readFileSync(new URL('./CalculatorComponent.svelte', import.meta.url), 'utf8');
+test('shared calculator uses the design system and view helpers', () => {
+	expect(source).toContain(`from './calculatorView'`);
 	expect(source).toMatch(/from '\$lib\/ds\/\w+'/);
 	expect(source).toMatch(/export let walletAddress\b/);
 	for (const prop of ['childAccounts', 'primaryAccountInfo']) {
@@ -85,17 +73,5 @@ test('calculator removes recommendations, legacy palette and whole-component loa
 	]) {
 		expect(source).not.toContain(text);
 	}
-	expect(source).toContain('loadData');
 	expect(source).toContain('Your price');
-});
-
-test('the component delegates the break-even tile and button condition to the pure helper', () => {
-	expect(source).toMatch(/shownBreakEven\s*=\s*\$derived\(\s*breakEvenTile\(/);
-	for (const field of ['value', 'unit', 'detail']) {
-		expect(source).toContain(`${field}={shownBreakEven.${field}}`);
-	}
-	expect(source).toContain('{#if shownBreakEven.showUseButton}');
-	expect(source).not.toMatch(/figures\.breakEven\s*&&\s*estimate/);
-	expect(source).not.toContain('estimate.profitabilityThreshold.toLocaleString()');
-	expect(source).not.toContain('formatUSD(estimate.profitabilityThreshold * effectivePrice)');
 });

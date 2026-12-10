@@ -1,4 +1,3 @@
-import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';
 import faqDataRaw from '$lib/faqData.json';
 
 export interface FAQItem {
@@ -11,5 +10,5 @@ export interface FAQItem {
 }
 
 export const faqData: FAQItem[] = faqDataRaw
-	.map(({ realtime, ...base }) => ({ ...base, ...(!EPOCH_REWARDS_ENABLED && realtime) }))
+	.map(({ realtime, ...base }) => ({ ...base, ...realtime }))
 	.sort((a, b) => a.sort - b.sort);

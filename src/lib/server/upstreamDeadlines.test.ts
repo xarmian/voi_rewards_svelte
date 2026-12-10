@@ -6,7 +6,6 @@ vi.mock('$lib/server/supabase', () => ({ supabasePrivateClient: mocks }));
 vi.mock('$lib/utils/voi', () => ({ fetchCirculatingSupply: mocks.supply }));
 
 import { GET as markets } from '../../routes/api/markets/+server';
-import { GET as epochs } from '../../routes/api/epochs/+server';
 import { GET as medium } from '../../routes/api/medium-posts/+server';
 import { GET as mimir } from '../../routes/api/mimir/+server';
 import { GET as supply } from '../../routes/api/token-supply/+server';
@@ -153,16 +152,13 @@ it.each([
 	}
 );
 
-it.each([
-	['epochs', epochs, '/api/epochs', 5000, 500],
-	['medium', medium, '/api/medium-posts', 3000, 200]
-] as const)(
+it.each([['medium', medium, '/api/medium-posts', 3000, 200]] as const)(
 	'%s bounds stalled headers AND bodies even when abort is ignored',
 	async (_, handler, path, timeout, status) => {
 		for (const stage of ['headers', 'body']) {
 			const upstream = Response.json({});
 			const body = vi.fn(() => new Promise<never>(() => {}));
-			vi.spyOn(upstream, path.includes('epochs') ? 'json' : 'text').mockImplementation(body);
+			vi.spyOn(upstream, 'text').mockImplementation(body);
 			const fetcher = vi
 				.fn<typeof fetch>()
 				.mockImplementation(() =>
@@ -181,9 +177,7 @@ it.each([
 			await pending;
 			expect(response!.status).toBe(status);
 			expect(response!.headers.has('cache-control')).toBe(false);
-			expect(await response!.json()).toEqual(
-				status === 500 ? { error: 'Failed to fetch epoch data' } : []
-			);
+			expect(await response!.json()).toEqual([]);
 			expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true);
 		}
 	}

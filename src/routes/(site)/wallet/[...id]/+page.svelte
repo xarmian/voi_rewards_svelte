@@ -165,8 +165,6 @@
 			contracts: viewContracts,
 			contractSet: knownContractSet,
 			ownerLookup,
-			current: snapshot?.current ?? null,
-			history: snapshot?.history ?? [],
 			state: dataState,
 			now,
 			tokens: snapshot?.tokens,
@@ -475,9 +473,6 @@
 					<WalletOverview
 						{summary}
 						contracts={viewContracts}
-						current={snapshot?.current ?? null}
-						historyState={snapshot?.historyState ?? 'loading'}
-						price={snapshot?.price ?? null}
 						pageAddress={walletId}
 						isContract={!!parentWalletId}
 						contractId={data.contractId ?? null}
@@ -528,7 +523,6 @@
 				{:else if tabs.current === 'contracts'}
 					<WalletContractsPanel
 						contracts={contractsMatch ? (contractsSnapshot?.contracts ?? []) : []}
-						current={snapshotMatches ? (snapshot?.current ?? null) : null}
 						pageAddress={walletId}
 						{accountState}
 						state={contractsMatch ? contractsLoadState : 'loading'}

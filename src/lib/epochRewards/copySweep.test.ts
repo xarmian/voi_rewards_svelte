@@ -3,7 +3,9 @@ import { readFileSync, existsSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import allowlist from './copyAllowlist.json';
 const entries = allowlist as Record<string, { tag: string; lines: string[] }>;
-test('every reward-copy search hit is reviewed as switched or not applicable', () => {
+// The removed weekly-rewards switch, spelled so this guard is not itself a hit.
+const removedSwitch = ['EPOCH', 'REWARDS', 'ENABLED'].join('_');
+test('every reward-copy search hit is reviewed as real-time only or not applicable', () => {
 	let hits: string[] = [];
 	try {
 		hits = execFileSync(
@@ -42,10 +44,10 @@ test('every reward-copy search hit is reviewed as switched or not applicable', (
 	}
 	expect(unlisted).toEqual([]);
 	for (const [file, entry] of Object.entries(entries)) {
-		expect(['switched', 'n/a']).toContain(entry.tag);
-		if (entry.tag !== 'switched') continue;
+		expect(['realtime', 'n/a']).toContain(entry.tag);
+		if (entry.tag !== 'realtime') continue;
 		if (file.startsWith('static/content/faq/'))
 			expect(existsSync(file.replace('/faq/', '/faq/realtime/'))).toBe(true);
-		else expect(readFileSync(file, 'utf8'), file).toContain('EPOCH_REWARDS_ENABLED');
+		else expect(readFileSync(file, 'utf8'), file).not.toContain(removedSwitch);
 	}
 });

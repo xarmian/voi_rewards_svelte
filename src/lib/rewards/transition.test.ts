@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { epochAt, epochRange } from '$lib/epochRewards/calendar';
 import {
 	REALTIME_ONLY_FROM,
 	transitionPhase,
@@ -15,9 +14,9 @@ import {
 
 describe('real-time rewards transition', () => {
 	it('starts immediately after the final Wednesday-to-Tuesday epoch', () => {
-		const final = epochRange(epochAt(new Date(Date.UTC(2026, 11, 2))));
-		expect(final.start.toISOString()).toBe('2026-12-02T00:00:00.000Z');
-		expect(REALTIME_ONLY_FROM).toBe(final.end.getTime() + 1);
+		// The final epoch ran from 2026-12-02T00:00:00Z to 2026-12-08T23:59:59.999Z.
+		expect(new Date(REALTIME_ONLY_FROM).toISOString()).toBe('2026-12-09T00:00:00.000Z');
+		expect(REALTIME_ONLY_FROM).toBe(Date.parse('2026-12-08T23:59:59.999Z') + 1);
 	});
 	it.each([
 		[-1, 'before'],

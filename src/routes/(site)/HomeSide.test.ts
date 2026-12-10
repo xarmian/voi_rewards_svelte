@@ -97,7 +97,7 @@ test('pending markets never show zero and failed markets offer Retry', () => {
 });
 test('the home side column shows block rewards directly above the latest blocks', () => {
 	const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
-	const column = source.match(/<div class="[^"]*lg:col-span-4[^"]*">([\s\S]*?)<\/div>/)![1];
+	const column = source.match(/<div class="[^"]*lg:col-span-12[^"]*">([\s\S]*?)<\/div>/)![1];
 	const cards = column.match(/<[A-Z]\w*/g);
 	assert.deepEqual(cards?.slice(0, 2), ['<HomeBlockRewards', '<LatestBlocks']);
 	assert.match(column, /<HomeBlockRewards \/>\s*<LatestBlocks \/>/);

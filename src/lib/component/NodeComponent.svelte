@@ -5,9 +5,6 @@
 	import { getAccountInfo, getSupplyInfo } from '$lib/stores/accounts';
 	import type { Account, SupplyInfo } from '$lib/stores/accounts';
 	import { onMount } from 'svelte';
-	import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards';
-	import { loadNodeEpochRewards, projectEpochRewards } from '$lib/epochRewards/client';
-	import type { NodeEpochRewards } from '$lib/epochRewards/client';
 	import RegisterVoteKey from './RegisterVoteKey.svelte';
 	import { connectedWallets } from '$lib/chain/wallet.svelte';
 	import { pageAccountState } from '$lib/chain/signerGate';
@@ -33,11 +30,7 @@
 	$: expectedBlocksPerDay = 0;
 	$: expectedBlocksPerWeek = 0;
 	$: expectedBlocksPerMonth = 0;
-	$: estimatedRewardsPerDay = 0;
-	$: estimatedRewardsPerWeek = 0;
-	$: estimatedRewardsPerMonth = 0;
 
-	let nodeEpoch: NodeEpochRewards = { rewardStake: 0, epochRewards: [] };
 	let nodeRequestId = 0;
 
 	// TASK-109: browser only. A server render must not write module-level stores or call upstream on every request.
@@ -66,16 +59,6 @@
 				return;
 			}
 
-			if (EPOCH_REWARDS_ENABLED) {
-				const epochResult = await loadNodeEpochRewards(supply, () => requestId !== nodeRequestId);
-				if (requestId !== nodeRequestId) return;
-				if (!epochResult) {
-					consensusError = true;
-					return;
-				}
-				nodeEpoch = epochResult;
-			}
-
 			// Get account information with force refresh option
 			const accountResult = await getAccountInfo(requested, forceRefresh);
 			if (requestId !== nodeRequestId) return;
@@ -90,18 +73,6 @@
 			expectedBlocksPerDay = calculateExpectedBlocks(1);
 			expectedBlocksPerWeek = calculateExpectedBlocks(7);
 			expectedBlocksPerMonth = calculateExpectedBlocks(30);
-
-			// Calculate estimated rewards using epoch rewards
-			if (EPOCH_REWARDS_ENABLED)
-				({
-					perDay: estimatedRewardsPerDay,
-					perWeek: estimatedRewardsPerWeek,
-					perMonth: estimatedRewardsPerMonth
-				} = projectEpochRewards({
-					onlineMoney: Number(supply?.['online-money']),
-					balance,
-					...nodeEpoch
-				}));
 		} catch (error) {
 			if (requestId !== nodeRequestId) return;
 			consensusError = true;
@@ -209,13 +180,6 @@
 						>
 						<span class="text-gray-800 dark:text-gray-200 flex flex-col items-end">
 							{expectedBlocksPerDay.toLocaleString(undefined, { maximumFractionDigits: 1 })}
-							{#if EPOCH_REWARDS_ENABLED}
-								<span class="text-gray-600 dark:text-gray-400 ml-2">
-									~{estimatedRewardsPerDay.toLocaleString(undefined, {
-										maximumFractionDigits: 2
-									})} VOI
-								</span>
-							{/if}
 						</span>
 					</p>
 					<p
@@ -226,14 +190,6 @@
 						>
 						<span class="text-gray-800 dark:text-gray-200 flex flex-col items-end">
 							{expectedBlocksPerWeek.toLocaleString(undefined, { maximumFractionDigits: 1 })}
-							{#if EPOCH_REWARDS_ENABLED}
-								<span class="text-gray-600 dark:text-gray-400 ml-2">
-									~{estimatedRewardsPerWeek.toLocaleString(undefined, {
-										maximumFractionDigits: 2
-									})}
-									VOI
-								</span>
-							{/if}
 						</span>
 					</p>
 					<p class="flex justify-between items-center py-2">
@@ -242,25 +198,8 @@
 						>
 						<span class="text-gray-800 dark:text-gray-200 flex flex-col items-end">
 							{expectedBlocksPerMonth.toLocaleString(undefined, { maximumFractionDigits: 1 })}
-							{#if EPOCH_REWARDS_ENABLED}
-								<span class="text-gray-600 dark:text-gray-400 ml-2">
-									~{estimatedRewardsPerMonth.toLocaleString(undefined, {
-										maximumFractionDigits: 2
-									})} VOI
-								</span>
-							{/if}
 						</span>
 					</p>
-					{#if EPOCH_REWARDS_ENABLED}
-						<p
-							class="justify-between items-center py-2 border-t border-gray-200 dark:border-gray-700"
-						>
-							<span class="font-medium text-gray-600 dark:text-gray-400">Approx APR:</span>
-							<span class="text-gray-800 dark:text-gray-200"
-								>{((estimatedRewardsPerWeek / balance) * 1e6 * 52 * 100).toFixed(2)}%</span
-							>
-						</p>
-					{/if}
 				</div>
 			{/if}
 		</div>

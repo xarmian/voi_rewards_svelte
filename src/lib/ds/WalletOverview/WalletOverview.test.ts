@@ -34,8 +34,6 @@ it.each([0, 1, 2])('leaves %i empty contracts out of the health ring', (emptyCou
 	const summary = summarizeWallet({
 		owner: null,
 		contracts,
-		current: null,
-		history: [],
 		state: 'ready',
 		now
 	});
@@ -43,7 +41,6 @@ it.each([0, 1, 2])('leaves %i empty contracts out of the health ring', (emptyCou
 		props: {
 			summary,
 			contracts,
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			now
@@ -64,8 +61,6 @@ it('server-renders the complete Overview skeleton without claiming zero balances
 	const summary = summarizeWallet({
 		owner: null,
 		contracts: [],
-		current: null,
-		history: [],
 		state: 'loading',
 		now: 0
 	});
@@ -73,7 +68,6 @@ it('server-renders the complete Overview skeleton without claiming zero balances
 		props: {
 			summary,
 			contracts: [],
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			now: 0
@@ -90,8 +84,6 @@ it('renders Holdings, Lock contracts, and Next unlocks in DOM order', () => {
 	const summary = summarizeWallet({
 		owner: null,
 		contracts: [],
-		current: null,
-		history: [],
 		state: 'loading',
 		now: 0
 	});
@@ -99,7 +91,6 @@ it('renders Holdings, Lock contracts, and Next unlocks in DOM order', () => {
 		props: {
 			summary,
 			contracts: [],
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			now: 0
@@ -130,8 +121,6 @@ it.each([
 	const summary = summarizeWallet({
 		owner: null,
 		contracts,
-		current: null,
-		history: [],
 		state: 'ready',
 		now: 0
 	});
@@ -140,7 +129,6 @@ it.each([
 		props: {
 			summary,
 			contracts,
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			now: 0
@@ -173,8 +161,6 @@ it.each([
 	const summary = summarizeWallet({
 		owner: null,
 		contracts,
-		current: null,
-		history: [],
 		state: 'ready',
 		now: 0
 	});
@@ -182,7 +168,6 @@ it.each([
 		props: {
 			summary,
 			contracts,
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: pageAccountState('OWNER', [{ address, app: 'kibisis' }]),
 			now: 0
@@ -214,8 +199,6 @@ it.each([
 	const summary = summarizeWallet({
 		owner: null,
 		contracts,
-		current: null,
-		history: [],
 		state: 'ready',
 		now: 0
 	});
@@ -223,7 +206,6 @@ it.each([
 		props: {
 			summary,
 			contracts,
-			current: null,
 			pageAddress: 'OWNER',
 			accountState:
 				state === 'yours'
@@ -250,8 +232,6 @@ it('keeps the owner liquid balance visible while contract holdings are unavailab
 		},
 		contracts: [],
 		contractSet: 'unavailable',
-		current: null,
-		history: [],
 		state: 'ready',
 		now: 0
 	});
@@ -259,7 +239,6 @@ it('keeps the owner liquid balance visible while contract holdings are unavailab
 		props: {
 			summary,
 			contracts: [],
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			now: 0
@@ -276,8 +255,6 @@ it('does not print a liquid balance on a contract route while holdings are unava
 		owner: null,
 		contracts: [],
 		contractSet: 'unavailable',
-		current: null,
-		history: [],
 		state: 'ready',
 		now: 0
 	});
@@ -286,7 +263,6 @@ it('does not print a liquid balance on a contract route while holdings are unava
 		props: {
 			summary,
 			contracts: [],
-			current: null,
 			pageAddress: 'CONTRACT',
 			accountState: { state: 'read-only' },
 			now: 0
@@ -304,14 +280,11 @@ it('renders a Block rewards card after Next unlocks, with an unknown status when
 				summary: summarizeWallet({
 					owner: null,
 					contracts: [],
-					current: null,
-					history: [],
 					state: 'ready',
 					ownerLookup,
 					now: 0
 				}),
 				contracts: [],
-				current: null,
 				pageAddress: 'OWNER',
 				accountState: { state: 'read-only' },
 				now: 0
@@ -372,13 +345,10 @@ describe('node health eligibility and heartbeat', () => {
 				summary: summarizeWallet({
 					owner,
 					contracts,
-					current: null,
-					history: [],
 					state: 'ready',
 					now: NOW
 				}),
 				contracts,
-				current: null,
 				pageAddress: 'OWNER',
 				accountState:
 					state === 'yours'

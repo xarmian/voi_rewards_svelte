@@ -16,14 +16,9 @@
 	import type { DataState } from '../types';
 	import { createReadSource } from '$lib/wallet/read';
 	import { createRewardsState, loadRewardAccount } from '$lib/wallet/rewards';
-	import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards';
-	import {
-		createEpochRewardsState,
-		epochRewardReaders,
-		loadPayouts,
-		type EpochRewardsState
-	} from '$lib/epochRewards/client';
-	import { WalletEpochPayouts, WalletEpochRewards } from '$lib/epochRewards/components';
+	import { loadPayouts, type Payouts } from '$lib/epochRewards/client';
+	import { WalletEpochPayouts } from '$lib/epochRewards/components';
+	import type { Source } from '$lib/wallet/read';
 	import {
 		BLOCK_REWARD_LAG_ALERT_ROUNDS,
 		loadBlockRewardFunding,
@@ -89,27 +84,16 @@
 	let clock = $state(new Date());
 	let at = $derived(now ?? clock);
 	let sources = $state(createRewardsState());
-	// The epoch sources and their readers, or null when epoch rewards are off.
-	const epoch = EPOCH_REWARDS_ENABLED ? createEpochRewardsState() : null;
-	const epochReaders = epochRewardReaders(epoch);
-	let pastPayouts: Pick<EpochRewardsState, 'payouts'> = $state({ payouts: { state: 'loading' } });
+	let pastPayouts: { payouts: Source<Payouts> } = $state({ payouts: { state: 'loading' } });
 	// Retries swap alerts for loading states or clear them; this stable region keeps focus in place.
 	let blockRegion: HTMLDivElement | undefined = $state();
-	// Today's start order: epochs, payouts, account, eligible, supply.
+	// Today's start order: payouts, account.
 	const readers = {
-		...(epochReaders && { epochs: epochReaders.epochs }),
-		payouts:
-			epochReaders?.payouts ??
-			createReadSource(loadPayouts, (result) => (pastPayouts.payouts = result)),
-		account: createReadSource(loadRewardAccount, (result) => (sources.account = result)),
-		...(epochReaders && { eligible: epochReaders.eligible }),
-		...(epochReaders && { supply: epochReaders.supply })
+		payouts: createReadSource(loadPayouts, (result) => (pastPayouts.payouts = result)),
+		account: createReadSource(loadRewardAccount, (result) => (sources.account = result))
 	};
 	function retry(source: keyof typeof readers) {
 		return readers[source]?.load(pageAddress, true);
-	}
-	function refresh(address = pageAddress) {
-		for (const reader of Object.values(readers)) void reader?.load(address, true);
 	}
 	$effect(() => {
 		const address = pageAddress;
@@ -352,15 +336,7 @@
 		>{shortAddr(row.txid)}<span class="sr-only"> (opens in a new tab)</span></a
 	>{/snippet}
 <div class="min-w-0 space-y-5 [overflow-wrap:anywhere]">
-	{#if epoch}<WalletEpochRewards
-			{epoch}
-			account={sources.account}
-			{pageAddress}
-			{at}
-			{retry}
-			onrefresh={() => refresh()}
-		/>{/if}
-	<WalletEpochPayouts epoch={epoch ?? pastPayouts} {at} {retry} />
+	<WalletEpochPayouts epoch={pastPayouts} {at} {retry} />
 	<Card title={REALTIME_BLOCK_REWARDS_TITLE}>
 		{#snippet actions()}<div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
 				<RealtimeTestingBadge /><Button variant="soft" onclick={() => refreshBlock()}

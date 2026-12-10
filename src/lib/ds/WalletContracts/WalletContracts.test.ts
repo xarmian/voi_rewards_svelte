@@ -35,7 +35,6 @@ it('full mode keeps retained contract rows visible and busy during a refresh', (
 	const html = render(WalletContracts, {
 		props: {
 			contracts,
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			state: 'loading',
@@ -50,7 +49,6 @@ it('full mode keeps seven skeleton bars for an initially empty loading list', ()
 	const html = render(WalletContracts, {
 		props: {
 			contracts: [],
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			state: 'loading',
@@ -63,7 +61,6 @@ it('overview loading keeps the DataTable placeholders instead of retained contra
 	const html = render(WalletContracts, {
 		props: {
 			contracts,
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			state: 'loading',
@@ -81,7 +78,6 @@ it('TASK-164: every displayed contract address is a read-only wallet link', () =
 	const html = render(WalletContracts, {
 		props: {
 			contracts,
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			state: 'ready'
@@ -103,7 +99,6 @@ it.each([
 		const html = render(WalletContracts, {
 			props: {
 				contracts,
-				current: null,
 				pageAddress,
 				accountState: pageAccountState(pageAddress, selected ? [selected] : []),
 				state: 'ready'
@@ -139,7 +134,6 @@ it('mixed ownership keeps the authorized row menu and suppresses the foreign row
 	const html = render(WalletContracts, {
 		props: {
 			contracts: mixed,
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: pageAccountState('OWNER', [{ address: 'OWNER', app: 'kibisis' }]),
 			state: 'ready'
@@ -156,7 +150,6 @@ it.each(['loading', 'error', 'missing details'] as const)(
 			props: {
 				contracts:
 					condition === 'missing details' ? [{ ...contracts[0], details: null }] : contracts,
-				current: null,
 				pageAddress: 'OWNER',
 				accountState: pageAccountState('OWNER', [{ address: 'OWNER', app: 'kibisis' }]),
 				state: condition === 'missing details' ? 'ready' : condition
@@ -266,7 +259,6 @@ it.each(['overview', 'full'] as const)(
 		const html = render(WalletContracts, {
 			props: {
 				contracts: [contractFixture(), { ...contractFixture(2), details: null }],
-				current: null,
 				pageAddress: 'OWNER',
 				accountState: pageAccountState('OWNER', [{ address: 'OWNER', app: 'kibisis' }]),
 				state: 'ready',
@@ -428,7 +420,6 @@ it('full mode shows every row initially closed with native disclosure and sort b
 	const html = render(WalletContracts, {
 		props: {
 			contracts: rows,
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			state: 'ready',
@@ -508,7 +499,6 @@ it.each([
 	const html = render(WalletContracts, {
 		props: {
 			contracts: [contractFixture()],
-			current: null,
 			pageAddress,
 			accountState: pageAccountState(pageAddress, selected ? [selected] : []),
 			state,
@@ -525,7 +515,6 @@ it.each(['overview', 'full'] as const)(
 		const html = render(WalletContracts, {
 			props: {
 				contracts: [contractFixture()],
-				current: null,
 				pageAddress: 'OWNER',
 				accountState: pageAccountState('OWNER', [{ address: 'OWNER', app: 'kibisis' }]),
 				state: 'stale',
@@ -570,7 +559,6 @@ it('invalid schedule dates stay unavailable without aborting the contract rows',
 		html = render(WalletContracts, {
 			props: {
 				contracts: [contractFixture(1, { nextVestingDate: new Date(NaN) })],
-				current: null,
 				pageAddress: 'OWNER',
 				accountState: { state: 'read-only' },
 				state: 'ready',
@@ -585,7 +573,6 @@ it('small positive withdrawable and scheduled amounts do not round to zero', () 
 	const html = render(WalletContracts, {
 		props: {
 			contracts: [contractFixture(1, { availableForWithdrawal: 1, nextVestingAmount: 1 })],
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			state: 'ready',
@@ -600,7 +587,6 @@ it('does not show a withdrawable total while the contract list is unavailable', 
 	const html = render(WalletContracts, {
 		props: {
 			contracts: [contractFixture(1)],
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			state: 'stale',
@@ -635,7 +621,6 @@ const drawRows = (
 	render(WalletContracts, {
 		props: {
 			contracts: rows,
-			current: null,
 			pageAddress: 'OWNER',
 			accountState:
 				opts.connected === null

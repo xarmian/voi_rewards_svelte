@@ -9,14 +9,8 @@
 	import { chainStatus } from '$lib/stores/chainStatus';
 	import { createNetwork } from '$lib/network/model';
 	import { domain, freshness, status, timeAxis } from '$lib/network/view';
-	import { epochAnalytics, pastEpochAnalytics } from '$lib/epochRewards/client';
-	import {
-		PastWeeklyRewards,
-		EpochAccountsChart,
-		EpochAnalyticsLede,
-		EpochAprChart,
-		StakeSplit
-	} from '$lib/epochRewards/components';
+	import { pastEpochAnalytics } from '$lib/epochRewards/client';
+	import { PastWeeklyRewards } from '$lib/epochRewards/components';
 	import type { DataState } from '$lib/ds/types';
 	import { createReadSource, type Source } from '$lib/wallet/read';
 	import {
@@ -27,12 +21,9 @@
 	import { blockRewardDayRows, blockRewardSummary, shareText } from '$lib/network/blockRewards';
 
 	const model = createNetwork();
-	const epochs = epochAnalytics();
 	const pastEpochs = pastEpochAnalytics();
 	onMount(() => {
-		// The epoch read starts first, as it did when one model held every resource.
-		void epochs?.load();
-		void pastEpochs?.load();
+		void pastEpochs.load();
 		void model.load();
 	});
 	let blockSource: Source<NetworkBlockRewardDay[]> = $state({ state: 'loading' });
@@ -69,9 +60,7 @@
 <svelte:head
 	><title>Network | voirewards</title><meta
 		name="description"
-		content={epochs
-			? 'Voi network rewards, online stake, rewarded accounts, VOI price and transaction activity.'
-			: 'Voi online stake, real-time block rewards, VOI price and transaction activity.'}
+		content="Voi online stake, real-time block rewards, VOI price and transaction activity."
 	/></svelte:head
 >
 
@@ -82,11 +71,9 @@
 			{$chainStatus.round === null ? 'Block unavailable' : `Block ${num($chainStatus.round)}`} · Chain
 			status is context; each resource has its own data time below.
 		</p>
-		{#if epochs}<EpochAnalyticsLede />{/if}
 	</div>
 
-	{#if epochs}<EpochAprChart model={epochs} />{/if}
-	{#if pastEpochs}<PastWeeklyRewards model={pastEpochs} />{/if}
+	<PastWeeklyRewards model={pastEpochs} />
 
 	<ChartFrame
 		title="Online stake"
@@ -132,7 +119,7 @@
 				shareText(r.share),
 				num(r.voi, 2)
 			]),
-			caption: `Daily real-time block rewards paid to block proposers in VOI, last 30 UTC days. Today (UTC) is in progress. Days before real-time block rewards started show 0.${epochs ? ' Epoch rewards are separate and not included.' : ''}`
+			caption: `Daily real-time block rewards paid to block proposers in VOI, last 30 UTC days. Today (UTC) is in progress. Days before real-time block rewards started show 0.`
 		}}
 		x={timeAxis(blockRows)}
 		y={{ domain: domain(blockRows.map((r) => r.voi)), format: compact }}
@@ -146,16 +133,6 @@
 				format={(v) => `${compact(v)} VOI`}
 			/>{/snippet}
 	</ChartFrame>
-
-	{#if epochs}<EpochAccountsChart model={epochs} />{/if}
-
-	{#if epochs}
-		<StakeSplit
-			resource={$epochs?.epochs ?? null}
-			loading={$epochs?.busy ?? true}
-			onretry={() => void epochs.retry()}
-		/>
-	{/if}
 
 	<ChartFrame
 		title="VOI price"

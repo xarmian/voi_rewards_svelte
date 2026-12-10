@@ -8,11 +8,8 @@ import { contractIncentiveOf } from '$lib/chain/keyreg';
 import { getLockContractsByOwner } from '$lib/services/lockvest';
 import { fetchFungibleTokens } from '$lib/services/accounts';
 import { fetchVoiPrice, voiPrice } from '$lib/stores/price';
-import { EPOCH_REWARDS_ENABLED, type WalletEpoch } from '$lib/epochRewards';
-import { getBlacklistBalance, startWalletEpochs } from '$lib/epochRewards/client';
 import { finite } from '$lib/home/headline';
 import type { Account, ContractDetails } from '$lib/types';
-import type { DataState } from '$lib/ds/types';
 import type { WalletAccount, WalletContract, TokenValues } from './summary';
 import { bounded } from './read';
 import { accountEligibility, heartbeatHealth } from './nodeHealth';
@@ -24,10 +21,6 @@ export type WalletSnapshot = {
 	contractSet: 'ready' | 'unavailable';
 	primary: LegacyAccount;
 	children: LegacyAccount[];
-	/** null when epoch rewards are off. */
-	current: WalletEpoch | null;
-	history: WalletEpoch[];
-	historyState: DataState;
 	tokens: TokenValues;
 	price: number | null;
 	asOf: string;
@@ -215,22 +208,17 @@ export async function loadWallet(
 	pageAddress: string,
 	force = false
 ): Promise<WalletSnapshot> {
-	const epochs = EPOCH_REWARDS_ENABLED ? startWalletEpochs(force) : null;
 	const priceRequest = bounded(fetchVoiPrice(force)).catch(() => undefined);
-	const [supply, blacklist, locks, dates] = await Promise.all([
+	const [supply, locks] = await Promise.all([
 		bounded(getSupplyInfo()),
-		// The epoch blacklist is read only on the epoch path; a failed read fails the load below.
-		epochs ? bounded(getBlacklistBalance()).catch(() => null) : 0,
 		bounded(getLockContractsByOwner(ownerAddress)).catch((error) => {
 			console.error('Lockvest lookup failed:', error);
 			return null;
-		}),
-		epochs?.ranges() ?? null
+		})
 	]);
-	if (!supply || blacklist === null || (dates !== null && !dates.length))
-		throw new Error('Wallet network data unavailable');
-	// With epoch rewards on, the stake excludes the blacklist; off, it is algod's online stake.
-	const stake = (supply['online-money'] - blacklist) / 1e6;
+	if (!supply) throw new Error('Wallet network data unavailable');
+	// The stake is algod's online stake.
+	const stake = supply['online-money'] / 1e6;
 	// Heartbeat staleness needs total online stake: algod's onlineMoney, already in the supply read.
 	const onlineStake = finite(supply['online-money']);
 	async function readAccount(address: string, contractId = 0): Promise<WalletAccount> {
@@ -262,10 +250,9 @@ export async function loadWallet(
 			}
 		};
 	}
-	const [owner, children, live] = await Promise.all([
+	const [owner, children] = await Promise.all([
 		readAccount(ownerAddress),
-		Promise.all((locks ?? []).map((lock) => readAccount(lock.contractAddress, lock.contractId))),
-		dates && epochs ? epochs.live(dates, stake) : null
+		Promise.all((locks ?? []).map((lock) => readAccount(lock.contractAddress, lock.contractId)))
 	]);
 	const contracts = await Promise.all(
 		children.map(async (account): Promise<WalletContract> => {
@@ -283,7 +270,6 @@ export async function loadWallet(
 			? contracts
 			: contracts.filter((contract) => contract.address === pageAddress);
 	if (!viewOwner && !viewContracts.length) throw new Error('Contract account unavailable');
-	const history = dates && epochs ? await epochs.history(dates) : null;
 	await priceRequest;
 	const quote = get(voiPrice);
 	const price = !quote.error && quote.price > 0 ? quote.price : null;
@@ -296,12 +282,9 @@ export async function loadWallet(
 		children: children
 			.map((account) => legacy(account, stake))
 			.sort((a, b) => b.balance - a.balance),
-		current: live?.value ?? null,
-		history: history?.history ?? [],
-		historyState: history?.state ?? 'ready',
 		tokens,
 		price,
-		// With epoch rewards off there are no epoch rows to date the data: it is as of this load.
-		asOf: live?.asOf ?? new Date().toISOString()
+		// The data is as of this load.
+		asOf: new Date().toISOString()
 	};
 }

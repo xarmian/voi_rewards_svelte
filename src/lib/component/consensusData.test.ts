@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { createContext, runInContext } from 'node:vm';
 import ts from 'typescript';
-import { projectEpochRewards } from '$lib/epochRewards/node';
 
 // Exercise the component scripts with controlled dependencies, without a browser or live APIs.
 function componentScript(name: string, dependencies: Record<string, unknown>) {
@@ -32,32 +31,15 @@ function componentScript(name: string, dependencies: Record<string, unknown>) {
 }
 
 const supply = { 'online-money': 1_000_000 };
-const epochRewards = { rewardStake: 1_000_000, epochRewards: [10] };
 
-test('node reports no epoch rewards as an error and stops loading', async () => {
-	const run = componentScript('NodeComponent', {
-		EPOCH_REWARDS_ENABLED: true,
-		getSupplyInfo: async () => supply,
-		loadNodeEpochRewards: async () => null,
-		projectEpochRewards,
-		getAccountInfo: async () => ({ amount: 100 })
-	});
-	await run('walletId = "A"; fetchNodeData()');
-	assert.equal(run('loading'), false);
-	assert.equal(run('consensusError'), true);
-});
-
-test('node reports a failed epoch read as an error, logs it and stops loading', async () => {
+test('node reports a failed read as an error, logs it and stops loading', async () => {
 	const logged: unknown[][] = [];
 	const run = componentScript('NodeComponent', {
 		console: { log() {}, error: (...args: unknown[]) => void logged.push(args) },
-		EPOCH_REWARDS_ENABLED: true,
 		getSupplyInfo: async () => supply,
-		loadNodeEpochRewards: async () => {
-			throw new Error('proposers API down');
-		},
-		projectEpochRewards,
-		getAccountInfo: async () => ({ amount: 100 })
+		getAccountInfo: async () => {
+			throw new Error('algod down');
+		}
 	});
 	await run('walletId = "A"; fetchNodeData()');
 	assert.equal(run('loading'), false);
@@ -66,33 +48,10 @@ test('node reports a failed epoch read as an error, logs it and stops loading', 
 	assert.equal(logged[0][0], 'Failed to fetch node data:');
 });
 
-test('the epoch read sees wallet A as superseded once wallet B starts', async () => {
-	const checks: (() => boolean)[] = [];
-	const run = componentScript('NodeComponent', {
-		EPOCH_REWARDS_ENABLED: true,
-		getSupplyInfo: async () => supply,
-		loadNodeEpochRewards: async (_supply: unknown, stale: () => boolean) => {
-			checks.push(stale);
-			return epochRewards;
-		},
-		projectEpochRewards,
-		getAccountInfo: async () => ({ amount: 100 })
-	});
-	await run('walletId = "A"; fetchNodeData()');
-	assert.equal(checks.length, 1);
-	assert.equal(checks[0](), false);
-	await run('walletId = "B"; fetchNodeData()');
-	assert.equal(checks[0](), true);
-	assert.equal(checks[1](), false);
-});
-
 test('fetchNodeData never calls getConsensusInfo', async () => {
 	let consensusCalls = 0;
 	const run = componentScript('NodeComponent', {
-		EPOCH_REWARDS_ENABLED: true,
 		getSupplyInfo: async () => supply,
-		loadNodeEpochRewards: async () => epochRewards,
-		projectEpochRewards,
 		getAccountInfo: async () => ({ amount: 100 }),
 		getConsensusInfo: async () => {
 			consensusCalls++;
@@ -106,7 +65,7 @@ test('fetchNodeData never calls getConsensusInfo', async () => {
 	assert.equal(run('balance'), 100);
 });
 
-const stages = ['supply', 'epochRewards', 'account'] as const;
+const stages = ['supply', 'account'] as const;
 for (const stage of stages) {
 	for (const fails of [false, true]) {
 		test(`a late wallet A ${stage} ${fails ? 'failure' : 'result'} cannot overwrite wallet B`, async () => {
@@ -122,10 +81,7 @@ for (const stage of stages) {
 				return Promise.resolve(value);
 			};
 			const run = componentScript('NodeComponent', {
-				EPOCH_REWARDS_ENABLED: true,
 				getSupplyInfo: () => result('supply', supply),
-				loadNodeEpochRewards: () => result('epochRewards', epochRewards),
-				projectEpochRewards,
 				getAccountInfo: (wallet: string) =>
 					result('account', { amount: wallet === 'B' ? 200 : 100 })
 			});
@@ -137,7 +93,6 @@ for (const stage of stages) {
 				pending.resolve(
 					{
 						supply,
-						epochRewards,
 						account: { amount: 100 }
 					}[stage]
 				);

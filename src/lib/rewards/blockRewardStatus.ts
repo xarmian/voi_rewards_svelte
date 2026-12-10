@@ -1,4 +1,3 @@
-import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';
 import {
 	BALANCE_LOOKBACK_ROUNDS,
 	BLOCK_REWARD_MAX_MICROVOI,
@@ -41,9 +40,8 @@ export const BLOCK_REWARD_STATUS_TEXT: Record<BlockRewardReason | 'registered', 
 	'keys-expired': 'Participation keys expired.',
 	'below-range': `Balance below ${voi(BLOCK_REWARD_MIN_MICROVOI)} VOI: no real-time block rewards while outside this range.`,
 	'above-range': `Balance above ${voi(BLOCK_REWARD_MAX_MICROVOI)} VOI: no real-time block rewards while outside this range.`,
-	contract: EPOCH_REWARDS_ENABLED
-		? "This contract's program can't register for real-time block rewards yet. Epoch rewards continue until it is upgraded."
-		: "This contract's program can't register for real-time block rewards, so it earns no rewards until it is upgraded."
+	contract:
+		"This contract's program can't register for real-time block rewards, so it earns no rewards until it is upgraded."
 };
 /** Short reason labels for tight layouts; the full text stays reachable beside them. */
 export const BLOCK_REWARD_REASON_SHORT: Record<BlockRewardReason, string> = {
@@ -57,9 +55,8 @@ export const BLOCK_REWARD_REASON_SHORT: Record<BlockRewardReason, string> = {
 };
 export const BLOCK_REWARD_NOT_REGISTERED_TEXT = 'Not registered for real-time block rewards';
 export const BLOCK_REWARD_LOOKBACK_NOTE = `Changes take effect after about ${BALANCE_LOOKBACK_ROUNDS} rounds (~15 minutes).`;
-export const BLOCK_REWARDS_PAUSED_TEXT = EPOCH_REWARDS_ENABLED
-	? 'Real-time block rewards are paused while they are in testing. Epoch rewards continue until testing is complete.'
-	: 'Real-time block rewards are paused until the fee sink is refilled.';
+export const BLOCK_REWARDS_PAUSED_TEXT =
+	'Real-time block rewards are paused until the fee sink is refilled.';
 export const BLOCK_REWARDS_UNKNOWN_TEXT = 'Real-time block reward status unavailable';
 
 const big = (value: bigint | number) => (typeof value === 'bigint' ? value : BigInt(value));

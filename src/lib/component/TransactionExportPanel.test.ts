@@ -23,7 +23,6 @@ import * as inlineAlert from '$lib/ds/InlineAlert';
 import * as statusPill from '$lib/ds/StatusPill';
 import * as rewards from '$lib/chain/rewardSenders';
 import * as labels from '$lib/rewards/blockRewardLabels';
-import * as epochConfig from '$lib/epochRewards/config';
 import * as options from '$lib/wallet/transactionExport';
 import * as staking from '$lib/wallet/stakingContracts';
 import * as csv from '$lib/wallet/transactionCsv';
@@ -195,7 +194,6 @@ function renderSelection(
 		'$lib/ds/StatusPill': statusPill,
 		'$lib/chain/rewardSenders': rewards,
 		'$lib/rewards/blockRewardLabels': labels,
-		'$lib/epochRewards/config': epochConfig,
 		'$lib/wallet/transactionExport': options,
 		'$lib/wallet/stakingContracts': staking,
 		'$lib/wallet/transactionCsv': csv,
