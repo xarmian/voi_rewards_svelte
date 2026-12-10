@@ -10,6 +10,7 @@ import {
 	createBlockRewardsState,
 	historyTotals,
 	lagMinutes,
+	lastDays,
 	mergeBlockRewards,
 	morePagesAvailable,
 	nextRewardStep,
@@ -53,9 +54,11 @@ describe('createBlockRewardsState', () => {
 
 describe('historyTotals', () => {
 	const now = new Date('2026-11-07T12:00:00Z');
-	it('totals today, the seven days through today, and every row', () => {
+	it('totals today, the seven days through today, and the 30 days through today', () => {
 		const totals = historyTotals(
 			[
+				// Thirty-one days back: outside the 30-day total.
+				{ day: '2026-10-08', count: 50, amount: 50_000_000 },
 				{ day: '2026-10-09', count: 1, amount: 1_000_000 },
 				{ day: '2026-10-31', count: 4, amount: 10_000_000 },
 				{ day: '2026-11-01', count: 1, amount: 500_000 },
@@ -69,6 +72,11 @@ describe('historyTotals', () => {
 			week: { count: 4, amount: 6_000_000 },
 			month: { count: 9, amount: 17_000_000 }
 		});
+	});
+	it('keeps the rows of the given number of UTC days through today', () => {
+		const rows = ['2026-10-08', '2026-10-09', '2026-11-07'].map((day) => ({ day }));
+		expect(lastDays(rows, now, 30).map((row) => row.day)).toEqual(['2026-10-09', '2026-11-07']);
+		expect(lastDays(rows, now, 1).map((row) => row.day)).toEqual(['2026-11-07']);
 	});
 	it('reports zero when today has no row', () => {
 		expect(historyTotals([{ day: '2026-11-06', count: 3, amount: 9 }], now).today).toEqual({

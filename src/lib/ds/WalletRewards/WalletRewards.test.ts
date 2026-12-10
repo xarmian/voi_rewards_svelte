@@ -568,3 +568,60 @@ describe('Block rewards card', () => {
 		expect(onretrylookup).toHaveBeenCalledTimes(3);
 	});
 });
+
+describe('Real-time block rewards by week', () => {
+	const asOf = Date.parse('2026-11-07T11:59:00Z');
+	const older = { day: '2026-08-20', count: 9, amount: 90_000_000 };
+	const withOlder = () => ({
+		state: 'ready' as const,
+		value: [older, ...blockFixture().daily.value!],
+		asOf
+	});
+	const weekTable = (html: string) => {
+		const body = text(card(html));
+		const start = body.indexOf('Real-time block rewards by week');
+		expect(start).toBeGreaterThan(0);
+		return body.slice(start, body.indexOf('Recent real-time block rewards', start));
+	};
+
+	it('reads 90 days of daily rows once', () => {
+		const source = readFileSync(new URL('./WalletRewards.svelte', import.meta.url), 'utf8');
+		expect(source.match(/loadBlockRewardsDaily\(/g)).toHaveLength(1);
+		expect(source).toContain('loadBlockRewardsDaily(address, 90, force)');
+	});
+
+	it('lists each week newest first, the current week in progress, with VOI and blocks rewarded', () => {
+		const table = weekTable(drawBlock({ daily: withOlder() }));
+		expect(table).toContain('Week');
+		expect(table).toContain('VOI rewarded');
+		expect(table).toContain('Blocks rewarded');
+		const current = table.indexOf('Nov 4 – Nov 10, 2026 (in progress)');
+		const previous = table.indexOf('Oct 28 – Nov 3, 2026');
+		const oldest = table.indexOf('Aug 12 – Aug 18, 2026');
+		expect(current).toBeGreaterThan(0);
+		expect(previous).toBeGreaterThan(current);
+		expect(oldest).toBeGreaterThan(previous);
+		expect(table.match(/\(in progress\)/g)).toHaveLength(1);
+		expect(table.slice(current)).toMatch(/^Nov 4 – Nov 10, 2026 \(in progress\) 2 1 /);
+		expect(table.slice(previous)).toMatch(/^Oct 28 – Nov 3, 2026 14 7 /);
+		expect(table).toMatch(/Aug 19 – Aug 25, 2026 90 9 /);
+		// The week from Aug 5 is only partly inside the 90 days.
+		expect(table).not.toContain('Aug 5 –');
+	});
+
+	it('keeps the 30-day tile, chart and empty line to the last 30 days', () => {
+		const html = card(drawBlock({ daily: withOlder() }));
+		expect(tile(html, 'Last 30 days')).toMatch(/^Last 30 days 17 VOI 9 block rewards /);
+		expect(html).not.toContain('2026-08-20');
+		expect(html).not.toContain('No real-time block rewards returned in the last 30 days');
+		const onlyOlder = drawBlock({ daily: { state: 'ready', value: [older], asOf } });
+		expect(card(onlyOlder)).toContain('No real-time block rewards returned in the last 30 days');
+		expect(weekTable(onlyOlder)).toMatch(/Aug 19 – Aug 25, 2026 90 9 /);
+	});
+
+	it('shows one line, not an empty table, when there are no rewards', () => {
+		const table = weekTable(drawBlock({ daily: { state: 'empty', value: [], asOf } }));
+		expect(table).toContain('No real-time block rewards returned in the last 90 days');
+		expect(table).not.toContain('VOI rewarded');
+	});
+});

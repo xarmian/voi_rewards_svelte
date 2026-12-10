@@ -119,11 +119,13 @@ it.each(['Offline', 'Online'])(
 			'0 VOI',
 			'0 blocks',
 			'All online accounts OK',
-			'Staked online',
 			'4,096 blocks'
 		]) {
 			expect(text).not.toContain(claim);
 		}
+		// The online stake is withheld: without the contracts it would be an undercount.
+		expect(text).toContain('Staked online: Unavailable');
+		expect(text).not.toMatch(/Staked online: (?!Unavailable)/);
 		expect(text).toContain('Node health unavailable');
 		// Each unavailable staking card has an actual retry button.
 		for (const title of ['Node health']) {

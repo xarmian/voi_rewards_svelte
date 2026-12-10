@@ -43,13 +43,21 @@ const utcDate = (now: Date, offset = 0) =>
 		.toISOString()
 		.slice(0, 10);
 
-/** Today's UTC row, the seven UTC days through today, and every returned row. */
+/** The rows of the `days` UTC days through today. */
+export function lastDays<T extends { day: string }>(rows: T[], now: Date, days: number): T[] {
+	const start = utcDate(now, days - 1);
+	const today = utcDate(now);
+	return rows.filter((row) => row.day >= start && row.day <= today);
+}
+
+/** Today's UTC row, the seven UTC days through today, and the 30 UTC days through today. */
 export function historyTotals(
 	rows: BlockRewardDay[],
 	now: Date
 ): { today: Total; week: Total; month: Total } {
 	const today = utcDate(now);
 	const weekStart = utcDate(now, 6);
+	const monthStart = utcDate(now, 29);
 	const sum = (keep: (row: BlockRewardDay) => boolean) =>
 		rows
 			.filter(keep)
@@ -63,7 +71,7 @@ export function historyTotals(
 	return {
 		today: sum((row) => row.day === today),
 		week: sum((row) => row.day >= weekStart && row.day <= today),
-		month: sum(() => true)
+		month: sum((row) => row.day >= monthStart && row.day <= today)
 	};
 }
 

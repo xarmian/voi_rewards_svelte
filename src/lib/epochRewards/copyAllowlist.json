@@ -124,7 +124,7 @@
 		"lines": [
 			"const pastEpochs = pastEpochAnalytics();",
 			"import { pastEpochAnalytics } from '$lib/epochRewards/client';",
-			"import { PastWeeklyRewards } from '$lib/epochRewards/components';",
+			"import { AllocatedVsPaid, PastWeeklyRewards } from '$lib/epochRewards/components';",
 			"void pastEpochs.load();",
 			"<PastWeeklyRewards model={pastEpochs} />"
 		]
@@ -226,7 +226,7 @@
 		"tag": "n/a",
 		"lines": [
 			"{FORECAST_ASSUMPTIONS}{fundingPaused ? ' Forecasts show rewards while funded.' : ''}",
-			"import { loadPayouts, type Payouts } from '$lib/epochRewards/client';",
+			"} from '$lib/epochRewards/client';",
 			"import { WalletEpochPayouts } from '$lib/epochRewards/components';",
 			"<WalletEpochPayouts epoch={pastPayouts} {at} {retry} />"
 		]
