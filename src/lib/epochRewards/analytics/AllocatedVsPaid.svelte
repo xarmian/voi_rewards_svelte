@@ -80,7 +80,7 @@
 			{columns}
 			rows={weeks ?? []}
 			rowKey={(row) => row.id}
-			caption="Allocated and paid VOI by UTC week from Wednesday, newest first. Weeks before December 9, 2026 were paid in full by the weekly distribution. The current week is in progress and has no paid share."
+			caption="Allocated and paid VOI by UTC week from Wednesday, newest first"
 			captionHidden
 			id="allocated-vs-paid"
 			density="compact"

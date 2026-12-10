@@ -186,11 +186,15 @@ it('draws the allocation as an area with the paid lines split at go-live', async
 	expect(plottedEpochs(plots[0].points)).toHaveLength(112);
 	expect(plottedEpochs(plots[1].points)).toEqual(rows.slice(0, 110).map((row) => row.epoch));
 	expect(plottedEpochs(plots[2].points)).toEqual([111]);
-	// The one complete block week is a closed point, which round caps draw as a dot.
+	// The one complete block week has no line to show, so a dot marks it.
 	const lines = [...html.matchAll(/<path d="([^"]*)" fill="none" class="stroke-hi"([^>]*)>/g)];
 	expect(lines).toHaveLength(2);
 	expect(lines[1][1]).toMatch(/^M[\d.]+,[\d.]+Z$/);
-	expect(lines[1][2]).toContain('stroke-linecap="round"');
+	expect(html.match(/<circle\b[^>]*class="fill-hi"/g)).toHaveLength(1);
+	// The allocated label sits above its line and the block rewards label below its point.
+	const labelY = (name: string) =>
+		Number(html.match(new RegExp(`y="([\\d.]+)"[^>]*>[^<]* ${name}</text>`))![1]);
+	expect(labelY('block rewards') - labelY('allocated')).toBeGreaterThan(40);
 	const text = visible(html);
 	expect(text).toContain('M allocated');
 	expect(text).toContain('111k block rewards');
@@ -201,6 +205,7 @@ it('draws the allocation as an area with the paid lines split at go-live', async
 it('explains the go-live week in the summary, annotation, legend and table', async () => {
 	const html = chart({ source: ready, rows: await build(), onretry: () => {} });
 	const text = visible(html);
+	expect(html).not.toContain('class="fill-hi"');
 	expect(html).toContain('>Allocated vs paid · all weeks</h2>');
 	expect(text).toContain(
 		'VOI allocated to each week and VOI paid. Through epoch 110 the weekly distribution paid the whole allocation. Real-time block rewards went live in epoch 111 (the week of December 9, 2026) and pay a set amount per block, so the comparison starts there. Block rewards in epochs 104 to 110 were a test and are not counted.'

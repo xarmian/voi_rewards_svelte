@@ -29,11 +29,13 @@
 	} = $props();
 
 	const shown = $derived(rows ?? []);
-	// The allocation only falls, so its label goes under the line, where it does not cross it.
+	// The allocated label goes above its line and the block rewards label below its own, so the two
+	// stay apart however close the amounts are.
 	const latest = $derived(shown.at(-1));
 	// Two lines, so paid does not join across the switch.
 	const weeklyPaid = $derived(paidPoints(shown, 'weekly'));
 	const blockPaid = $derived(paidPoints(shown, 'block'));
+	const latestPaid = $derived(blockPaid.findLast((point) => Number.isFinite(point.y)));
 	const chartState: DataState = $derived(
 		source.state === 'loading' || source.state === 'error'
 			? source.state
@@ -103,7 +105,7 @@
 		/>
 		{#if latest}<text
 				x={ctx.x(latest.epoch) + ctx.bandwidth / 2 - 6}
-				y={ctx.y(latest.allocated) + 18}
+				y={ctx.y(latest.allocated) - 22}
 				text-anchor="end"
 				paint-order="stroke"
 				stroke-width="4"
@@ -112,12 +114,20 @@
 				font-weight="700">{compact(latest.allocated)} allocated</text
 			>{/if}
 		<LineChart {ctx} points={weeklyPaid} area={false} labelLatest={false} tone="hi" />
-		<LineChart
-			{ctx}
-			points={blockPaid}
-			area={false}
-			tone="hi"
-			format={(value) => `${compact(value)} block rewards`}
-		/>
+		<LineChart {ctx} points={blockPaid} area={false} labelLatest={false} tone="hi" />
+		{#if latestPaid}
+			{@const paidX = ctx.x(latestPaid.x) + ctx.bandwidth / 2}
+			<circle cx={paidX} cy={ctx.y(latestPaid.y)} r="4" class="fill-hi" />
+			<text
+				x={paidX - 6}
+				y={ctx.y(latestPaid.y) + 20}
+				text-anchor="end"
+				paint-order="stroke"
+				stroke-width="4"
+				stroke-linejoin="round"
+				class="num fill-ink stroke-surface text-label"
+				font-weight="700">{compact(latestPaid.y)} block rewards</text
+			>
+		{/if}
 	{/snippet}
 </ChartFrame>
