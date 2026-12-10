@@ -194,7 +194,10 @@ it('server-renders the daily block reward chart as loading after allocated vs pa
 	await model.load();
 	const html = htmlFor(model);
 	const titles = [...html.matchAll(/<h2\b[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
-	expect(titles.indexOf(BLOCK_TITLE)).toBe(titles.indexOf('Allocated vs paid · last 4 weeks') + 1);
+	expect(titles.indexOf(BLOCK_TITLE)).toBe(titles.indexOf('Allocated vs paid · all weeks') + 1);
+	expect(titles.indexOf('Allocated vs paid · all weeks')).toBe(
+		titles.indexOf('Allocated vs paid · last 4 weeks') + 1
+	);
 	const block = section(html, BLOCK_TITLE);
 	expect(block).toContain('aria-busy="true"');
 	expect(block).toContain(`Loading ${BLOCK_TITLE}`);

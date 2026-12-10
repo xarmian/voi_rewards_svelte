@@ -2,6 +2,10 @@ import { getTokensByEpoch } from '$lib/utils';
 
 // Epoch weeks start Wednesday 00:00 UTC; epoch 1 started 2024-10-30.
 export const FIRST_EPOCH = Date.UTC(2024, 9, 30);
+/** Real-time block rewards have paid since this epoch's week. */
+export const FIRST_BLOCK_REWARD_EPOCH = 104;
+/** The last epoch whose allocation was split among accounts; later weeks pay block rewards only. */
+export const LAST_WEEKLY_REWARD_EPOCH = 110;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const monthDay = new Intl.DateTimeFormat('en-US', {
@@ -26,6 +30,35 @@ export function epochRange(epoch: number): { start: Date; end: Date; id: string;
 		id: `${idDate(start)}-${idDate(end)}`,
 		label: `${monthDay.format(start)}${startYear} – ${monthDay.format(end)}, ${end.getUTCFullYear()}`
 	};
+}
+
+export type BlockRewardWeek = {
+	epoch: number;
+	/** The week's UTC date range, e.g. "Dec 2 – Dec 8, 2026". */
+	label: string;
+	/** The current week, still in progress. */
+	inProgress: boolean;
+	/** The weekly allocation was also paid for this week. */
+	weeklyRewards: boolean;
+};
+
+/** Every week with real-time block rewards, newest first: the current one back to the first. */
+export function blockRewardWeeks(now: Date): BlockRewardWeek[] {
+	const current = Math.max(FIRST_BLOCK_REWARD_EPOCH, epochAt(now));
+	return Array.from({ length: current - FIRST_BLOCK_REWARD_EPOCH + 1 }, (_, index) => {
+		const epoch = current - index;
+		return {
+			epoch,
+			label: epochRange(epoch).label,
+			inProgress: index === 0,
+			weeklyRewards: epoch <= LAST_WEEKLY_REWARD_EPOCH
+		};
+	});
+}
+
+/** The week an `epoch` URL parameter names, or the current week when it names none of them. */
+export function chosenWeek(weeks: BlockRewardWeek[], param: string | null): BlockRewardWeek {
+	return weeks.find((week) => String(week.epoch) === param) ?? weeks[0];
 }
 
 export type RewardWeek = {

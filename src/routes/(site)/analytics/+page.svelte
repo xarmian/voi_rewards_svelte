@@ -8,12 +8,18 @@
 	import { createNetwork } from '$lib/network/model';
 	import { domain, freshness, status, timeAxis } from '$lib/network/view';
 	import { pastEpochAnalytics } from '$lib/epochRewards/client';
-	import { AllocatedVsPaid, PastWeeklyRewards } from '$lib/epochRewards/components';
+	import {
+		AllocatedVsPaid,
+		AllocatedVsPaidAllWeeks,
+		PastWeeklyRewards
+	} from '$lib/epochRewards/components';
 	import type { DataState } from '$lib/ds/types';
 	import { createReadSource, type Source } from '$lib/wallet/read';
 	import {
 		loadNetworkBlockRewardsDaily,
-		type NetworkBlockRewardDay
+		loadNetworkBlockRewardsWeekly,
+		type NetworkBlockRewardDay,
+		type NetworkBlockRewardWeek
 	} from '$lib/wallet/blockRewards';
 	import { lastDays } from '$lib/wallet/blockRewardsCard';
 	import { REALTIME_BLOCK_REWARDS_TITLE } from '$lib/rewards/blockRewardLabels';
@@ -33,10 +39,21 @@
 		(_, force) => loadNetworkBlockRewardsDaily(BLOCK_DAYS, force),
 		(result) => (blockSource = result)
 	);
+	let weekSource = $state<Source<NetworkBlockRewardWeek[]>>({ state: 'loading' });
+	// The most weeks the API allows; the source starts at the first week of block rewards.
+	const BLOCK_WEEKS = 104;
+	const weekReader = createReadSource(
+		(_, force) => loadNetworkBlockRewardsWeekly(BLOCK_WEEKS, force),
+		(result) => (weekSource = result)
+	);
 	// Effects do not run on the server, so the server render stays the loading state.
 	$effect(() => {
 		void blockReader.load('network');
-		return () => blockReader.dispose();
+		void weekReader.load('network');
+		return () => {
+			blockReader.dispose();
+			weekReader.dispose();
+		};
 	});
 	const blockRows = $derived(
 		blockRewardDayRows(
@@ -83,6 +100,12 @@
 		source={blockSource}
 		days={BLOCK_DAYS}
 		onretry={() => void blockReader.load('network', true)}
+	/>
+
+	<AllocatedVsPaidAllWeeks
+		source={weekSource}
+		{pastEpochs}
+		onretry={() => void weekReader.load('network', true)}
 	/>
 
 	<ChartFrame

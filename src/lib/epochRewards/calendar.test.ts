@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { getTokensByEpoch } from '$lib/utils';
-import { allocatedVsPaid, epochAt, epochRange, rewardWeeks } from './calendar';
+import {
+	allocatedVsPaid,
+	blockRewardWeeks,
+	chosenWeek,
+	epochAt,
+	epochRange,
+	rewardWeeks
+} from './calendar';
 
 const at = (iso: string) => new Date(iso);
 const day = (date: string, count: number, amount: number) => ({ day: date, count, amount });
@@ -133,4 +140,38 @@ describe('allocatedVsPaid', () => {
 		});
 		expect(rows).toHaveLength(3);
 	});
+});
+
+describe('block reward weeks', () => {
+	const weeks = blockRewardWeeks(new Date('2026-12-10T12:00:00Z'));
+
+	it('lists the current week and every earlier one back to epoch 104', () => {
+		expect(weeks.map((week) => week.epoch)).toEqual([111, 110, 109, 108, 107, 106, 105, 104]);
+		expect(weeks[0]).toEqual({
+			epoch: 111,
+			label: 'Dec 9 – Dec 15, 2026',
+			inProgress: true,
+			weeklyRewards: false
+		});
+		expect(weeks.filter((week) => week.inProgress)).toHaveLength(1);
+		expect(weeks.slice(1).every((week) => week.weeklyRewards)).toBe(true);
+	});
+
+	it('moves to the next week at Wednesday 00:00 UTC', () => {
+		expect(blockRewardWeeks(new Date('2026-12-15T23:59:59.999Z'))[0].epoch).toBe(111);
+		expect(blockRewardWeeks(new Date('2026-12-16T00:00:00Z'))[0].epoch).toBe(112);
+	});
+
+	it('chooses the requested week', () => {
+		expect(chosenWeek(weeks, '104').epoch).toBe(104);
+		expect(chosenWeek(weeks, '110').epoch).toBe(110);
+		expect(chosenWeek(weeks, '111').epoch).toBe(111);
+	});
+
+	it.each([null, '', '103', '112', '0', '-110', '110.5', '0110', ' 110', '1e2', '0x6e', 'latest'])(
+		'falls back to the current week for %j',
+		(param) => {
+			expect(chosenWeek(weeks, param).epoch).toBe(111);
+		}
+	);
 });

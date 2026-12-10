@@ -124,9 +124,13 @@
 		"lines": [
 			"const pastEpochs = pastEpochAnalytics();",
 			"import { pastEpochAnalytics } from '$lib/epochRewards/client';",
-			"import { AllocatedVsPaid, PastWeeklyRewards } from '$lib/epochRewards/components';",
 			"void pastEpochs.load();",
-			"<PastWeeklyRewards model={pastEpochs} />"
+			"<PastWeeklyRewards model={pastEpochs} />",
+			"PastWeeklyRewards",
+			"} from '$lib/epochRewards/components';",
+			"loadNetworkBlockRewardsWeekly,",
+			"(_, force) => loadNetworkBlockRewardsWeekly(BLOCK_WEEKS, force),",
+			"{pastEpochs}"
 		]
 	},
 	"src/lib/utils.ts": {
