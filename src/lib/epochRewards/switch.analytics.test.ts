@@ -26,7 +26,12 @@ vi.mock('$lib/wallet/read', async (original) => {
 		...actual,
 		// The daily block rewards card is ready, so every chart shows its data table.
 		createReadSource: <T>(_: unknown, publish: (result: { state: 'ready'; value: T }) => void) => {
-			publish({ state: 'ready', value: [day('2026-11-05'), day('2026-11-06')] as T });
+			// Thirty-one days through Nov 6; the day chart keeps the last 30 of them.
+			publish({
+				state: 'ready',
+				value: [day('2026-10-07'), day('2026-10-08'), day('2026-11-05'), day('2026-11-06')] as T,
+				asOf: Date.parse('2026-11-06T12:00:00Z')
+			});
 			return { load: async () => {}, dispose: () => {} };
 		}
 	};
@@ -74,6 +79,16 @@ test('the page starts the network reads and only the snapshot for epoch history'
 	expect(urls.filter((url) => url.includes('epoch'))).toEqual(['/data/epoch-history.json']);
 });
 
+test('the page reads 31 days of network block rewards once', () => {
+	const source = readFileSync(
+		new URL('../../routes/(site)/analytics/+page.svelte', import.meta.url),
+		'utf8'
+	);
+	expect(source.match(/loadNetworkBlockRewardsDaily\(/g)).toHaveLength(1);
+	expect(source).toContain('const BLOCK_DAYS = 31;');
+	expect(source).toContain('loadNetworkBlockRewardsDaily(BLOCK_DAYS, force)');
+});
+
 test('the page shows four network charts and a separate past rewards chart', async () => {
 	const fetch = fetcher();
 	const model = createNetwork({ fetch, now: () => now });
@@ -85,6 +100,7 @@ test('the page shows four network charts and a separate past rewards chart', asy
 	const titles = [...html.matchAll(/<h2\b[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
 	expect(titles).toEqual([
 		'Past weekly rewards',
+		'Allocated vs paid · last 4 weeks',
 		'Online stake',
 		'Real-time block rewards by day',
 		'VOI price',
@@ -98,6 +114,13 @@ test('the page shows four network charts and a separate past rewards chart', asy
 	// The daily block rewards caption does not describe ongoing weekly rewards.
 	expect(shown).toContain('Days before real-time block rewards started show 0.');
 	expect(shown).toContain('Past weekly rewards');
+	expect(shown).toContain(
+		'Paid now falls below the allocation because the protocol pays a set amount per block.'
+	);
+	// One 31-day read; the day chart shows only the last 30 UTC days of it.
+	expect(html).toContain('over the last 3 UTC days');
+	expect(html).toContain('2026-10-08');
+	expect(html).not.toContain('2026-10-07');
 	expect(page.head).toContain(
 		'content="Voi online stake, real-time block rewards, VOI price and transaction activity."'
 	);

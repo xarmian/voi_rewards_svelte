@@ -124,7 +124,7 @@
 		"lines": [
 			"const pastEpochs = pastEpochAnalytics();",
 			"import { pastEpochAnalytics } from '$lib/epochRewards/client';",
-			"import { PastWeeklyRewards } from '$lib/epochRewards/components';",
+			"import { AllocatedVsPaid, PastWeeklyRewards } from '$lib/epochRewards/components';",
 			"void pastEpochs.load();",
 			"<PastWeeklyRewards model={pastEpochs} />"
 		]

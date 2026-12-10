@@ -9,13 +9,14 @@
 	import { createNetwork } from '$lib/network/model';
 	import { domain, freshness, status, timeAxis } from '$lib/network/view';
 	import { pastEpochAnalytics } from '$lib/epochRewards/client';
-	import { PastWeeklyRewards } from '$lib/epochRewards/components';
+	import { AllocatedVsPaid, PastWeeklyRewards } from '$lib/epochRewards/components';
 	import type { DataState } from '$lib/ds/types';
 	import { createReadSource, type Source } from '$lib/wallet/read';
 	import {
 		loadNetworkBlockRewardsDaily,
 		type NetworkBlockRewardDay
 	} from '$lib/wallet/blockRewards';
+	import { lastDays } from '$lib/wallet/blockRewardsCard';
 	import { REALTIME_BLOCK_REWARDS_TITLE } from '$lib/rewards/blockRewardLabels';
 	import { blockRewardDayRows, blockRewardSummary, shareText } from '$lib/network/blockRewards';
 
@@ -26,9 +27,11 @@
 		void model.load();
 	});
 	let blockSource: Source<NetworkBlockRewardDay[]> = $state({ state: 'loading' });
-	// Thirty days, as on the home and wallet views, so all share one cached read.
+	// Thirty-one days, the most the API allows, so the table by week covers four whole weeks
+	// on most days; the day chart shows the last 30 of them.
+	const BLOCK_DAYS = 31;
 	const blockReader = createReadSource(
-		(_, force) => loadNetworkBlockRewardsDaily(30, force),
+		(_, force) => loadNetworkBlockRewardsDaily(BLOCK_DAYS, force),
 		(result) => (blockSource = result)
 	);
 	// Effects do not run on the server, so the server render stays the loading state.
@@ -36,7 +39,11 @@
 		void blockReader.load('network');
 		return () => blockReader.dispose();
 	});
-	const blockRows = $derived(blockRewardDayRows(blockSource.value ?? []));
+	const blockRows = $derived(
+		blockRewardDayRows(
+			blockSource.value ? lastDays(blockSource.value, new Date(blockSource.asOf), 30) : []
+		)
+	);
 	const blockState: DataState = $derived(
 		blockSource.state === 'loading' || blockSource.state === 'error'
 			? blockSource.state
@@ -73,6 +80,12 @@
 	</div>
 
 	<PastWeeklyRewards model={pastEpochs} />
+
+	<AllocatedVsPaid
+		source={blockSource}
+		days={BLOCK_DAYS}
+		onretry={() => void blockReader.load('network', true)}
+	/>
 
 	<ChartFrame
 		title="Online stake"
