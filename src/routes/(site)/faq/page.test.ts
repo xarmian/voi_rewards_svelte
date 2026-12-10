@@ -33,7 +33,13 @@ it('uses a legacy hash for the highlighted FAQ and meta title', async () => {
 	expect(item).toBeDefined();
 	const result = (await load(event(vi.fn(), `#${anchor}`))) as LoadResult;
 	expect(result.highlightedFAQ).toBe(item);
-	expect(result.pageMetaTags.title).toBe(`FAQ: ${item!.question} | Voi Network`);
+	expect(result.pageMetaTags.title).toBe(
+		'FAQ: Can Locked or Non-vested Voi tokens earn rewards? | Voi Network'
+	);
+	const { description } = result.pageMetaTags;
+	expect(description).not.toContain('**');
+	expect(description).not.toContain('](');
+	expect(description.length).toBeLessThanOrEqual(160);
 });
 
 it('keeps the default title and a null highlight for an unknown hash', async () => {

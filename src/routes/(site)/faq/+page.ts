@@ -1,4 +1,4 @@
-import { resolveHash } from './faqView';
+import { plainText, resolveHash } from './faqView';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ url, data }) => {
@@ -13,8 +13,8 @@ export const load: PageLoad = async ({ url, data }) => {
 
 	if (highlightedFAQ) {
 		pageMetaTags = {
-			title: `FAQ: ${highlightedFAQ.question} | Voi Network`,
-			description: truncate(highlightedFAQ.answer, 160),
+			title: `FAQ: ${plainText(highlightedFAQ.question)} | Voi Network`,
+			description: truncate(plainText(highlightedFAQ.answer), 160),
 			imageUrl: 'https://voirewards.com/logos/Voi_Logo_White_on_Purple_Background.png'
 		};
 	}
