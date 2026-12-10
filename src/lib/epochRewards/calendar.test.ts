@@ -6,7 +6,10 @@ import {
 	chosenWeek,
 	epochAt,
 	epochRange,
-	rewardWeeks
+	GO_LIVE_EPOCH,
+	LAST_WEEKLY_REWARD_EPOCH,
+	rewardWeeks,
+	weekText
 } from './calendar';
 
 const at = (iso: string) => new Date(iso);
@@ -81,13 +84,19 @@ describe('rewardWeeks', () => {
 });
 
 describe('allocatedVsPaid', () => {
-	it('pairs each week with its allocation and paid share; the current week has no share', async () => {
+	it('starts the comparison the week after the last weekly distribution', () => {
+		expect(GO_LIVE_EPOCH).toBe(111);
+		expect(GO_LIVE_EPOCH).toBe(LAST_WEEKLY_REWARD_EPOCH + 1);
+		expect(epochRange(GO_LIVE_EPOCH).start.toISOString()).toBe('2026-12-09T00:00:00.000Z');
+	});
+
+	it('reads weeks before go-live as paid in full, whatever the test block rewards say', async () => {
 		// Thursday; 31 days back from today is Tuesday 2026-11-10.
 		const rows = await allocatedVsPaid(
 			[
 				networkDay('2026-11-10', 99_000_000),
 				networkDay('2026-11-11', 1_000_000_000),
-				networkDay('2026-12-02', 2_000_000_000),
+				networkDay('2026-12-02', 9_000_000_000_000_000),
 				networkDay('2026-12-08', 3_000_000_000),
 				networkDay('2026-12-10', 4_000_000_000)
 			],
@@ -101,20 +110,48 @@ describe('allocatedVsPaid', () => {
 			'Nov 11 – Nov 17, 2026'
 		]);
 		expect(rows[0]).toMatchObject({
+			epoch: 111,
 			inProgress: true,
 			allocated: await getTokensByEpoch(111),
 			paid: 4_000,
-			percent: null
+			percent: null,
+			paidInFull: false
 		});
+		// Epoch 110 has large test block rewards, epoch 109 none.
+		for (const [index, epoch] of [110, 109, 108, 107].entries()) {
+			const allocated = await getTokensByEpoch(epoch);
+			expect(rows[index + 1]).toMatchObject({
+				epoch,
+				inProgress: false,
+				allocated,
+				paid: allocated,
+				percent: 100,
+				paidInFull: true
+			});
+		}
+	});
+
+	it('compares the go-live week with its block rewards once it is complete', async () => {
+		const rows = await allocatedVsPaid(
+			[
+				networkDay('2026-12-08', 50_000_000_000),
+				networkDay('2026-12-09', 200_000_000_000),
+				networkDay('2026-12-15', 300_000_000_000),
+				networkDay('2026-12-16', 7_000_000)
+			],
+			{ now: at('2026-12-17T12:00:00Z'), days: 31, weeks: 4 }
+		);
+		const allocated = await getTokensByEpoch(111);
+		expect(rows[0]).toMatchObject({ epoch: 112, inProgress: true, paid: 7, percent: null });
 		expect(rows[1]).toMatchObject({
+			epoch: 111,
 			inProgress: false,
-			allocated: await getTokensByEpoch(110),
-			paid: 5_000
+			allocated,
+			paid: 500_000,
+			paidInFull: false
 		});
-		expect(rows[1].percent).toBeCloseTo((5_000 / (await getTokensByEpoch(110))) * 100, 10);
-		expect(rows[2]).toMatchObject({ paid: 0, percent: 0 });
-		// The Nov 10 row sits in the week before, which the window covers only in part.
-		expect(rows[4]).toMatchObject({ paid: 1_000 });
+		expect(rows[1].percent).toBeCloseTo((500_000 / allocated) * 100, 10);
+		expect(rows[2]).toMatchObject({ epoch: 110, percent: 100, paidInFull: true });
 	});
 
 	it('drops a complete week that lies partly outside the 31 days', async () => {
@@ -139,6 +176,19 @@ describe('allocatedVsPaid', () => {
 			weeks: 2
 		});
 		expect(rows).toHaveLength(3);
+	});
+});
+
+describe('weekText', () => {
+	const week = (epoch: number, inProgress: boolean) => ({ epoch, label: 'Week', inProgress });
+
+	it('marks the go-live week, the week in progress and weeks with missing days', () => {
+		expect(weekText(week(110, false))).toBe('Week');
+		expect(weekText(week(111, true))).toBe('Week (go-live week, in progress)');
+		expect(weekText(week(111, false))).toBe('Week (go-live week)');
+		expect(weekText(week(112, true))).toBe('Week (in progress)');
+		expect(weekText(week(112, false), true)).toBe('Week (some days missing)');
+		expect(weekText(week(112, true), true)).toBe('Week (in progress)');
 	});
 });
 

@@ -127,8 +127,9 @@ test('the page shows three network charts and a separate past rewards chart', as
 	expect(shown).toContain('Days before real-time block rewards started show 0.');
 	expect(shown).toContain('Past weekly rewards');
 	expect(shown).toContain(
-		'Paid now falls below the allocation because the protocol pays a set amount per block.'
+		'Real-time block rewards went live in the week of December 9, 2026, and the comparison starts there.'
 	);
+	expect(shown).not.toContain('falls below the allocation');
 	// One 31-day read; the day chart shows only the last 30 UTC days of it.
 	expect(html).toContain('over the last 3 UTC days');
 	expect(html).toContain('2026-10-08');
