@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { load } from '../../routes/(site)/+page.server';
 import { STREAM_TIMEOUT_MS, type HomeData } from './home';
+import { config } from '$lib/config';
+import { ALGOD_SERVER } from '$lib/utils/algodServer';
 const now = new Date('2026-10-25T02:38:00Z');
 function body(url: string) {
 	if (url.includes('/api/markets'))
@@ -20,8 +22,8 @@ function body(url: string) {
 			]
 		};
 	if (url.includes('/api/mimir')) return { data: 152 };
-	if (url.includes('online-stake-history'))
-		return [{ date: '2026-10-25', avg_online_stake: 725200000e6 }];
+	if (url.endsWith('/v2/ledger/supply'))
+		return { 'online-money': 725_200_000e6, 'current-round': 1 };
 	return {};
 }
 let fetcher: ReturnType<typeof vi.fn<typeof fetch>>;
@@ -46,38 +48,39 @@ it('returns the dashboard shape for the quests host without a special case', asy
 	expect(fetcher).toHaveBeenCalled();
 });
 describe('the home streams', () => {
-	it('streams stake history that takes 6s (past the 5s stream deadline) with the same filtered 30-day VOI series', async () => {
-		const history = [
-			{ date: '2026-10-25', avg_online_stake: 725200000e6 },
-			{ date: '2026-09-25', avg_online_stake: 800000000e6 },
-			{ date: '2026-09-26', avg_online_stake: 750000000e6 },
-			{ date: '2026-10-26', avg_online_stake: 700000000e6 },
-			{ date: '2026-10-24', avg_online_stake: 'invalid' }
-		];
-		fetcher.mockImplementation((input) =>
-			String(input).includes('online-stake-history')
-				? new Promise((resolve) => {
-						setTimeout(() => resolve(Response.json(history)), 6000);
-					})
-				: Promise.resolve(Response.json(body(String(input))))
-		);
-		const loaded = vi.fn();
-		const pending = run().then((result) => {
-			loaded();
-			return result;
-		});
-		await vi.advanceTimersByTimeAsync(0);
-		expect(loaded).toHaveBeenCalledOnce();
-		const result = page(await pending);
-		await vi.advanceTimersByTimeAsync(6000);
-		expect(await result.onlineStake).toEqual({
-			state: 'ready',
-			value: [
-				{ date: '2026-09-26', stake: 750000000 },
-				{ date: '2026-10-25', stake: 725200000 }
-			]
-		});
+	it('reads online stake once from algod supply, in VOI, and never from the follower', async () => {
+		const result = page(await run());
+		expect(await result.onlineStake).toEqual({ state: 'ready', value: 725_200_000 });
+		const urls = fetcher.mock.calls.map(([url]) => String(url));
+		expect(urls.filter((url) => url === `${ALGOD_SERVER}/v2/ledger/supply`)).toHaveLength(1);
+		expect(urls.filter((url) => url.includes('/v2/ledger/supply'))).toHaveLength(1);
+		for (const url of urls) {
+			expect(url).not.toContain('online-stake');
+			expect(url).not.toContain(config.proposalApiBaseUrl);
+		}
 	});
+	it.each([
+		['a 503 response', () => new Response('Unavailable', { status: 503 })],
+		[
+			'a thrown fetch',
+			() => {
+				throw new Error('network down');
+			}
+		],
+		['an empty body', () => Response.json({})],
+		['zero online money', () => Response.json({ 'online-money': 0 })]
+	])(
+		'an algod supply failure (%s) gives the online stake error state and the page still loads',
+		async (_, supply) => {
+			fetcher.mockImplementation(async (input) =>
+				String(input).endsWith('/v2/ledger/supply') ? supply() : Response.json(body(String(input)))
+			);
+			const result = page(await run());
+			expect((await result.onlineStake).state).toBe('error');
+			expect((await result.price).state).toBe('ready');
+			expect((await result.onlineCount).state).toBe('ready');
+		}
+	);
 	it.each([0, null, NaN])('rejects invalid price and online count %s', async (value) => {
 		fetcher.mockImplementation(async (input) =>
 			Response.json(

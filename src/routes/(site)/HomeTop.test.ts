@@ -13,10 +13,7 @@ function fixture(pending = false): DashboardData {
 		}),
 		onlineStake: pending
 			? new Promise(() => {})
-			: Promise.resolve({
-					state: 'ready',
-					value: [{ date: '2026-10-25', stake: 725200000 }]
-				}),
+			: Promise.resolve({ state: 'ready', value: 725200000 }),
 		price: pending
 			? new Promise(() => {})
 			: Promise.resolve({

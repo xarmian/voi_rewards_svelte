@@ -1,10 +1,9 @@
-import { config } from '$lib/config';
 import { finite } from '$lib/home/headline';
 import { marketsSummary, topMarkets, type Markets } from '$lib/home/markets';
+import { ALGOD_SERVER } from '$lib/utils/algodServer';
 import { fetchWithTimeout } from './fetchWithTimeout';
 import {
 	CRITICAL_TIMEOUT_MS,
-	STAKE_TIMEOUT_MS,
 	STREAM_TIMEOUT_MS,
 	failure,
 	list,
@@ -13,12 +12,12 @@ import {
 	type Loaded
 } from './loaded';
 
-export { CRITICAL_TIMEOUT_MS, STAKE_TIMEOUT_MS, STREAM_TIMEOUT_MS, type Loaded };
+export { CRITICAL_TIMEOUT_MS, STREAM_TIMEOUT_MS, type Loaded };
 export type Price = { price: number; change24h: number | null; mcap: number | null };
 export type DashboardData = {
 	page: 'dashboard';
 	chrome: 'hero';
-	onlineStake: Promise<Loaded<{ date: string; stake: number }[]>>;
+	onlineStake: Promise<Loaded<number>>;
 	markets: Promise<Loaded<Markets>>;
 	price: Promise<Loaded<Price>>;
 	onlineCount: Promise<Loaded<number>>;
@@ -54,26 +53,13 @@ export async function loadHome(
 		}
 	}
 	const onlineStake = read(
-		`${config.proposalApiBaseUrl}?action=online-stake-history`,
+		`${ALGOD_SERVER}/v2/ledger/supply`,
 		(value) => {
-			const cutoff = new Date(now);
-			cutoff.setUTCHours(0, 0, 0, 0);
-			cutoff.setUTCDate(cutoff.getUTCDate() - 29);
-			return list(value)
-				.map((value) => {
-					const row = record(value);
-					return { date: String(row.date), stake: (finite(row.avg_online_stake) ?? NaN) / 1e6 };
-				})
-				.filter(
-					(row) =>
-						Number.isFinite(row.stake) &&
-						Date.parse(row.date) >= cutoff.getTime() &&
-						Date.parse(row.date) <= now.getTime()
-				)
-				.sort((a, b) => a.date.localeCompare(b.date))
-				.slice(-30);
+			const money = finite(record(value)['online-money']);
+			if (money === null || money <= 0) throw new Error('Missing online stake');
+			return money / 1e6;
 		},
-		STAKE_TIMEOUT_MS
+		STREAM_TIMEOUT_MS
 	);
 	const marketResponse = read(
 		'/api/markets?token=VOI',
