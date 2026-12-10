@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
-	import { requireAccountInfo } from '$lib/stores/accounts';
 	import QuestCard from './QuestCard.svelte';
 
 	import type { IProject } from '$lib/data/types';
@@ -31,99 +30,8 @@
 	export let wallet: string | null;
 	export let searchWallet: string | undefined;
 
-	let steps = [
-		{
-			name: 'Wallet Offline',
-			detected: false,
-			additionalInfo: ''
-		},
-		{
-			name: 'Telemetry Not Detected',
-			detected: false,
-			additionalInfo: 'Ensure your node has at least 2000 VOI, telemetry is enabled',
-			additionalInfo2:
-				'It may take a few hours for telemetry to be detected after starting your node.'
-		},
-		{
-			name: 'Health Score >= 5.0',
-			detected: false,
-			additionalInfo: '',
-			additionalInfo2: ''
-		}
-	];
-
 	$: localProject = project;
 	$: loading = true;
-	$: currentWeekHealthy = false;
-
-	const displayBalance = (amt: number) => {
-		return (amt / Math.pow(10, 6)).toLocaleString();
-	};
-
-	async function getNodePoints() {
-		currentWeekHealthy = false;
-		try {
-			if (wallet) {
-				const url = `https://api.voirewards.com/proposers/index_p2.php?action=walletPoints&wallet=${wallet}`;
-				const data = await fetch(url).then((response) => response.json());
-
-				// data is an object of objects with key: date, { health, points }
-				let points = Object.keys(data).map((key) => {
-					return {
-						date: key,
-						health: data[key].health,
-						points: data[key].points,
-						hours: data[key].hours,
-						name: data[key].name
-					};
-				});
-
-				// find the quest with name "run_a_node"
-				let ni = localProject.quests.find((quest) => quest.name === 'run_a_node');
-				if (ni) {
-					const filteredPoints = points.slice(0, -1); // Exclude the last record
-					ni.earned = filteredPoints.reduce((acc, cur) => acc + cur.points, 0);
-				}
-
-				const accountInfo = await requireAccountInfo(wallet);
-				if (accountInfo.status === 'Offline') {
-					steps[0].detected = false;
-					steps[0].name = 'Wallet Offline';
-				} else if (accountInfo.status === 'Online') {
-					steps[0].detected = true;
-					steps[0].name = 'Wallet Online';
-					steps[0].additionalInfo = `Online Balance: ${displayBalance(Number(accountInfo.amount))} VOI`;
-				}
-
-				if (points && points.length > 0) {
-					if (points[points.length - 1] && points[points.length - 1].hours > 0) {
-						steps[1].detected = true;
-						steps[1].name = 'Telemetry Detected';
-						steps[1].additionalInfo = points[points.length - 1].name;
-						steps[2].additionalInfo = `Current Weekly Health Score: ${points[points.length - 1].health}`;
-					}
-
-					if (points[points.length - 1].health >= 5.0) {
-						steps[2].detected = true;
-						steps[2].additionalInfo2 =
-							'Maintain health score above 5.0 to earn points at end of epoch (Sunday 23:59 UTC).';
-						currentWeekHealthy = true;
-					} else {
-						if (points[points.length - 1].hours < 168) {
-							steps[2].additionalInfo2 =
-								'Health score is an average and may take up to a week to reach its full value.';
-						} else {
-							steps[2].additionalInfo2 =
-								'Health score must be above 5.0 to earn points at end of epoch (Sunday 23:59 UTC).';
-						}
-					}
-				}
-			}
-		} catch (error) {
-			console.error('Failed to fetch points:', error);
-		}
-		loading = false;
-	}
 
 	async function getNFTNavigatorPoints() {
 		const { data, error } = await supabasePublicClient
@@ -569,9 +477,6 @@
 	$: if (browser && wallet) {
 		loading = true;
 		switch (project.title) {
-			case 'Voi Network':
-				getNodePoints();
-				break;
 			case 'NFT Navigator':
 				getNFTNavigatorPoints();
 				break;
@@ -713,28 +618,6 @@
 							</a>
 						{/if}
 					</div>
-					{#if !loading}
-						<div class="flex flex-col items-center m-2 mt-4">
-							<ul>
-								{#each steps as { name, detected, additionalInfo, additionalInfo2 }}
-									<li class="flex items-start mb-4">
-										{#if detected}
-											<span class="text-green-500 mb-2 mr-2">&#10003;</span>
-										{:else}
-											<span class="text-red-500 mb-2 mr-2">&#10007;</span>
-										{/if}
-										<div class="flex flex-col">
-											<div>{name}</div>
-											<div class="text-sm">{additionalInfo}</div>
-											{#if additionalInfo2}
-												<div class="text-sm">{additionalInfo2}</div>
-											{/if}
-										</div>
-									</li>
-								{/each}
-							</ul>
-						</div>
-					{/if}
 					<div class="px-6 pt-1 pb-2 flex flex-row items-center justify-center space-x-4">
 						{#if !project.realtime || quest.earned == -1 || !quest.name}
 							<div class="text-xs text-red-500 flex flex-row">
@@ -755,9 +638,6 @@
 						{:else if quest.earned}
 							<div class="text-sm text-green-800">
 								<div>Weeks earned so far: {quest.earned}</div>
-								{#if currentWeekHealthy}
-									<div class="text-xs">(+1 Point for current week is pending)</div>
-								{/if}
 							</div>
 						{/if}
 					</div>
