@@ -129,6 +129,11 @@
 		y={{ domain: domain(blockRows.map((r) => r.voi)), format: compact }}
 		height={230}
 	>
+		{#snippet actions()}<a
+				href="/analytics/proposers"
+				class="inline-flex min-h-11 items-center text-sm text-accent underline"
+				>Top block proposers →</a
+			>{/snippet}
 		{#snippet children(ctx)}<LineChart
 				{ctx}
 				points={blockRows.map((r) => ({ x: r.date, y: r.voi }))}

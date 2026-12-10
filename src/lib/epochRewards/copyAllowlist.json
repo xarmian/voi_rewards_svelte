@@ -117,7 +117,9 @@
 	},
 	"src/lib/server/loaded.ts": {
 		"tag": "n/a",
-		"lines": ["// by the epoch-rewards half it starts, so neither imports the other's internals."]
+		"lines": [
+			"// by the epoch-rewards half it starts, so neither imports the other's internals."
+		]
 	},
 	"src/routes/(site)/analytics/+page.svelte": {
 		"tag": "n/a",
@@ -144,7 +146,9 @@
 	},
 	"src/lib/network/view.ts": {
 		"tag": "n/a",
-		"lines": ["// Chart helpers the analytics page and the module's epoch charts share."]
+		"lines": [
+			"// Chart helpers the analytics page and the module's epoch charts share."
+		]
 	},
 	"src/lib/network/blockRewards.ts": {
 		"tag": "realtime",
@@ -165,7 +169,9 @@
 	},
 	"src/lib/home/names.ts": {
 		"tag": "n/a",
-		"lines": ["// Missing results must also be eligible for the next epoch load or Refresh."]
+		"lines": [
+			"// Missing results must also be eligible for the next epoch load or Refresh."
+		]
 	},
 	"src/lib/data/types.ts": {
 		"tag": "n/a",
@@ -198,7 +204,9 @@
 	},
 	"src/lib/utils/epoch-utils.ts": {
 		"tag": "n/a",
-		"lines": ["export function getCurrentEpoch(currentDate: Date, startDate: Date): number {"]
+		"lines": [
+			"export function getCurrentEpoch(currentDate: Date, startDate: Date): number {"
+		]
 	},
 	"src/routes/(site)/how_to_node/+page.svelte": {
 		"tag": "realtime",
@@ -206,7 +214,9 @@
 	},
 	"src/routes/(site)/how_to_node/guides.ts": {
 		"tag": "n/a",
-		"lines": ["'Can **Locked** or Non-vested Voi tokens earn epoch rewards?',"]
+		"lines": [
+			"'Can **Locked** or Non-vested Voi tokens earn epoch rewards?',"
+		]
 	},
 	"src/lib/wallet/vesting.ts": {
 		"tag": "n/a",
@@ -220,11 +230,17 @@
 	},
 	"src/lib/wallet/transactionExport.ts": {
 		"tag": "n/a",
-		"lines": ["| 'epoch-reward'", "'epoch-reward',", "? 'epoch-reward'"]
+		"lines": [
+			"| 'epoch-reward'",
+			"'epoch-reward',",
+			"? 'epoch-reward'"
+		]
 	},
 	"src/lib/ds/WalletBlockRewards/WalletBlockRewards.svelte": {
 		"tag": "n/a",
-		"lines": ["Forecast shows rewards while funded."]
+		"lines": [
+			"Forecast shows rewards while funded."
+		]
 	},
 	"src/lib/ds/WalletRewards/WalletRewards.svelte": {
 		"tag": "n/a",
@@ -237,7 +253,9 @@
 	},
 	"src/lib/ds/Tabs/hash.ts": {
 		"tag": "n/a",
-		"lines": ["epochs: 'rewards',"]
+		"lines": [
+			"epochs: 'rewards',"
+		]
 	},
 	"src/lib/component/TransactionExportPanel.svelte": {
 		"tag": "realtime",
@@ -249,7 +267,9 @@
 	},
 	"src/lib/component/NodeComponent.svelte": {
 		"tag": "n/a",
-		"lines": [">Avg Blocks per week:</span"]
+		"lines": [
+			">Avg Blocks per week:</span"
+		]
 	},
 	"src/lib/component/CalculatorDisclaimer.svelte": {
 		"tag": "n/a",
@@ -288,6 +308,38 @@
 			"epoch: number,",
 			"action: 'get_block_rewards_proposer_weekly',",
 			"p_epoch: String(epoch),"
+		]
+	},
+	"src/routes/(site)/analytics/proposers/+page.svelte": {
+		"tag": "realtime",
+		"lines": [
+			"import { blockRewardWeeks, chosenWeek } from '$lib/epochRewards/client';",
+			"const week = $derived(chosenWeek(weeks, page.url.searchParams.get('epoch')));",
+			"const proposers = createProposerWeek(() => week.epoch);",
+			"function choose(epoch: string) {",
+			"url.searchParams.set('epoch', epoch);",
+			"value={String(week.epoch)}",
+			"{#each weeks as option (option.epoch)}",
+			"<option value={String(option.epoch)}",
+			"Epoch {week.epoch}, {week.label} (UTC).",
+			"{#if week.weeklyRewards}Weekly rewards were also paid for this week and are not included.{/if}",
+			"The accounts that earned the most VOI in real-time block rewards in a week, up to {PROPOSER_LIMIT}."
+		]
+	},
+	"src/lib/network/proposers.svelte.ts": {
+		"tag": "realtime",
+		"lines": [
+			"loadProposerBlockRewardsWeekly,",
+			"* epoch, so rows for an earlier choice are never returned under a later one.",
+			"getEpoch: () => number,",
+			"load = loadProposerBlockRewardsWeekly,",
+			"load?: typeof loadProposerBlockRewardsWeekly;",
+			"let readEpoch = $state.raw<number | null>(null);",
+			"const epoch = getEpoch();",
+			"readEpoch = epoch;",
+			"void reader.load(String(epoch));",
+			"return readEpoch === getEpoch() ? source : LOADING;",
+			"void reader.load(String(getEpoch()), true);"
 		]
 	}
 }

@@ -168,6 +168,12 @@ it('renders the six sections in reading order with no Relays element', async () 
 	expect(html).toContain('in progress');
 });
 
+it('links to the top block proposers from the daily block reward chart', async () => {
+	const { model } = setup();
+	await model.load();
+	expect(section(htmlFor(model), BLOCK_TITLE)).toContain('href="/analytics/proposers"');
+});
+
 it('keeps the past rewards card ready when the price resource fails', async () => {
 	const { model } = setup({ fail: 'price-history' });
 	await model.load();
