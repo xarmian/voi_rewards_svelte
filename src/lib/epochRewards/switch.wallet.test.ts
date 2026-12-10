@@ -174,18 +174,18 @@ test('the Rewards tab keeps past payments without live epoch estimates', () => {
 	expect(html).toContain('Past weekly rewards');
 });
 
-test('the wallet retains the chain payment reader without live epoch reads', async () => {
+test('the wallet retains the chain payment reader and makes no account read', async () => {
 	const { createReadSource } = await import('$lib/wallet/read');
 	const { loadPayouts } = await import('$lib/epochRewards/client');
-	const { createRewardsState } = await import('$lib/wallet/rewards');
 	// Execute the component's reader declarations; server rendering removes effect-only readers.
 	const source = readFileSync(
 		new URL('../ds/WalletRewards/WalletRewards.svelte', import.meta.url),
 		'utf8'
 	);
+	expect(source).not.toMatch(/loadRewardAccount|requireAccountInfo|createRewardsState/);
 	const script = source.split('<script lang="ts">')[1].split('</script>')[0];
 	const ast = ts.createSourceFile('wallet.ts', script, ts.ScriptTarget.Latest, true);
-	const names = ['sources', 'pastPayouts', 'readers'];
+	const names = ['pastPayouts', 'readers'];
 	const declarations = ast.statements.filter(
 		(node) =>
 			ts.isVariableStatement(node) &&
@@ -196,18 +196,13 @@ test('the wallet retains the chain payment reader without live epoch reads', asy
 	expect(declarations).toHaveLength(names.length);
 	const readers = runInNewContext(
 		declarations.map((node) => ts.transpile(node.getText(ast))).join('\n') + '\nreaders;',
-		{
-			$state: <T>(value: T) => value,
-			createReadSource,
-			createRewardsState,
-			loadPayouts,
-			loadRewardAccount: vi.fn()
-		}
+		{ $state: <T>(value: T) => value, createReadSource, loadPayouts }
 	);
-	expect(Object.keys(readers).sort()).toEqual(['account', 'payouts']);
-	await readers.payouts.load('Y');
+	expect(Object.keys(readers)).toEqual(['payouts']);
+	await Promise.all(Object.values(readers).map((reader) => reader.load('Y')));
 	const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
 	expect(urls).toHaveLength(1);
 	expect(urls[0]).toMatch(/^\/api\/mimir\?action=get_account_transactions_multi&/);
+	expect(mocks.account).not.toHaveBeenCalled();
 	readers.payouts.dispose();
 });

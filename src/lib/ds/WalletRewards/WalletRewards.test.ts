@@ -20,29 +20,20 @@ vi.mock('$lib/rewards/blockRewardLabels', async (original) => ({
 		return flag.testing;
 	}
 }));
-vi.mock('$lib/wallet/rewards', async (original) => ({
-	...(await original<typeof import('$lib/wallet/rewards')>()),
-	createRewardsState: vi.fn()
-}));
 vi.mock('$lib/wallet/blockRewardsCard', async (original) => ({
 	...(await original<typeof import('$lib/wallet/blockRewardsCard')>()),
 	createBlockRewardsState: vi.fn()
 }));
-import { createRewardsState } from '$lib/wallet/rewards';
 import { createBlockRewardsState, type BlockRewardsState } from '$lib/wallet/blockRewardsCard';
 import { BLOCK_REWARD_PAGE_SIZE, type BlockReward } from '$lib/wallet/blockRewards';
 import { BLOCK_REWARD_STATUS_TEXT, type BlockRewardReason } from '$lib/rewards/blockRewardStatus';
 import WalletRewards from './WalletRewards.svelte';
 const ready = <T>(value: T) => ({ state: 'ready' as const, value, asOf: 1 });
-function fixture() {
-	return { account: ready({ balance: 100, online: true }) };
-}
 const draw = () =>
 	render(WalletRewards, { props: { pageAddress: 'Y', now: new Date('2026-11-07T12:00:00Z') } })
 		.body;
 beforeEach(() => {
 	flag.testing = true;
-	vi.mocked(createRewardsState).mockReturnValue(fixture());
 	vi.mocked(createBlockRewardsState).mockImplementation(
 		() =>
 			Object.fromEntries(
@@ -61,10 +52,10 @@ it('has no daily proposals chart and its retry reloads the named reader', () => 
 	const fn = ast.statements.find((n) => ts.isFunctionDeclaration(n) && n.name?.text === 'retry')!;
 	const load = vi.fn();
 	const retry = runInNewContext(`${ts.transpile(fn.getText(ast))}; retry`, {
-		readers: { account: { load } },
+		readers: { payouts: { load } },
 		pageAddress: 'Y'
 	});
-	retry('account');
+	retry('payouts');
 	expect(load).toHaveBeenCalledWith('Y', true);
 });
 const PAUSED = 'Real-time block rewards are paused until the fee sink is refilled.';
