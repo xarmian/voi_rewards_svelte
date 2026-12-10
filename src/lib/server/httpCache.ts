@@ -17,7 +17,6 @@ export const CACHE_TTL = Object.freeze({
 	tokens: Object.freeze({ sMaxAge: 300, staleWhileRevalidate: 3600 }),
 	'token-pairs': Object.freeze({ sMaxAge: 300, staleWhileRevalidate: 3600 }),
 	'token-supply': Object.freeze({ sMaxAge: 300, staleWhileRevalidate: 3600 }),
-	epochs: Object.freeze({ sMaxAge: 300, staleWhileRevalidate: 3600 }),
 	'relay-rewards': Object.freeze({ sMaxAge: 300, staleWhileRevalidate: 3600 }),
 	'token-info': Object.freeze({ sMaxAge: 3600, staleWhileRevalidate: 86400 }),
 	'medium-posts': Object.freeze({ sMaxAge: 3600, staleWhileRevalidate: 86400 })
