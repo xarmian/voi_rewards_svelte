@@ -115,10 +115,6 @@
 			"summary=\"Network APR by epoch.\""
 		]
 	},
-	"src/lib/server/httpCache.ts": {
-		"tag": "n/a",
-		"lines": ["epochs: Object.freeze({ sMaxAge: 300, staleWhileRevalidate: 3600 }),"]
-	},
 	"src/lib/server/loaded.ts": {
 		"tag": "n/a",
 		"lines": ["// by the epoch-rewards half it starts, so neither imports the other's internals."]
@@ -126,9 +122,7 @@
 	"src/routes/(site)/analytics/+page.svelte": {
 		"tag": "n/a",
 		"lines": [
-			"import RealtimeTestingBadge from '$lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte';",
 			"const pastEpochs = pastEpochAnalytics();",
-			"{#snippet actions()}<RealtimeTestingBadge />{/snippet}",
 			"import { pastEpochAnalytics } from '$lib/epochRewards/client';",
 			"import { PastWeeklyRewards } from '$lib/epochRewards/components';",
 			"void pastEpochs.load();",
@@ -176,31 +170,15 @@
 			"frequency?: string; // daily, weekly, monthly, once -- once if undefined"
 		]
 	},
-	"src/lib/home/headline.ts": {
-		"tag": "n/a",
-		"lines": [
-			"* The value is the current online stake from epoch-detail; the streamed",
-			"* Without the epoch value (`current` undefined) the last daily average stands in,"
-		]
-	},
 	"src/lib/data/faq.json": {
 		"tag": "n/a",
 		"lines": [
 			"\"answer\": \"The Voi Staking Program is a key initiative designed to incentivize early participation and long-term commitment to the Voi network. It offers two main ways to earn rewards:\\n\\n1. Locking up tokens: By locking VOI tokens in a special contract, you can earn bonus rewards through an airdrop. The bonus depends on when you stake (earlier weeks offer higher rewards) and how long you lock up (longer periods provide higher bonus rates).\\n\\n2. Staking for network security: By staking your locked and bonus tokens on a node, you contribute to network security and earn block rewards.\\n\\nKey features include:\\n- Exclusive access through partner exchanges\\n- Incentivized early lockup with decreasing weekly bonuses\\n- Flexible lockup durations (1-18 months)\\n- Weekly cap of 50 million tokens with an overflow mechanism\\n- Immediate bonus and block rewards\\n\\nThe program started on September 30th, following the exchange listings on September 26th. For detailed information and participation instructions, refer to the [Voi Staking Guide](https://medium.com/@voifoundation/staking-program-how-to-guide-382ea5085dab).\","
 		]
 	},
-	"src/lib/rewards/transition.ts": {
-		"tag": "n/a",
-		"lines": [
-			"/** First instant of real-time-only rewards: the end of the final weekly epoch (2026-12-02 to 2026-12-08). */",
-			"? 'Weekly rewards end December 8. To keep earning, your account must be eligible for real-time rewards.'",
-			": 'Weekly rewards have ended. Only accounts eligible for real-time rewards earn now.';",
-			"/** Weekly rewards have ended, so stale clocks cannot restore transition copy. */"
-		]
-	},
 	"src/lib/rewards/blockRewardLabels.ts": {
 		"tag": "realtime",
-		"lines": ["export const REALTIME_BLOCK_REWARDS_TESTING = false;"]
+		"lines": []
 	},
 	"src/lib/rewards/blockRewardStatus.ts": {
 		"tag": "realtime",
@@ -226,10 +204,6 @@
 		"tag": "n/a",
 		"lines": ["'Can **Locked** or Non-vested Voi tokens earn epoch rewards?',"]
 	},
-	"src/lib/ds/index.ts": {
-		"tag": "n/a",
-		"lines": ["export { RealtimeTestingBadge } from './RealtimeTestingBadge';"]
-	},
 	"src/lib/wallet/vesting.ts": {
 		"tag": "n/a",
 		"lines": [
@@ -246,44 +220,11 @@
 	},
 	"src/lib/ds/WalletBlockRewards/WalletBlockRewards.svelte": {
 		"tag": "n/a",
-		"lines": [
-			"import RealtimeTestingBadge from '../RealtimeTestingBadge/RealtimeTestingBadge.svelte';",
-			"<RealtimeTestingBadge /><Button variant=\"soft\" onclick={() => refresh()}",
-			"Forecast shows rewards while funded."
-		]
-	},
-	"src/lib/ds/RealtimeTestingBadge/index.ts": {
-		"tag": "n/a",
-		"lines": ["export { default as RealtimeTestingBadge } from './RealtimeTestingBadge.svelte';"]
-	},
-	"src/routes/(site)/HomeBlockRewards.svelte": {
-		"tag": "n/a",
-		"lines": [
-			"import RealtimeTestingBadge from '$lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte';",
-			"<RealtimeTestingBadge /><Button variant=\"soft\" onclick={refresh}"
-		]
-	},
-	"src/lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte": {
-		"tag": "n/a",
-		"lines": [
-			"import { REALTIME_BLOCK_REWARDS_TESTING } from '$lib/rewards/blockRewardLabels';",
-			"{#if REALTIME_BLOCK_REWARDS_TESTING}<StatusPill tone=\"info\" label=\"Testing\" />{/if}"
-		]
-	},
-	"src/lib/ds/Header/badge.ts": {
-		"tag": "n/a",
-		"lines": [
-			"epoch",
-			"epoch?: number;",
-			"return epoch === undefined",
-			": `Epoch ${epoch} live · block ${comma(round)}`;"
-		]
+		"lines": ["Forecast shows rewards while funded."]
 	},
 	"src/lib/ds/WalletRewards/WalletRewards.svelte": {
 		"tag": "n/a",
 		"lines": [
-			"import RealtimeTestingBadge from '../RealtimeTestingBadge/RealtimeTestingBadge.svelte';",
-			"<RealtimeTestingBadge /><Button variant=\"soft\" onclick={() => refreshBlock()}",
 			"{FORECAST_ASSUMPTIONS}{fundingPaused ? ' Forecasts show rewards while funded.' : ''}",
 			"import { loadPayouts, type Payouts } from '$lib/epochRewards/client';",
 			"import { WalletEpochPayouts } from '$lib/epochRewards/components';",
@@ -297,9 +238,7 @@
 	"src/lib/component/TransactionExportPanel.svelte": {
 		"tag": "realtime",
 		"lines": [
-			"REALTIME_BLOCK_REWARDS_TESTING,",
 			"'epoch-reward',",
-			"label: `${REALTIME_BLOCK_REWARDS_TITLE}${REALTIME_BLOCK_REWARDS_TESTING ? ' (testing)' : ''}`",
 			"{ value: 'epoch-reward', label: 'Past weekly epoch rewards' },",
 			"close-outs are included. Past weekly rewards are native VOI only, classified by sender;"
 		]
@@ -320,8 +259,6 @@
 	"src/lib/component/CalculatorBlockRewards.svelte": {
 		"tag": "n/a",
 		"lines": [
-			"import RealtimeTestingBadge from '$lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte';",
-			"<RealtimeTestingBadge />",
 			"<p>* {FORECAST_ASSUMPTIONS}{fundingPaused ? ' Forecasts show rewards while funded.' : ''}</p>"
 		]
 	}
