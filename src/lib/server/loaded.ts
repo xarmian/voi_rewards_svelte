@@ -2,8 +2,6 @@
 // by the epoch-rewards half it starts, so neither imports the other's internals.
 export const CRITICAL_TIMEOUT_MS = 4000;
 export const STREAM_TIMEOUT_MS = 5000;
-// The stake history upstream routinely takes 3.6-4.3 s; it is streamed, so a longer deadline blocks nothing.
-export const STAKE_TIMEOUT_MS = 8000;
 
 export type Loaded<T> =
 	| { state: 'ready'; value: T }

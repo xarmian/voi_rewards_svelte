@@ -3,7 +3,6 @@ import { render } from 'svelte/server';
 import { get } from 'svelte/store';
 import Page from './+page.svelte';
 import { createNetwork } from '$lib/network/model';
-import stake from '$lib/network/fixtures/online-stake-history.json';
 import prices from '$lib/network/fixtures/price-history-7d.json';
 import transactions from '$lib/network/fixtures/tx-counts-day-30.json';
 import { MISSING } from '$lib/ds/format';
@@ -98,7 +97,6 @@ function setup(overrides: { price?: unknown; tx?: unknown; fail?: string } = {})
 		const path = String(url);
 		if (overrides.fail && path.includes(overrides.fail))
 			return new Response('Unavailable', { status: 503 });
-		if (path.includes('online-stake-history')) return Response.json(stake);
 		if (path === '/api/price-history?period=7d') return Response.json(overrides.price ?? prices);
 		if (path.startsWith('/api/mimir?action=get_tx_counts'))
 			return Response.json(overrides.tx ?? transactions);
@@ -150,14 +148,6 @@ it('sends only positive finite observations and missing gaps to the logarithmic 
 	expect(section(html, 'VOI price')).toContain('href="/markets"');
 });
 
-it('places the curated offline event on the plot and repeats its text outside SVG', async () => {
-	const { model } = setup();
-	await model.load();
-	const html = section(htmlFor(model), 'Online stake');
-	expect(html.match(/<svg\b[\s\S]*?<\/svg>/)?.[0]).toContain('~243M VOI went offline');
-	expect(html.replace(/<svg\b[\s\S]*?<\/svg>/g, '')).toContain('Oct 8-12: ~243M VOI went offline');
-});
-
 it('renders a legitimate zero tx bucket as 0 and a failed response as an error', async () => {
 	const good = setup({ tx: { data: [{ bucket_start: '2026-11-05T00:00:00', tx_count: 0 }] } });
 	await good.model.load();
@@ -196,15 +186,15 @@ it('retries only the failed resource and retains original stale metadata', async
 	const html = section(htmlFor(model), 'VOI price');
 	expect(html).toContain('Stale - data as of');
 	expect(html).toContain('Retry');
-	expect(fetcher.mock.calls.slice(3).map(([url]) => url)).toEqual(['/api/price-history?period=7d']);
+	expect(fetcher.mock.calls.slice(2).map(([url]) => url)).toEqual(['/api/price-history?period=7d']);
 });
 
-it('server-renders the daily block reward chart as loading after online stake without a read', async () => {
+it('server-renders the daily block reward chart as loading after allocated vs paid without a read', async () => {
 	const { model } = setup();
 	await model.load();
 	const html = htmlFor(model);
 	const titles = [...html.matchAll(/<h2\b[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
-	expect(titles.indexOf(BLOCK_TITLE)).toBe(titles.indexOf('Online stake') + 1);
+	expect(titles.indexOf(BLOCK_TITLE)).toBe(titles.indexOf('Allocated vs paid · last 4 weeks') + 1);
 	const block = section(html, BLOCK_TITLE);
 	expect(block).toContain('aria-busy="true"');
 	expect(block).toContain(`Loading ${BLOCK_TITLE}`);

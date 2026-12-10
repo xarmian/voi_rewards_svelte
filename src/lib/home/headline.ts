@@ -25,23 +25,16 @@ export function priceTile(loaded: Loaded<Price>) {
 }
 
 /**
- * The value is the last daily average in the streamed online-stake history, which also
- * draws the sparkline. The tile loads until the history arrives.
+ * The current online stake in VOI, read from algod's ledger supply. There is no stake
+ * history source, so the tile has no trend and no link. It loads until the value arrives.
  */
-export function onlineStakeTile(history?: Loaded<{ date: string; stake: number }[]>) {
-	const value: Loaded<number | null> | { state: 'loading' } =
-		history && history.state !== 'error'
-			? { ...history, value: history.value.at(-1)?.stake ?? null }
-			: (history ?? { state: 'loading' });
-	if (value.state === 'error')
-		return { state: 'error' as const, value: MISSING, href: '/analytics' };
-	const trend = history && history.state !== 'error' ? history.value.map((row) => row.stake) : [];
+export function onlineStakeTile(stake?: Loaded<number>) {
+	if (stake?.state === 'error') return { state: 'error' as const, value: MISSING };
+	if (!stake) return { state: 'loading' as const, value: MISSING, detail: 'VOI', asOf: undefined };
 	return {
-		state: value.state,
-		value: value.state === 'loading' ? MISSING : compact(value.value, 1),
-		detail: trend.length ? 'VOI · 30-day daily avg' : 'VOI',
-		trend,
-		href: '/analytics',
-		asOf: value.state === 'stale' ? value.asOf : undefined
+		state: stake.state,
+		value: Number.isFinite(stake.value) ? compact(stake.value, 1) : MISSING,
+		detail: 'VOI',
+		asOf: stake.state === 'stale' ? stake.asOf : undefined
 	};
 }

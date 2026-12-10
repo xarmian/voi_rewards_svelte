@@ -5,6 +5,7 @@ import { readable } from 'svelte/store';
 import type { ChainStatus } from '$lib/stores/chainStatus';
 import { config } from '$lib/config';
 import { loadHome, type HomeData } from '$lib/server/home';
+import { ALGOD_SERVER } from '$lib/utils/algodServer';
 import Layout from '../../routes/(site)/+layout.svelte';
 import Page from '../../routes/(site)/+page.svelte';
 
@@ -16,10 +17,7 @@ const homeData: HomeData = {
 		state: 'ready',
 		value: { rows: [], volume24h: null, liquidity: null, asOf: '2026-10-25T02:38:45Z' }
 	}),
-	onlineStake: Promise.resolve({
-		state: 'ready',
-		value: [{ date: '2026-10-25', stake: 725200000 }]
-	}),
+	onlineStake: Promise.resolve({ state: 'ready', value: 725200000 }),
 	price: Promise.resolve({
 		state: 'ready',
 		value: { price: 0.000127, change24h: -1.01, mcap: 265986 }
@@ -64,7 +62,7 @@ test('the home load skips every epoch read and returns no epoch fields', async (
 				marketData: [{ price_change_percentage_24h: -1 }]
 			});
 		if (url.includes('/api/mimir')) return Response.json({ data: 152 });
-		if (url.includes('online-stake-history')) return Response.json([]);
+		if (url.endsWith('/v2/ledger/supply')) return Response.json({ 'online-money': 725200000e6 });
 		return Response.json({ max_timestamp: '2026-10-25T02:38:00Z' });
 	});
 	const data = await loadHome(
@@ -75,7 +73,7 @@ test('the home load skips every epoch read and returns no epoch fields', async (
 	const urls = fetcher.mock.calls.map(([url]) => String(url));
 	expect(urls).not.toContain(config.proposalApiBaseUrl);
 	expect(urls).toEqual([
-		`${config.proposalApiBaseUrl}?action=online-stake-history`,
+		`${ALGOD_SERVER}/v2/ledger/supply`,
 		'/api/markets?token=VOI',
 		'/api/mimir?action=get_online_account_count'
 	]);

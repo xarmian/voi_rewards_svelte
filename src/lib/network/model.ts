@@ -1,8 +1,6 @@
 import { writable } from 'svelte/store';
-import { config } from '$lib/config';
 import {
 	priceSeries,
-	stakeSeries,
 	transactionSeries,
 	type Resource,
 	type DailyRow,
@@ -10,9 +8,8 @@ import {
 	type Period
 } from './series';
 
-type ResourceKey = 'stake' | 'price' | 'transactions';
+type ResourceKey = 'price' | 'transactions';
 type NetworkState = {
-	stake: Resource<DailyRow> | null;
 	price: Resource<DailyRow> | null;
 	transactions: Resource<TransactionRow> | null;
 	busy: Record<ResourceKey, boolean>;
@@ -23,14 +20,13 @@ export function createNetwork(deps: { fetch?: typeof globalThis.fetch; now?: () 
 	const fetch = deps.fetch ?? globalThis.fetch;
 	const now = deps.now ?? Date.now;
 	let state: NetworkState = {
-		stake: null,
 		price: null,
 		transactions: null,
-		busy: { stake: true, price: true, transactions: true },
+		busy: { price: true, transactions: true },
 		period: 'day'
 	};
 	const { subscribe, set } = writable(state);
-	const requests: Record<ResourceKey, number> = { stake: 0, price: 0, transactions: 0 };
+	const requests: Record<ResourceKey, number> = { price: 0, transactions: 0 };
 	const txCache: Partial<Record<Period, Resource<TransactionRow>>> = {};
 	function publish(change: Partial<NetworkState>) {
 		state = { ...state, ...change };
@@ -41,7 +37,6 @@ export function createNetwork(deps: { fetch?: typeof globalThis.fetch; now?: () 
 		const period = state.period;
 		publish({ busy: { ...state.busy, [key]: true } });
 		const url = {
-			stake: `${config.proposalApiBaseUrl}?action=online-stake-history`,
 			price: '/api/price-history?period=7d',
 			transactions: `/api/mimir?action=get_tx_counts&p_period=${period}&p_n=${period === 'day' ? 30 : 15}`
 		}[key];
@@ -55,9 +50,6 @@ export function createNetwork(deps: { fetch?: typeof globalThis.fetch; now?: () 
 		if (request !== requests[key]) return;
 		const receivedAt = now();
 		switch (key) {
-			case 'stake':
-				publish({ stake: stakeSeries(input, state.stake ?? undefined, receivedAt) });
-				break;
 			case 'price':
 				publish({ price: priceSeries(input, state.price ?? undefined, receivedAt) });
 				break;
@@ -79,6 +71,6 @@ export function createNetwork(deps: { fetch?: typeof globalThis.fetch; now?: () 
 		subscribe,
 		retry,
 		setPeriod,
-		load: () => Promise.all((['stake', 'price', 'transactions'] as const).map(retry))
+		load: () => Promise.all((['price', 'transactions'] as const).map(retry))
 	};
 }
