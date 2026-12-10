@@ -5,7 +5,7 @@ import { MISSING } from '$lib/ds/format';
 import type { NetworkBlockRewardWeek } from '$lib/wallet/blockRewards';
 import type { Source } from '$lib/wallet/read';
 import { epochRange } from '../calendar';
-import { allWeeks, allWeeksTable, blockRewardPoints } from './allWeeks';
+import { allWeeks, allWeeksTable, blockRewardPoints, rowEpoch } from './allWeeks';
 import AllWeeksChart from './AllWeeksChart.svelte';
 import { epochSeries } from './series';
 
@@ -90,8 +90,7 @@ it('treats a week the source left out as missing, not zero', async () => {
 	const rows = await build(blockWeeks.filter((row) => row.epoch !== 108));
 	expect(rows[107]).toMatchObject({ blockRewards: null, complete: false });
 	expect(allWeeksTable(rows)[3]).toEqual([
-		108,
-		`${epochRange(108).label} (some days missing)`,
+		`108: ${epochRange(108).label} (some days missing)`,
 		rows[107].allocated.toLocaleString('en-US'),
 		rows[107].allocated.toLocaleString('en-US'),
 		MISSING
@@ -114,15 +113,16 @@ it('tabulates the weeks newest first with in-progress and incomplete weeks label
 	const table = allWeeksTable(await build());
 	expect(table).toHaveLength(111);
 	expect(table[0]).toEqual([
-		111,
-		'Dec 9 – Dec 15, 2026 (in progress)',
+		'111: Dec 9 – Dec 15, 2026 (in progress)',
 		expect.stringMatching(/^2,\d{3},\d{3}$/),
 		'None',
 		'111,000'
 	]);
-	expect(table[1]).toEqual([110, 'Dec 2 – Dec 8, 2026', '2,198,882', '2,198,882', '110,000']);
-	expect(table[5][1]).toBe(`${epochRange(106).label} (some days missing)`);
-	expect(table.at(-1)).toEqual([1, 'Oct 30 – Nov 5, 2024', '3,000,000', '3,000,000', 'None']);
+	expect(table[1]).toEqual(['110: Dec 2 – Dec 8, 2026', '2,198,882', '2,198,882', '110,000']);
+	expect(table[5][0]).toBe(`106: ${epochRange(106).label} (some days missing)`);
+	expect(table.at(-1)).toEqual(['1: Oct 30 – Nov 5, 2024', '3,000,000', '3,000,000', 'None']);
+	// The chart marks a row at the epoch its first cell starts with.
+	expect(table.map(rowEpoch)).toEqual(Array.from({ length: 111 }, (_, index) => 111 - index));
 });
 
 const ready: Source<NetworkBlockRewardWeek[]> = {
@@ -153,8 +153,7 @@ it('draws two labelled lines, the switch at epoch 111 and a plain summary', asyn
 	expect(text).not.toMatch(/payout/i);
 	const headers = [...html.matchAll(/<th\b[^>]*>([^<]+)<\/th>/g)].map((match) => match[1]);
 	expect(headers).toEqual([
-		'Epoch',
-		'Week (UTC)',
+		'Epoch and week (UTC)',
 		'Allocated (VOI)',
 		'Weekly rewards paid (VOI)',
 		'Block rewards paid (VOI)'

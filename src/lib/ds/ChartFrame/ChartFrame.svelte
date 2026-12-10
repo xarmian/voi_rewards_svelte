@@ -414,7 +414,7 @@
 		<details class="mt-3 text-sm">
 			<summary class="w-fit cursor-pointer text-accent">View data</summary>
 			<div class="mt-2">
-				<table class="w-full table-fixed break-words text-sm">
+				<table class="w-full break-words text-sm {data.fitColumns ? 'table-auto' : 'table-fixed'}">
 					<caption class="mb-2 text-start text-label text-ink-muted">{data.caption}</caption><thead
 						><tr
 							>{#each data.columns as column, index (index)}<th

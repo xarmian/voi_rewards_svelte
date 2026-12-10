@@ -109,6 +109,14 @@ test('out-of-domain annotations remain in notes but have no plot label', () => {
 	assert.doesNotMatch(html, />Outside domain<\/text>/);
 });
 
+test('the data table has equal columns unless the chart asks to fit them to their content', () => {
+	const table = (fitColumns?: boolean) =>
+		render(ChartFrame, { props: { ...props, data: { ...props.data, fitColumns } } }).body;
+	assert.match(table(), /<table[^>]*table-fixed/);
+	assert.match(table(true), /<table[^>]*table-auto/);
+	assert.doesNotMatch(table(true), /table-fixed/);
+});
+
 test('stale resource retains its own absolute time and has a scoped retry', () => {
 	const html = render(ChartFrame, {
 		props: { ...props, state: 'stale', asOf: '2026-10-25T02:38:47Z', onretry() {} }

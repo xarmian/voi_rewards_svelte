@@ -61,8 +61,7 @@ export function blockRewardPoints(rows: AllWeeksRow[]): { x: number; y: number }
 }
 
 export const ALL_WEEKS_COLUMNS = [
-	'Epoch',
-	'Week (UTC)',
+	'Epoch and week (UTC)',
 	'Allocated (VOI)',
 	'Weekly rewards paid (VOI)',
 	'Block rewards paid (VOI)'
@@ -75,13 +74,15 @@ const weekText = (row: AllWeeksRow) =>
 			? `${row.label} (some days missing)`
 			: row.label;
 
+/** The epoch a table row starts with. */
+export const rowEpoch = (row: (string | number)[]) => parseInt(String(row[0]), 10);
+
 /** Table rows, newest first. "None" is a kind of reward not paid that week, not missing data. */
 export function allWeeksTable(rows: AllWeeksRow[]): (string | number)[][] {
 	return rows
 		.toReversed()
 		.map((row) => [
-			row.epoch,
-			weekText(row),
+			`${row.epoch}: ${weekText(row)}`,
 			comma(row.allocated),
 			row.weeklyRewards === 'none'
 				? 'None'

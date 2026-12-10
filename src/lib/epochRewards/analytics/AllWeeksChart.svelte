@@ -12,6 +12,7 @@
 		ALL_WEEKS_COLUMNS,
 		allWeeksTable,
 		blockRewardPoints,
+		rowEpoch,
 		type AllWeeksRow
 	} from './allWeeks';
 
@@ -67,8 +68,10 @@
 	data={{
 		columns: ALL_WEEKS_COLUMNS,
 		rows: allWeeksTable(shown),
+		fitColumns: true,
 		caption: `${summary} The block rewards line leaves out the week in progress and any week with missing days.`
 	}}
+	markX={rowEpoch}
 	x={{ kind: 'band', values: shown.map((row) => row.epoch) }}
 	y={{
 		domain: domain([...shown.map((row) => row.allocated), ...paid.map((point) => point.y)]),

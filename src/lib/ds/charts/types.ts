@@ -18,5 +18,11 @@ export type ChartContext = {
 	y: (v: number) => number;
 	margin: { top: number; right: number; bottom: number; left: number };
 };
-export type ChartData = { columns: string[]; rows: (string | number)[][]; caption: string };
+export type ChartData = {
+	columns: string[];
+	rows: (string | number)[][];
+	caption: string;
+	/** Size columns to their content, so long numbers stay whole on a phone. Equal widths otherwise. */
+	fitColumns?: boolean;
+};
 export type ChartLegend = { label: string; swatch: 'fill' | 'hi' | 'expected' | 'series-3' };
