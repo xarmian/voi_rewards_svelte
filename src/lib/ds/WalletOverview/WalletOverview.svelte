@@ -1,10 +1,6 @@
 <script lang="ts">
 	import type { WalletSummary, WalletContract } from '$lib/wallet/summary';
-	import type { WalletEpoch } from '$lib/epochRewards';
-	import { walletEpochView } from '$lib/epochRewards/client';
-	import { WalletEpochCard, WalletEpochChart } from '$lib/epochRewards/components';
 	import type { PageAccountState } from '$lib/chain/signerGate';
-	import type { DataState } from '../types';
 	import Card from '../Card/Card.svelte';
 	import HealthRing from '../HealthRing/HealthRing.svelte';
 	import HealthItem from '../HealthItem/HealthItem.svelte';
@@ -21,9 +17,6 @@
 	let {
 		summary,
 		contracts,
-		current,
-		historyState = 'loading',
-		price = null,
 		pageAddress,
 		isContract = false,
 		contractId = null,
@@ -34,9 +27,6 @@
 	}: {
 		summary: WalletSummary;
 		contracts: WalletContract[];
-		current: WalletEpoch | null;
-		historyState?: DataState;
-		price?: number | null;
 		pageAddress: string;
 		/** Whether the page address is a staking contract. */
 		isContract?: boolean;
@@ -50,8 +40,6 @@
 	const loading = $derived(summary.state === 'loading');
 	const failed = $derived(summary.state === 'error');
 	const stakingUnavailable = $derived(summary.contractSet === 'unavailable');
-	// The epoch card and chart, or null when epoch rewards are off.
-	const epoch = $derived(walletEpochView(summary));
 	// A refresh swaps each card's alert for its loading state; these stable regions keep focus in the card.
 	let healthRegion: HTMLDivElement | undefined = $state();
 	let holdingsRegion: HTMLDivElement | undefined = $state();
@@ -141,7 +129,7 @@
 {/snippet}
 
 <div class="grid min-w-0 grid-cols-1 gap-bento md:grid-cols-2 lg:grid-cols-12">
-	<Card title="Node health" span={{ lg: epoch ? 5 : 8 }} actions={healthStatus}>
+	<Card title="Node health" span={{ lg: 8 }} actions={healthStatus}>
 		<div bind:this={healthRegion} tabindex="-1" class="focus:outline-none">
 			{#if !loading && (failed || stakingUnavailable)}<InlineAlert
 					message="Node health unavailable."
@@ -218,8 +206,6 @@
 			{/if}
 		</div>
 	</Card>
-	{#if epoch}<WalletEpochCard summary={epoch} {current} {historyState} {price} {onrefresh} />
-		<WalletEpochChart summary={epoch} {historyState} {asOf} {onrefresh} />{/if}
 	<Card title="Holdings" span={{ lg: 4 }}>
 		<div bind:this={holdingsRegion} tabindex="-1" class="focus:outline-none">
 			{#if loading}{@render skeleton('holdings')}
@@ -277,7 +263,6 @@
 	<div class="min-w-0 lg:col-span-8">
 		<WalletContracts
 			{contracts}
-			{current}
 			{pageAddress}
 			{accountState}
 			state={loading ? 'loading' : stakingUnavailable ? 'error' : summary.state}

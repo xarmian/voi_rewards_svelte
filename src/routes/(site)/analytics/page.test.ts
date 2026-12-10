@@ -1,13 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
-// These cases cover the rollback (flag on) path: the epoch sections render among the network
-// ones. The flag-independent network cases live in network.test.ts.
-vi.mock('$lib/epochRewards/config', () => ({ EPOCH_REWARDS_ENABLED: true }));
+// The page with its past weekly rewards beside the network charts. More network cases live in
+// network.test.ts.
 import { render } from 'svelte/server';
 import { derived, get } from 'svelte/store';
 import { readFileSync } from 'node:fs';
 import Page from './+page.svelte';
 import { createNetwork } from '$lib/network/model';
-import { epochAnalytics } from '$lib/epochRewards/client';
+import { pastEpochAnalytics } from '$lib/epochRewards/client';
 import epochs from '$lib/network/fixtures/epochs.json';
 import stake from '$lib/network/fixtures/online-stake-history.json';
 import prices from '$lib/network/fixtures/price-history-7d.json';
@@ -25,7 +24,7 @@ vi.mock('$lib/network/model', async (original) => {
 });
 vi.mock('$lib/epochRewards/client', async (original) => {
 	const actual = await original<typeof import('$lib/epochRewards/client')>();
-	return { ...actual, epochAnalytics: vi.fn(actual.epochAnalytics) };
+	return { ...actual, pastEpochAnalytics: vi.fn(actual.pastEpochAnalytics) };
 });
 vi.mock('$lib/ds/charts/LineChart.svelte', async (original) => {
 	const actual = await original<typeof import('$lib/ds/charts/LineChart.svelte')>();
@@ -105,30 +104,22 @@ function setup(overrides: { price?: unknown; tx?: unknown; fail?: string } = {})
 		const path = String(url);
 		if (overrides.fail && path.includes(overrides.fail))
 			return new Response('Unavailable', { status: 503 });
-		if (path === '/api/epochs') return Response.json(epochs);
+		if (path === '/data/epoch-history.json') return Response.json(epochs);
 		if (path.includes('online-stake-history')) return Response.json(stake);
 		if (path === '/api/price-history?period=7d') return Response.json(overrides.price ?? prices);
 		if (path.startsWith('/api/mimir?action=get_tx_counts'))
 			return Response.json(overrides.tx ?? transactions);
 		throw new Error(`Unexpected request ${path}`);
 	});
-	// The page's two models on one fetcher, read as one: the epoch read starts first, as on the page.
+	// The page's two models on one fetcher, read as one: the past rewards read starts first, as on
+	// the page.
 	const network = createNetwork({ fetch: fetcher, now: () => now });
-	const epochModel = epochAnalytics({ fetch: fetcher, now: () => now })!;
+	const epochModel = pastEpochAnalytics({ fetch: fetcher, now: () => now });
 	const model = {
 		network,
 		epochModel,
-		subscribe: derived([network, epochModel], ([n, e]) => ({
-			...n,
-			epochs: e.epochs,
-			range: e.range,
-			announcement: e.announcement
-		})).subscribe,
-		load: () => Promise.all([epochModel.load(), network.load()]),
-		retry: (key: 'epochs' | Parameters<typeof network.retry>[0]) =>
-			key === 'epochs' ? epochModel.retry() : network.retry(key),
-		setRange: epochModel.setRange,
-		setPeriod: network.setPeriod
+		subscribe: derived([network, epochModel], ([n, e]) => ({ ...n, epochs: e.epochs })).subscribe,
+		load: () => Promise.all([epochModel.load(), network.load()])
 	};
 	return { model, fetcher };
 }
@@ -141,7 +132,7 @@ function section(html: string, title: string) {
 }
 const htmlFor = (model: ReturnType<typeof setup>['model']) => {
 	vi.mocked(createNetwork).mockReturnValueOnce(model.network);
-	vi.mocked(epochAnalytics).mockReturnValueOnce(model.epochModel);
+	vi.mocked(pastEpochAnalytics).mockReturnValueOnce(model.epochModel);
 	return render(Page).body.replace(/<!--[\s\S]*?-->/g, '');
 };
 
@@ -154,75 +145,39 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it('renders the seven sections in reading order with no Relays element', async () => {
+it('renders the five sections in reading order with no Relays element', async () => {
 	const { model } = setup();
 	await model.load();
 	const html = htmlFor(model);
 	expect(html).not.toMatch(/relays/i);
 	const titles = [...html.matchAll(/<h2\b[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
 	expect(titles).toEqual([
-		'APR by epoch',
+		'Past weekly rewards',
 		'Online stake',
 		BLOCK_TITLE,
-		'Accounts earning by epoch',
-		'Current stake split',
 		'VOI price',
 		'Transaction activity'
 	]);
 	expect(html).toContain('Block unavailable');
-	expect(html.match(/>View data<\/summary>/g)).toHaveLength(6);
+	expect(html.match(/>View data<\/summary>/g)).toHaveLength(4);
 	expect(html).not.toContain('overflow-x-auto');
 	expect(html).toContain('Retrieved 2026-11-06 12:00:00 UTC - source update time unavailable');
 	expect(html).toContain('data as of 2026-11-06 02:50:25 UTC');
 	expect(html).toContain('in progress');
-	expect(html).toContain('Previous completed');
 });
 
-it('keeps the APR card ready when the price resource fails', async () => {
+it('keeps the past rewards card ready when the price resource fails', async () => {
 	const { model } = setup({ fail: 'price-history' });
 	await model.load();
 	const html = htmlFor(model);
 	expect(get(model).epochs?.status).toBe('ready');
-	expect(section(html, 'APR by epoch')).toContain('<svg');
-	expect(section(html, 'APR by epoch')).not.toContain('Retry');
+	expect(section(html, 'Past weekly rewards')).toContain('<svg');
+	expect(section(html, 'Past weekly rewards')).not.toContain('Retry');
 	expect(section(html, 'VOI price')).toContain("Couldn't load VOI price");
 	expect(section(html, 'VOI price')).toContain('Retry');
 });
 
-it('changes only the APR range locally and announces a changed selection once', async () => {
-	const { model, fetcher } = setup();
-	await model.load();
-	expect(get(model).range).toBe('26');
-	const announcements: string[] = [];
-	let last = '';
-	const unsubscribe = model.subscribe((state) => {
-		if (state.announcement !== last) {
-			last = state.announcement;
-			announcements.push(last);
-		}
-	});
-	model.setRange('12');
-	model.setRange('12');
-	const html = htmlFor(model);
-	expect(announcements).toEqual(['APR range: last 12 epochs.']);
-	expect(html.match(/APR range: last 12 epochs\./g)).toHaveLength(1);
-	expect(
-		section(html, 'APR by epoch')
-			.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0]
-			.match(/<tr/g)
-	).toHaveLength(12);
-	expect(
-		section(html, 'Accounts earning by epoch')
-			.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0]
-			.match(/<tr/g)
-	).toHaveLength(26);
-	expect(html).toMatch(/role="group" aria-label="APR epoch range"/);
-	expect(html).toMatch(/aria-pressed="true"[^>]*>12<\/button>/);
-	expect(fetcher).toHaveBeenCalledTimes(4);
-	unsubscribe();
-});
-
-it('finishes APR loading while another resource remains pending', async () => {
+it('finishes past rewards loading while another resource remains pending', async () => {
 	const { model, fetcher } = setup();
 	const fixtureFetch = fetcher.getMockImplementation()!;
 	fetcher.mockImplementation((url, init) =>
@@ -231,43 +186,25 @@ it('finishes APR loading while another resource remains pending', async () => {
 	void model.load();
 	for (let i = 0; i < 40; i++) await Promise.resolve();
 	const html = htmlFor(model);
-	expect(section(html, 'APR by epoch')).toContain('<svg');
+	expect(section(html, 'Past weekly rewards')).toContain('<svg');
 	expect(section(html, 'VOI price')).toContain('aria-busy="true"');
 	expect(section(html, 'VOI price')).toContain('height: 230px');
 	expect(section(html, 'VOI price')).not.toMatch(/<td[^>]*>0<\/td>/);
 });
 
-it('uses unavailable and empty states for absent account counts and an invalid split', async () => {
-	const { model, fetcher } = setup();
-	fetcher.mockResolvedValueOnce(
-		Response.json({
-			current_epoch: 106,
-			epochs: [{ ...epochs.epochs.at(-1), participating_wallets: null, ballast_stake: null }]
-		})
-	);
-	await model.load();
-	const html = htmlFor(model);
-	expect(section(html, 'Accounts earning by epoch')).toContain('No observations in this range');
-	expect(section(html, 'Current stake split')).toContain('Unavailable');
-	expect(section(html, 'Current stake split').replace(/<[^>]*>/g, ' ')).not.toMatch(/\bnone\b/i);
-});
-
-it('binds segmented controls to the tested range and period handlers with 44px targets', () => {
-	const page = ['./+page.svelte', '../../../lib/epochRewards/analytics/EpochAprChart.svelte']
-		.map((path) => readFileSync(new URL(path, import.meta.url), 'utf8'))
-		.join('\n');
-	expect(page).toContain('onchange={model.setRange}');
+it('binds the segmented control to the tested period handler with 44px targets', () => {
+	const page = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
 	expect(page).toContain('onchange={model.setPeriod}');
 	expect(page).toContain('min-height: 44px');
 });
 
-it('labels the daily block reward chart as testing without mentioning payouts', async () => {
+it('labels the daily block reward chart without a testing badge or payouts', async () => {
 	for (const result of [null, { state: 'ready', value: blockDays, asOf: now }] as const) {
 		blockRead.result = result;
 		const { model } = setup();
 		await model.load();
 		const text = visible(section(htmlFor(model), BLOCK_TITLE));
-		expect(text).toContain('Testing');
+		expect(text).not.toContain('Testing');
 		expect(text).not.toMatch(/payout/i);
 	}
 });

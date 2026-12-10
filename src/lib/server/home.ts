@@ -1,6 +1,4 @@
 import { config } from '$lib/config';
-import { EPOCH_REWARDS_ENABLED, type EpochHomeData, type EpochResponse } from '$lib/epochRewards';
-import { startEpochHome } from '$lib/epochRewards/home.server';
 import { finite } from '$lib/home/headline';
 import { marketsSummary, topMarkets, type Markets } from '$lib/home/markets';
 import { fetchWithTimeout } from './fetchWithTimeout';
@@ -17,7 +15,7 @@ import {
 
 export { CRITICAL_TIMEOUT_MS, STAKE_TIMEOUT_MS, STREAM_TIMEOUT_MS, type Loaded };
 export type Price = { price: number; change24h: number | null; mcap: number | null };
-type HomeBase = {
+export type DashboardData = {
 	page: 'dashboard';
 	chrome: 'hero';
 	onlineStake: Promise<Loaded<{ date: string; stake: number }[]>>;
@@ -25,17 +23,13 @@ type HomeBase = {
 	price: Promise<Loaded<Price>>;
 	onlineCount: Promise<Loaded<number>>;
 };
-/** The epoch fields are absent when epoch rewards are switched off. */
-export type DashboardData = HomeBase & Partial<EpochHomeData>;
 export type HomeData = DashboardData;
-export type RewardRows = EpochResponse;
 
 export async function loadHome(
 	url: URL,
 	fetcher: typeof fetch,
 	now = new Date()
 ): Promise<HomeData> {
-	const startedAt = Date.now();
 	async function read<T>(
 		url: string,
 		parse: (value: unknown) => T,
@@ -59,8 +53,6 @@ export async function loadHome(
 			return failure('Data is temporarily unavailable. Please retry.');
 		}
 	}
-	// The epoch reads start first, as they always have; with epoch rewards off there are none.
-	const epoch = EPOCH_REWARDS_ENABLED ? startEpochHome({ url, now, startedAt, read }) : undefined;
 	const onlineStake = read(
 		`${config.proposalApiBaseUrl}?action=online-stake-history`,
 		(value) => {
@@ -132,19 +124,11 @@ export async function loadHome(
 		},
 		STREAM_TIMEOUT_MS
 	);
-	const loaded = await epoch;
 	// The page payload keeps its key order, so the serialized page is unchanged.
 	return {
 		page: 'dashboard',
 		chrome: 'hero',
-		...(loaded && { currentEpoch: loaded.currentEpoch, rewardsEpoch: loaded.rewardsEpoch }),
 		markets,
-		...(loaded && {
-			headline: loaded.headline,
-			rewards: loaded.rewards,
-			aprHistory: loaded.aprHistory,
-			currentStake: loaded.currentStake
-		}),
 		onlineStake,
 		price,
 		onlineCount

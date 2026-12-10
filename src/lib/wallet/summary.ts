@@ -2,14 +2,6 @@ import type { DataState, Tone } from '$lib/ds/types';
 import type { ContractDetails } from '$lib/types';
 import { vestingStartTime } from './vesting';
 import type { AccountHealth, Eligibility, Heartbeat } from './nodeHealth';
-import {
-	EPOCH_REWARDS_ENABLED,
-	type WalletEpoch,
-	type WalletEpochSummary
-} from '$lib/epochRewards';
-import { summarizeWalletEpochs } from '$lib/epochRewards/client';
-
-export type { EpochSummary, WalletEpoch } from '$lib/epochRewards';
 
 export const BASE_MIN_BALANCE_VOI = 0.1;
 /**
@@ -102,14 +94,11 @@ export type WalletSummaryBase = {
 	lockedByYear: { year: number; amount: number }[];
 	holdings: WalletHoldings;
 };
-/** The epoch fields are absent when epoch rewards are off. */
-export type WalletSummary = WalletSummaryBase & Partial<WalletEpochSummary>;
+export type WalletSummary = WalletSummaryBase;
 
 export function summarizeWallet({
 	owner,
 	contracts,
-	current,
-	history,
 	state,
 	now,
 	tokens,
@@ -119,8 +108,6 @@ export function summarizeWallet({
 }: {
 	owner: WalletAccount | null;
 	contracts: WalletAccount[];
-	current: WalletEpoch | null;
-	history: WalletEpoch[];
 	state: DataState;
 	now: number;
 	tokens?: TokenValues;
@@ -288,9 +275,6 @@ export function summarizeWallet({
 				? 'danger'
 				: keyTone === 'warn' || heartbeatTone === 'warn' || idle.length > 0 || incompleteHealth
 					? 'warn'
-					: 'ok',
-		...(EPOCH_REWARDS_ENABLED
-			? summarizeWalletEpochs({ accounts, online, stakedOnline, contractSet, current, history })
-			: {})
+					: 'ok'
 	};
 }

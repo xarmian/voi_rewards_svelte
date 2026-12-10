@@ -4,22 +4,12 @@ import ts from 'typescript';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'svelte/server';
 
-// With weekly rewards off, retain recorded payments and skip live epoch estimates.
-// The flag is a getter so one case can compare against the switch-on summary.
-const flag = vi.hoisted(() => ({ on: false }));
-vi.mock('$lib/epochRewards/config', () => ({
-	get EPOCH_REWARDS_ENABLED() {
-		return flag.on;
-	}
-}));
+// With weekly rewards ended, the wallet retains recorded payments and has no epoch estimates.
 const mocks = vi.hoisted(() => ({
 	account: vi.fn(),
 	supply: vi.fn(),
 	locks: vi.fn(),
-	tokens: vi.fn(),
-	dates: vi.fn(),
-	rows: vi.fn(),
-	pool: vi.fn()
+	tokens: vi.fn()
 }));
 vi.mock('$lib/utils/algod', () => ({
 	algodClient: { getApplicationByID: () => ({ do: async () => ({ params: { globalState: [] } }) }) }
@@ -39,49 +29,32 @@ vi.mock('$lib/stores/price', async () => {
 	const { writable } = await import('svelte/store');
 	return { fetchVoiPrice: async () => {}, voiPrice: writable({ price: 0.001, error: null }) };
 });
-vi.mock('$lib/utils', () => ({ getTokensByEpoch: mocks.pool }));
-vi.mock('./dataTable', () => ({
-	dataTable: { fetchDateRanges: mocks.dates, fetchData: mocks.rows }
-}));
 vi.mock('$lib/component/RegisterVoteKey.svelte', () => ({ default: () => {} }));
 vi.mock('$lib/component/WithdrawModal.svelte', () => ({ default: () => {} }));
-vi.mock('$lib/epochRewards/client', async (original) => {
-	const actual = await original<typeof import('$lib/epochRewards/client')>();
-	return { ...actual, createEpochRewardsState: vi.fn(actual.createEpochRewardsState) };
-});
 import { loadWallet } from '$lib/wallet/load';
 import { summarizeWallet } from '$lib/wallet/summary';
 import type { WalletAccount, WalletContract } from '$lib/wallet/summary';
-import { createEpochRewardsState, epochRewardReaders } from '$lib/epochRewards/client';
 import WalletOverview from '$lib/ds/WalletOverview/WalletOverview.svelte';
 import WalletContracts from '$lib/ds/WalletContracts/WalletContracts.svelte';
 import WalletRewards from '$lib/ds/WalletRewards/WalletRewards.svelte';
 
 beforeEach(() => {
-	flag.on = false;
 	vi.clearAllMocks();
 	mocks.supply.mockResolvedValue({ 'current-round': 100, 'online-money': 1e12 });
 	mocks.account.mockResolvedValue({ amount: 1e9, status: 'Online', round: 100, minBalance: 1e5 });
 	mocks.locks.mockResolvedValue([{ contractAddress: 'ESCROW', contractId: 7 }]);
 	mocks.tokens.mockResolvedValue({ tokens: [], partial: false });
-	mocks.dates.mockRejectedValue(new Error('proposers API down'));
-	mocks.rows.mockRejectedValue(new Error('proposers API down'));
-	mocks.pool.mockResolvedValue(2000000);
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async () => Response.json({ epochs: [] }))
 	);
 });
 
-test('the wallet load makes no epoch read and resolves while the epoch rows are down', async () => {
+test('the wallet load makes no epoch read and carries no epoch fields', async () => {
 	const before = Date.now();
 	const data = await loadWallet('OWNER', 'OWNER');
-	const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
-	expect(urls.filter((url) => url.includes('/api/epochs'))).toEqual([]);
-	expect(mocks.dates).not.toHaveBeenCalled();
-	expect(mocks.rows).not.toHaveBeenCalled();
-	expect(mocks.pool).not.toHaveBeenCalled();
-	expect(data).toMatchObject({ current: null, history: [], historyState: 'ready' });
+	expect(fetch).not.toHaveBeenCalled();
+	for (const key of ['current', 'history', 'historyState']) expect(data).not.toHaveProperty(key);
 	expect(new Date(data.asOf).toISOString()).toBe(data.asOf);
 	expect(Date.parse(data.asOf)).toBeGreaterThanOrEqual(before);
 	expect(data.owner).toMatchObject({ address: 'OWNER', balance: 1000 });
@@ -100,7 +73,7 @@ test('the wallet load makes no epoch read and resolves while the epoch rows are 
 	}
 });
 
-test('the wallet summary has no epoch keys and the same health and holdings', () => {
+test('the wallet summary has no epoch keys', () => {
 	const owner: WalletAccount = {
 		address: 'OWNER',
 		contractId: 0,
@@ -112,31 +85,13 @@ test('the wallet summary has no epoch keys and the same health and holdings', ()
 	const input = {
 		owner,
 		contracts: [],
-		current: {
-			epoch: 104,
-			networkBlocks: 100000,
-			onlineStake: 1e6,
-			pool: 2000000,
-			progress: 0.5,
-			blocks: { OWNER: 400 }
-		},
-		history: [],
 		state: 'ready' as const,
 		now: Date.parse('2026-10-25T00:00:00Z'),
 		tokens: { state: 'ready' as const, lp: 0, other: 0, lpCount: 0, tokenCount: 0 }
 	};
-	const off = summarizeWallet(input);
-	flag.on = true;
-	const on = summarizeWallet(input);
-	const epochKeys = ['current', 'history', 'earnedHistory', 'historyRatio', 'tooEarly'];
-	for (const key of epochKeys) expect(off).not.toHaveProperty(key);
-	expect(Object.keys(off).sort()).toEqual(
-		Object.keys(on)
-			.filter((key) => !epochKeys.includes(key))
-			.sort()
-	);
-	for (const [key, value] of Object.entries(off))
-		expect(value, key).toEqual(on[key as keyof typeof on]);
+	const summary = summarizeWallet(input);
+	for (const key of ['current', 'history', 'earnedHistory', 'historyRatio', 'tooEarly'])
+		expect(summary).not.toHaveProperty(key);
 });
 
 const now = Date.parse('2026-10-25T00:00:00Z');
@@ -172,8 +127,6 @@ test('the Overview has no epoch card or chart, and Node health widens beside Hol
 	const summary = summarizeWallet({
 		owner: null,
 		contracts: [contract],
-		current: null,
-		history: [],
 		state: 'ready',
 		now,
 		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0 }
@@ -182,8 +135,6 @@ test('the Overview has no epoch card or chart, and Node health widens beside Hol
 		props: {
 			summary,
 			contracts: [contract],
-			current: null,
-			historyState: 'ready',
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			now
@@ -203,7 +154,6 @@ test('the Contracts table has no blocks-this-epoch column or detail', () => {
 		const html = render(WalletContracts, {
 			props: {
 				contracts: [contract],
-				current: null,
 				pageAddress: 'OWNER',
 				accountState: { state: 'read-only' },
 				state: 'ready',
@@ -222,14 +172,9 @@ test('the Rewards tab keeps past payments without live epoch estimates', () => {
 		expect(html).not.toContain(gone);
 	expect(html).not.toContain('Daily proposals');
 	expect(html).toContain('Past weekly rewards');
-	expect(createEpochRewardsState).not.toHaveBeenCalled();
 });
 
-test('no epoch reader is made without the epoch sources', () => {
-	expect(epochRewardReaders(null)).toBeNull();
-});
-
-test('the switch-off wallet retains the chain payment reader without live epoch reads', async () => {
+test('the wallet retains the chain payment reader without live epoch reads', async () => {
 	const { createReadSource } = await import('$lib/wallet/read');
 	const { loadPayouts } = await import('$lib/epochRewards/client');
 	const { createRewardsState } = await import('$lib/wallet/rewards');
@@ -240,7 +185,7 @@ test('the switch-off wallet retains the chain payment reader without live epoch 
 	);
 	const script = source.split('<script lang="ts">')[1].split('</script>')[0];
 	const ast = ts.createSourceFile('wallet.ts', script, ts.ScriptTarget.Latest, true);
-	const names = ['sources', 'epoch', 'epochReaders', 'pastPayouts', 'readers'];
+	const names = ['sources', 'pastPayouts', 'readers'];
 	const declarations = ast.statements.filter(
 		(node) =>
 			ts.isVariableStatement(node) &&
@@ -252,12 +197,9 @@ test('the switch-off wallet retains the chain payment reader without live epoch 
 	const readers = runInNewContext(
 		declarations.map((node) => ts.transpile(node.getText(ast))).join('\n') + '\nreaders;',
 		{
-			EPOCH_REWARDS_ENABLED: false,
 			$state: <T>(value: T) => value,
 			createReadSource,
 			createRewardsState,
-			createEpochRewardsState,
-			epochRewardReaders,
 			loadPayouts,
 			loadRewardAccount: vi.fn()
 		}
@@ -266,8 +208,6 @@ test('the switch-off wallet retains the chain payment reader without live epoch 
 	await readers.payouts.load('Y');
 	const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
 	expect(urls).toHaveLength(1);
-	expect(urls[0]).toContain('get_account_transactions_multi');
-	expect(urls.some((url) => /epoch-summary|\/api\/epochs/.test(url))).toBe(false);
-	expect(createEpochRewardsState).not.toHaveBeenCalled();
+	expect(urls[0]).toMatch(/^\/api\/mimir\?action=get_account_transactions_multi&/);
 	readers.payouts.dispose();
 });

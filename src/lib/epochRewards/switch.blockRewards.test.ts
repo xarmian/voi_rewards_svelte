@@ -1,9 +1,7 @@
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { blockRewardSummary } from '$lib/network/blockRewards';
 
-vi.mock('$lib/epochRewards/config', () => ({ EPOCH_REWARDS_ENABLED: false }));
-
-test('the block reward summary omits epoch rewards when the switch is off', () => {
+test('the block reward summary omits epoch rewards', () => {
 	expect(
 		blockRewardSummary([
 			{ date: '2026-11-13', blocks: 10, rewardedBlocks: 2, share: 20, voi: 1.5 },

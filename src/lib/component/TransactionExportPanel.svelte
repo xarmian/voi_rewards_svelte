@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';
-
 	import { untrack } from 'svelte';
 	import { createArc200Reader } from '$lib/services/arc200Export';
 	import { ARC200_SOURCE_WARNING, ARC200_CAP_WARNING } from '$lib/wallet/arc200Export';
@@ -66,10 +64,7 @@
 	]);
 	const typeChoices: { value: ActivityType; label: string }[] = [
 		{ value: 'payment', label: 'Payments' },
-		{
-			value: 'epoch-reward',
-			label: EPOCH_REWARDS_ENABLED ? 'Epoch rewards' : 'Past weekly epoch rewards'
-		},
+		{ value: 'epoch-reward', label: 'Past weekly epoch rewards' },
 		{
 			value: 'block-reward',
 			label: `${REALTIME_BLOCK_REWARDS_TITLE}${REALTIME_BLOCK_REWARDS_TESTING ? ' (testing)' : ''}`
@@ -348,16 +343,16 @@
 					>{/each}
 				<p id="export-types-help" class="text-sm text-ink-muted">
 					Payments and asset transfers include inner transactions. Zero-amount asset transfers and
-					close-outs are included. {EPOCH_REWARDS_ENABLED ? 'Epoch rewards' : 'Past weekly rewards'}
-					are native VOI only, classified by sender; estimated rewards are excluded. Real-time block
-					rewards are the fee sink's rewards to the account that proposed a block; they are listed as
-					Real-time block rewards, not Payments. Legacy protocol rewards are a one-time network credit
-					to accounts that held VOI before round 8,320,707. It has no transaction of its own, so it is
-					listed under the transaction that applied it. The Staking contract column marks transfers to
-					and from the staking contracts this wallet owns now, as this site knows them. Contracts it
-					owned earlier are not marked unless you add their address. ARC-200 transfer records use Asset
-					transfers. Type/date filters may not reduce ARC-200 scanning time. {ARC72_SOURCE_NOTE} The
-					Assets choice does not apply to NFT transfers.
+					close-outs are included. Past weekly rewards are native VOI only, classified by sender;
+					estimated rewards are excluded. Real-time block rewards are the fee sink's rewards to the
+					account that proposed a block; they are listed as Real-time block rewards, not Payments.
+					Legacy protocol rewards are a one-time network credit to accounts that held VOI before
+					round 8,320,707. It has no transaction of its own, so it is listed under the transaction
+					that applied it. The Staking contract column marks transfers to and from the staking
+					contracts this wallet owns now, as this site knows them. Contracts it owned earlier are
+					not marked unless you add their address. ARC-200 transfer records use Asset transfers.
+					Type/date filters may not reduce ARC-200 scanning time. {ARC72_SOURCE_NOTE} The Assets choice
+					does not apply to NFT transfers.
 				</p>
 				{#if !stakingContractsAvailable}
 					<InlineAlert

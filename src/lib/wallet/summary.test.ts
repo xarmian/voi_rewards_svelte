@@ -1,15 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-// Epoch rewards are off by default here; the epoch roll-up block covers the rollback (flag on) path.
-const flag = vi.hoisted(() => ({ on: false }));
-vi.mock('$lib/epochRewards/config', () => ({
-	get EPOCH_REWARDS_ENABLED() {
-		return flag.on;
-	}
-}));
-afterEach(() => {
-	flag.on = false;
-});
-import { isEmptyContract, summarizeWallet, type WalletAccount, type WalletEpoch } from './summary';
+import { describe, expect, it } from 'vitest';
+import { isEmptyContract, summarizeWallet, type WalletAccount } from './summary';
 import type { AccountHealth, Eligibility, Heartbeat } from './nodeHealth';
 import { BLOCK_REWARD_STATUS_TEXT } from '$lib/rewards/blockRewardStatus';
 
@@ -45,14 +35,6 @@ const health = (overrides: Partial<AccountHealth> = {}): AccountHealth => ({
 	heartbeat: heartbeat(),
 	...overrides
 });
-const epoch: WalletEpoch = {
-	epoch: 104,
-	networkBlocks: 100000,
-	onlineStake: 1000000,
-	pool: 2000000,
-	progress: 0.5,
-	blocks: { C0: 1060, C1: 1060, C2: 1060 }
-};
 const online = (address: string): WalletAccount => ({
 	...owner,
 	address,
@@ -62,12 +44,10 @@ const online = (address: string): WalletAccount => ({
 	voteLastValid: 100 + (86400 * 304) / 2.8,
 	health: health()
 });
-const summarize = (contracts: WalletAccount[], current = epoch, primary = owner) =>
+const summarize = (contracts: WalletAccount[], primary = owner) =>
 	summarizeWallet({
 		owner: primary,
 		contracts,
-		current,
-		history: [],
 		state: 'ready',
 		now: Date.parse('2026-10-25T00:00:00Z')
 	});
@@ -103,14 +83,14 @@ describe('owner and contracts roll-up', () => {
 		const empty = { ...owner, address: 'EMPTY', contractId: 2, balance: 0.2, minBalance: 0.2 };
 		const idle = { ...owner, address: 'IDLE', contractId: 3, balance: 1.1, minBalance: 0.1 };
 		const primary = { ...online('OWNER'), contractId: 0 };
-		const result = summarize([funded, empty, idle], epoch, primary);
+		const result = summarize([funded, empty, idle], primary);
 		expect(result.emptyContracts).toBe(1);
 		expect(result.healthContractCount).toBe(2);
 		expect(result.contractCount).toBe(3);
 		expect(result.idleCount).toBe(1);
 		expect(result.idleBalance).toBe(1.1);
 		expect(result.healthTone).toBe('warn');
-		const healthy = summarize([funded, empty], epoch, primary);
+		const healthy = summarize([funded, empty], primary);
 		expect(healthy.healthTone).toBe('ok');
 		expect(healthy.emptyContracts).toBe(1);
 	});
@@ -127,7 +107,7 @@ describe('owner and contracts roll-up', () => {
 		expect(result.idleBalance).toBe(130000);
 	});
 	it('an account with no contracts still counts its own online stake and blocks once', () => {
-		const result = summarize([], { ...epoch, blocks: { OWNER: 1050 } }, online('OWNER'));
+		const result = summarize([], online('OWNER'));
 		expect(result.contractCount).toBe(0);
 		expect(result.onlineAccounts).toBe(1);
 	});
@@ -140,7 +120,7 @@ describe('owner and contracts roll-up', () => {
 
 it('drained contracts do not count as idle or warn an otherwise healthy owner', () => {
 	const drained = { ...owner, address: 'DRAINED', balance: 0.249, minBalance: 0.2485 };
-	const result = summarize([drained], epoch, online('OWNER'));
+	const result = summarize([drained], online('OWNER'));
 	expect(result.emptyContracts).toBe(1);
 	expect(result.healthContractCount).toBe(0);
 	expect(result.idleCount).toBe(0);
@@ -189,69 +169,9 @@ it('buckets vesting-start years by the loader rule (first window, then funding y
 
 it('deduplicates an address used as both owner and contract for stake and blocks', () => {
 	const account = online('C0');
-	const result = summarize([account], epoch, account);
+	const result = summarize([account], account);
 	expect(result.onlineAccounts).toBe(1);
 	expect(result.stakedOnline).toBe(10000);
-});
-describe('epoch roll-up (epoch rewards on)', () => {
-	beforeEach(() => {
-		flag.on = true;
-	});
-	it("offline owner with 16 contracts counts the three online accounts' blocks and expected share", () => {
-		const contracts = Array.from({ length: 16 }, (_, i) => ({
-			...online(`C${i}`),
-			contractId: i + 1,
-			isParticipating: i < 3
-		}));
-		const result = summarize(contracts);
-		expect(result.current!.blocks).toBe(3180);
-		expect(result.current!.expected).toBe(3000);
-		expect(result.current!.ratio).toBeCloseTo(1.06);
-		expect(result.current!.reward).toBe(31800);
-	});
-	it('an account with no contracts still counts its own blocks once', () => {
-		const result = summarize([], { ...epoch, blocks: { OWNER: 1050 } }, online('OWNER'));
-		expect(result.current!.expected).toBe(1000);
-		expect(result.current!.blocks).toBe(1050);
-	});
-	it('deduplicates an address used as both owner and contract for blocks', () => {
-		const account = online('C0');
-		const result = summarize([account], epoch, account);
-		expect(result.current!.blocks).toBe(1060);
-		expect(result.current!.expected).toBe(1000);
-	});
-	it('early epochs suppress projections and never divide by zero', () => {
-		const early = summarize([online('C0')], {
-			...epoch,
-			networkBlocks: 10,
-			blocks: {},
-			progress: 0.001
-		});
-		expect(early.tooEarly).toBe(true);
-		expect(early.current!.reward).toBeNull();
-		const empty = summarize([online('C0')], {
-			...epoch,
-			networkBlocks: 0,
-			blocks: {},
-			progress: 0
-		});
-		expect(empty.current!.ratio).toBeNull();
-		expect(empty.current!.reward).toBeNull();
-	});
-	it('only complete epochs enter the historical luck and reward totals', () => {
-		const result = summarizeWallet({
-			owner,
-			contracts: [online('C0')],
-			current: epoch,
-			history: [{ ...epoch, epoch: 103, progress: 1 }, epoch],
-			state: 'ready',
-			now: Date.parse('2026-10-25T00:00:00Z')
-		});
-		expect(result.history).toHaveLength(1);
-		expect(result.history![0].expected).toBe(1000);
-		expect(result.earnedHistory).toBe(21200);
-		expect(result.historyRatio).toBeCloseTo(1.06);
-	});
 });
 it('excludes a contract-route owner from liquid holdings', () => {
 	const account = {
@@ -261,8 +181,6 @@ it('excludes a contract-route owner from liquid holdings', () => {
 	const result = summarizeWallet({
 		owner: account,
 		contracts: [account],
-		current: epoch,
-		history: [],
 		state: 'ready',
 		now: 0,
 		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0 }
@@ -277,8 +195,6 @@ it('unknown route ownership withholds the locked/liquid split and total even wit
 	const summary = summarizeWallet({
 		owner,
 		contracts: [],
-		current: null,
-		history: [],
 		state: 'ready',
 		now: Date.now(),
 		ownerLookup: 'unavailable',
@@ -298,8 +214,6 @@ it('unknown ownership renders unavailable native split in Overview', async () =>
 	const summary = summarizeWallet({
 		owner,
 		contracts: [],
-		current: null,
-		history: [],
 		state: 'ready',
 		now: Date.now(),
 		ownerLookup: 'unavailable',
@@ -309,7 +223,6 @@ it('unknown ownership renders unavailable native split in Overview', async () =>
 		props: {
 			summary,
 			contracts: [],
-			current: null,
 			pageAddress: 'OWNER',
 			accountState: { state: 'read-only' },
 			now: Date.now()
@@ -335,7 +248,7 @@ describe('node health', () => {
 			...online('C1'),
 			health: health({ heartbeat: heartbeat({ silentRounds: 900 }) })
 		};
-		const result = summarize([online('C0'), quiet], epoch, online('OWNER'));
+		const result = summarize([online('C0'), quiet], online('OWNER'));
 		expect(result.heartbeat.shown?.silentRounds).toBe(900);
 		expect(result.heartbeat.tone).toBe('ok');
 		expect(result.heartbeat.overdueCount).toBe(0);
@@ -347,7 +260,7 @@ describe('node health', () => {
 			...online('C1'),
 			health: health({ heartbeat: heartbeat({ silentRounds: 20_000, overdue: true }) })
 		};
-		const result = summarize([online('C0'), late], epoch, online('OWNER'));
+		const result = summarize([online('C0'), late], online('OWNER'));
 		expect(result.heartbeat.overdueCount).toBe(1);
 		expect(result.heartbeat.tone).toBe('warn');
 		expect(result.healthTone).toBe('warn');
@@ -365,7 +278,7 @@ describe('node health', () => {
 			...online('C2'),
 			health: health({ heartbeat: heartbeat({ silentRounds: 5000, overdueAfter: 50_000 }) })
 		};
-		const result = summarize([small, large], epoch, online('OWNER'));
+		const result = summarize([small, large], online('OWNER'));
 		expect(result.heartbeat.overdueCount).toBe(1);
 		expect(result.heartbeat.shown?.silentRounds).toBe(1200);
 	});
@@ -375,14 +288,14 @@ describe('node health', () => {
 			...online('C0'),
 			health: health({ heartbeat: heartbeat({ overdue: null, overdueAfter: null }) })
 		};
-		const result = summarize([unknown], epoch, online('OWNER'));
+		const result = summarize([unknown], online('OWNER'));
 		expect(result.heartbeat.tone).toBe('neutral');
 		expect(result.heartbeat.overdueCount).toBe(0);
 	});
 
 	it('warns that health is incomplete when an online account was never seen', () => {
 		const unseen = { ...online('C0'), health: health({ heartbeat: null }) };
-		const result = summarize([unseen], epoch, online('OWNER'));
+		const result = summarize([unseen], online('OWNER'));
 		expect(result.heartbeat.unknownCount).toBe(1);
 		expect(result.healthTone).toBe('warn');
 	});
@@ -395,7 +308,7 @@ describe('node health', () => {
 			balance: 500,
 			health: health({ eligibility: suspended, heartbeat: null })
 		};
-		const result = summarize([online('C0'), taken], epoch, online('OWNER'));
+		const result = summarize([online('C0'), taken], online('OWNER'));
 		expect(result.suspendedCount).toBe(1);
 		expect(result.healthTone).toBe('danger');
 	});
@@ -415,7 +328,7 @@ describe('node health', () => {
 			balance: 500,
 			health: health({ eligibility: suspended })
 		};
-		const result = summarize([{ ...online('C1'), contractId: 1 }, taken, idle], epoch, {
+		const result = summarize([{ ...online('C1'), contractId: 1 }, taken, idle], {
 			...owner,
 			health: health()
 		});
@@ -433,8 +346,6 @@ describe('node health', () => {
 		const result = summarizeWallet({
 			owner: null,
 			contracts: [unread],
-			current: epoch,
-			history: [],
 			state: 'ready',
 			now: 0
 		});
@@ -443,7 +354,7 @@ describe('node health', () => {
 
 	it('lists a contract supplied twice once', () => {
 		const c1 = { ...online('C1'), contractId: 1 };
-		const result = summarize([c1, { ...c1 }], epoch, owner);
+		const result = summarize([c1, { ...c1 }], owner);
 		expect(result.eligibilityRows.map((row) => row.address)).toEqual(['OWNER', 'C1']);
 	});
 });

@@ -1,13 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { chainStatus, freshness } from '$lib/stores/chainStatus';
-	import { liveEpoch } from '$lib/epochRewards';
 	import { badgeText } from './badge';
-	let { variant, epoch }: { variant: 'hero' | 'bar'; epoch?: number } = $props();
-	let clientEpoch: number | undefined = $state();
-	onMount(() => {
-		clientEpoch = liveEpoch(new Date());
-	});
+	let { variant }: { variant: 'hero' | 'bar' } = $props();
 	const status = $derived(
 		freshness($chainStatus, $chainStatus.checkedAt ?? $chainStatus.startedAt ?? 0)
 	);
@@ -37,6 +31,6 @@
 				? 'bg-warn-soft text-warn'
 				: 'text-on-hero-muted'}">{status.tone === 'warn' ? '!' : '●'}</span
 	>
-	{badgeText({ status, round: $chainStatus.round, seconds, variant, epoch: epoch ?? clientEpoch })}
+	{badgeText({ status, round: $chainStatus.round, seconds, variant })}
 </p>
 <span class="sr-only" role="status">{announcement}</span>

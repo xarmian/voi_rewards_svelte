@@ -1,6 +1,4 @@
 import { writable } from 'svelte/store';
-import { EPOCH_REWARDS_ENABLED } from '../config';
-import { epochHistory, EPOCH_SNAPSHOT_URL } from '../source';
 import { epochSeries, type EpochResource, type Range } from './series';
 
 export type EpochAnalyticsState = {
@@ -9,6 +7,9 @@ export type EpochAnalyticsState = {
 	range: Range;
 	announcement: string;
 };
+
+/** The fixed epoch history, final at epoch 110. */
+export const EPOCH_SNAPSHOT_URL = '/data/epoch-history.json';
 
 /** The analytics page's epoch charts: one read of the epoch stats, and the APR range. */
 export function createEpochAnalytics(
@@ -28,7 +29,7 @@ export function createEpochAnalytics(
 		publish({ busy: true });
 		let input: unknown = null;
 		try {
-			const response = await fetch(deps.statsUrl ?? epochHistory.statsUrl(), {
+			const response = await fetch(deps.statsUrl ?? EPOCH_SNAPSHOT_URL, {
 				signal: AbortSignal.timeout(10_000)
 			});
 			if (response.ok) input = await response.json();
@@ -52,14 +53,7 @@ export function createEpochAnalytics(
 
 export type EpochAnalytics = ReturnType<typeof createEpochAnalytics>;
 
-/** The analytics page's epoch half, or null when epoch rewards are off (then nothing is read). */
-export function epochAnalytics(deps?: Parameters<typeof createEpochAnalytics>[0]) {
-	return EPOCH_REWARDS_ENABLED ? createEpochAnalytics(deps) : null;
-}
-
-/** Fixed aggregate history, loaded only after weekly rewards are disabled. */
+/** Fixed aggregate history: the analytics page's past weekly rewards. */
 export function pastEpochAnalytics(deps?: Parameters<typeof createEpochAnalytics>[0]) {
-	return EPOCH_REWARDS_ENABLED
-		? null
-		: createEpochAnalytics({ ...deps, statsUrl: EPOCH_SNAPSHOT_URL });
+	return createEpochAnalytics({ ...deps, statsUrl: EPOCH_SNAPSHOT_URL });
 }

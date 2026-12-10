@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -13,13 +13,7 @@ vi.mock('../InlineAlert/InlineAlert.svelte', async (original) => {
 		}
 	};
 });
-// `on` is the epoch-rewards switch: off (live state) by default; the epoch block turns it on.
-const flag = vi.hoisted(() => ({ testing: true, on: false }));
-vi.mock('$lib/epochRewards/config', () => ({
-	get EPOCH_REWARDS_ENABLED() {
-		return flag.on;
-	}
-}));
+const flag = vi.hoisted(() => ({ testing: true }));
 vi.mock('$lib/rewards/blockRewardLabels', async (original) => ({
 	...(await original<typeof import('$lib/rewards/blockRewardLabels')>()),
 	get REALTIME_BLOCK_REWARDS_TESTING() {
@@ -30,29 +24,18 @@ vi.mock('$lib/wallet/rewards', async (original) => ({
 	...(await original<typeof import('$lib/wallet/rewards')>()),
 	createRewardsState: vi.fn()
 }));
-vi.mock('$lib/epochRewards/client', async (original) => ({
-	...(await original<typeof import('$lib/epochRewards/client')>()),
-	createEpochRewardsState: () => createRewardsState()
-}));
 vi.mock('$lib/wallet/blockRewardsCard', async (original) => ({
 	...(await original<typeof import('$lib/wallet/blockRewardsCard')>()),
 	createBlockRewardsState: vi.fn()
 }));
 import { createRewardsState } from '$lib/wallet/rewards';
-import { validatePayouts } from '$lib/epochRewards/client';
 import { createBlockRewardsState, type BlockRewardsState } from '$lib/wallet/blockRewardsCard';
 import { BLOCK_REWARD_PAGE_SIZE, type BlockReward } from '$lib/wallet/blockRewards';
 import { BLOCK_REWARD_STATUS_TEXT, type BlockRewardReason } from '$lib/rewards/blockRewardStatus';
 import WalletRewards from './WalletRewards.svelte';
 const ready = <T>(value: T) => ({ state: 'ready' as const, value, asOf: 1 });
 function fixture() {
-	return {
-		epochs: ready([{ epoch: 62, blocks: 12, networkBlocks: 120, estimate: 140, current: false }]),
-		payouts: ready(validatePayouts([])),
-		account: ready({ balance: 100, online: true }),
-		eligible: ready([{ epoch_number: 62, eligible_online_stake: 1000 }]),
-		supply: ready(1000)
-	};
+	return { account: ready({ balance: 100, online: true }) };
 }
 const draw = () =>
 	render(WalletRewards, { props: { pageAddress: 'Y', now: new Date('2026-11-07T12:00:00Z') } })
@@ -66,9 +49,6 @@ beforeEach(() => {
 				Object.keys(blockFixture()).map((key) => [key, { state: 'loading' }])
 			) as BlockRewardsState
 	);
-});
-afterEach(() => {
-	flag.on = false;
 });
 it('has no daily proposals chart and its retry reloads the named reader', () => {
 	const html = draw();
@@ -87,100 +67,6 @@ it('has no daily proposals chart and its retry reloads the named reader', () => 
 	retry('account');
 	expect(load).toHaveBeenCalledWith('Y', true);
 });
-describe('epoch rewards on (rollback)', () => {
-	beforeEach(() => {
-		flag.on = true;
-	});
-	it('renders Not found with an explanation and no absent transaction link', () => {
-		const html = draw();
-		expect(html).toContain('Not found');
-		expect(html).toContain('No payment found in the following week.');
-		expect(html).not.toContain('Missing');
-		expect(html).not.toContain('/explorer/transaction/');
-		expect(html).toContain('View data');
-		expect(html).toContain('Rewards by epoch');
-	});
-	it('shows a missing epoch as not yet available and names it in a warning', () => {
-		alerts.length = 0;
-		vi.mocked(createRewardsState).mockReturnValue({
-			...fixture(),
-			epochs: ready([
-				{ epoch: 61, blocks: 0, networkBlocks: 0, estimate: null, current: false, missing: true },
-				{ epoch: 62, blocks: 12, networkBlocks: 120, estimate: 140, current: false }
-			])
-		});
-		const html = draw();
-		expect(html).toContain('Not yet available');
-		expect(html).not.toContain('0 / Unavailable');
-		expect(html).toContain('Epoch snapshot not yet available.');
-		const message = 'Reward history incomplete: epoch 61 is not yet available.';
-		expect(html).toContain(message);
-		expect(alerts.find((alert) => alert.message === message)?.onretry).toBeTypeOf('function');
-	});
-	it('keeps estimates visible and payout cells Unavailable after payout failure', () => {
-		vi.mocked(createRewardsState).mockReturnValue({
-			...fixture(),
-			payouts: { state: 'error', error: 'offline' }
-		});
-		const html = draw();
-		expect(html).toContain('140');
-		expect(html).toContain('Unavailable');
-		expect(html).not.toContain('Not found');
-		expect(html).toContain('Recorded epoch rewards unavailable');
-	});
-	it('shows recorded payments outside row windows in View data without inventing a row link', () => {
-		vi.mocked(createRewardsState).mockReturnValue({
-			...fixture(),
-			payouts: ready(
-				validatePayouts([
-					{ txid: 'outside', amount: 7_000_000, tx_timestamp: '2024-10-30T00:00:00Z' }
-				])
-			)
-		});
-		const html = draw();
-		expect(html).toContain('outside');
-		expect(html).toContain('2024-10-30');
-		expect(html).not.toContain('/explorer/transaction/outside');
-	});
-	it('names recorded epoch rewards and uses no payout wording anywhere in the rendered text', () => {
-		vi.mocked(createRewardsState).mockReturnValue({
-			...fixture(),
-			payouts: ready(
-				validatePayouts([{ txid: 'paid', amount: 7_000_000, tx_timestamp: '2026-11-03T00:00:00Z' }])
-			)
-		});
-		const html = draw();
-		expect(html).toContain('Recorded epoch rewards');
-		expect(html).toContain('Actual reward');
-		const attributes = [...html.matchAll(/\s[\w:-]+="([^"]*)"/g)].map((match) => match[1]);
-		const text = html.replace(/<[^>]+>/g, ' ');
-		expect([text, ...attributes].join(' ')).not.toMatch(/payout/i);
-		for (const state of [
-			{ ...fixture(), payouts: { state: 'error' as const, error: 'offline' } },
-			{ ...fixture(), payouts: ready({ payments: [], complete: false }) },
-			{ ...fixture(), payouts: { state: 'loading' as const } }
-		]) {
-			vi.mocked(createRewardsState).mockReturnValue(state);
-			const other = draw();
-			const values = [...other.matchAll(/\s[\w:-]+="([^"]*)"/g)].map((match) => match[1]);
-			expect([other.replace(/<[^>]+>/g, ' '), ...values].join(' ')).not.toMatch(/payout/i);
-		}
-	});
-	it('server rendering performs no reads and keeps all loading footprints', () => {
-		const loading = { state: 'loading' as const };
-		vi.mocked(createRewardsState).mockReturnValue({
-			epochs: loading,
-			payouts: loading,
-			account: loading,
-			eligible: loading,
-			supply: loading
-		});
-		const html = draw();
-		expect(html).toContain('aria-busy="true"');
-		expect(html).toContain('Recorded epoch rewards');
-	});
-});
-
 const PAUSED = 'Real-time block rewards are paused until the fee sink is refilled.';
 const CONTRACT_TEXT =
 	"This contract's program can't register for real-time block rewards, so it earns no rewards until it is upgraded.";

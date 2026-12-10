@@ -7,8 +7,6 @@
 	import { createReadSource, type Source } from '$lib/wallet/read';
 	import { retryKeepingFocus } from '$lib/ds/retryFocus';
 	import { loadCalculatorBalance, loadCalculatorPrice } from '$lib/wallet/calculator';
-	import { epochCalculator } from '$lib/epochRewards/client';
-	import { EpochEstimate, EpochNodeCost, EpochSchedule } from '$lib/epochRewards/components';
 	import { voiPrice } from '$lib/stores/price';
 	import { isPriceStale, priceLabel, validateCustomPrice, validateStake } from './calculatorView';
 	import CalculatorBlockRewards from './CalculatorBlockRewards.svelte';
@@ -16,7 +14,6 @@
 
 	export let walletAddress: string | undefined = undefined;
 
-	let nodeCost: number | undefined = 10;
 	let calculationAmount: number | undefined = 0;
 	let calculationAmountUSD: number | undefined = 10;
 	let walletBalance: number | null = null;
@@ -143,7 +140,6 @@
 	let stakeSection: HTMLElement | undefined;
 	let costSection: HTMLElement | undefined;
 
-	const epochCalc = epochCalculator();
 	const balanceReader = createReadSource(loadCalculatorBalance, (result) => {
 		balanceSource = result;
 		if (result.value !== undefined) applyBalance(result.value);
@@ -162,7 +158,6 @@
 			calculationAmountUSD = 0;
 			inputMode = 'voi';
 		}
-		void epochCalc?.load(address ?? '');
 		if (address) void balanceReader.load(address);
 		void priceReader.load(address ?? '');
 	}
@@ -172,7 +167,6 @@
 		const timer = setInterval(() => (now = new Date()), 30000);
 		return () => {
 			clearInterval(timer);
-			epochCalc?.dispose();
 			balanceReader.dispose();
 			priceReader.dispose();
 		};
@@ -336,11 +330,11 @@
 		</section>
 		<section
 			bind:this={costSection}
-			aria-label={epochCalc ? 'Cost and price' : 'Price'}
+			aria-label="Price"
 			tabindex="-1"
 			class="min-w-0 space-y-4 focus:outline-none"
 		>
-			<h2 class="text-h2">{epochCalc ? 'Cost and price' : 'Price'}</h2>
+			<h2 class="text-h2">Price</h2>
 			<div class="space-y-6">
 				{#if priceSource.error && !useCustomPrice}<InlineAlert
 						message="Market price unavailable. VOI estimates remain available."
@@ -349,9 +343,8 @@
 							() => void priceReader.load(walletAddress ?? '', true)
 						)}
 					/>{/if}
-				{#if epochCalc}<EpochNodeCost bind:cost={nodeCost} />{/if}
 				<div
-					class="space-y-3 {epochCalc || (priceSource.error && !useCustomPrice)
+					class="space-y-3 {priceSource.error && !useCustomPrice
 						? 'border-t border-line pt-4'
 						: ''}"
 				>
@@ -404,22 +397,11 @@
 		</section>
 	</div>
 
-	{#if epochCalc}<EpochEstimate
-			calc={epochCalc}
-			{calculationAmount}
-			{effectivePrice}
-			{nodeCost}
-			{stakeError}
-			{priceError}
-			onusestake={setFixedAmount}
-		/>{/if}
 	<CalculatorBlockRewards
 		stake={stakeError ? null : Number(calculationAmount)}
 		price={hasPrice ? effectivePrice : null}
 	/>
-	{#if !epochCalc}<CalculatorDisclaimer wording="block" />{/if}
-
-	{#if epochCalc}<EpochSchedule calc={epochCalc} />{/if}
+	<CalculatorDisclaimer wording="block" />
 
 	<div class="flex flex-wrap gap-x-6 gap-y-3 text-label">
 		<a href="/how_to_node#guides" class="text-accent underline underline-offset-4"

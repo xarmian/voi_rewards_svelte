@@ -1,4 +1,3 @@
-import { EPOCH_REWARDS_ENABLED } from '$lib/epochRewards/config';
 import {
 	BLOCK_REWARD_MAX_MICROVOI,
 	BLOCK_REWARD_MIN_MICROVOI,
@@ -33,7 +32,7 @@ export const FORECAST_PERIOD_SECONDS = {
 	year: 365.25 * 86400
 } as const;
 
-export const FORECAST_ASSUMPTIONS = `Assumes this balance and total online stake stay the same, the account stays registered, ${EPOCH_REWARDS_ENABLED ? 'real-time block rewards stay funded, ' : ''}and blocks keep their recent pace. Each round's proposer is picked in proportion to stake.`;
+export const FORECAST_ASSUMPTIONS = `Assumes this balance and total online stake stay the same, the account stays registered, and blocks keep their recent pace. Each round's proposer is picked in proportion to stake.`;
 
 const LOW_PERCENTILE = 0.1;
 const HIGH_PERCENTILE = 0.9;

@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { EPOCH_REWARDS_ENABLED } from '../config';
 	import ChartFrame from '$lib/ds/ChartFrame/ChartFrame.svelte';
 	import LineChart from '$lib/ds/charts/LineChart.svelte';
-	import { cumulativePayouts, recordedPayouts, type EpochRewardsState } from './rewards';
+	import type { Source } from '$lib/wallet/read';
+	import { cumulativePayouts, recordedPayouts, type Payouts } from './rewards';
 
 	// The wallet Rewards tab's "Recorded epoch rewards" chart, moved here unchanged.
 	let {
@@ -10,7 +10,7 @@
 		at,
 		retry
 	}: {
-		epoch: Pick<EpochRewardsState, 'payouts'>;
+		epoch: { payouts: Source<Payouts> };
 		at: Date;
 		retry: (source: 'payouts') => unknown;
 	} = $props();
@@ -28,19 +28,17 @@
 			(epoch.payouts.value?.complete === false
 				? 'Known recorded payments subtotal; incomplete. Line withheld until Retry succeeds.'
 				: 'Cumulative recorded payments; missing or unreturned payments are not included. Source: get_account_transactions_multi.') +
-			(EPOCH_REWARDS_ENABLED ? '' : ' Weekly rewards ended with the December 2 to 8, 2026 epoch.')
+			' Weekly rewards ended with the December 2 to 8, 2026 epoch.'
 	});
 	let payoutMax = $derived(Math.max(1, ...cumulative.map((payment) => payment.running)) * 1.1);
 </script>
 
 <div class="min-w-0 space-y-3 lg:col-span-4">
 	{#if epoch.payouts.value?.complete && !recorded.length}<p class="text-label text-ink-muted">
-			{EPOCH_REWARDS_ENABLED
-				? 'No recorded epoch rewards returned.'
-				: 'No past weekly reward payments returned.'}
+			No past weekly reward payments returned.
 		</p>{/if}
 	<ChartFrame
-		title={EPOCH_REWARDS_ENABLED ? 'Recorded epoch rewards' : 'Past weekly rewards'}
+		title="Past weekly rewards"
 		summary="Cumulative recorded VOI payments, matched rewards senders and this recipient"
 		data={payoutData}
 		state={epoch.payouts.value?.complete === false

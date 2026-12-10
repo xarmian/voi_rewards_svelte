@@ -14,11 +14,7 @@
 	import FreshnessBadge from './FreshnessBadge.svelte';
 	import MobileMenu from './MobileMenu.svelte';
 	import { navItems, myStakingHref, type NavKey } from './nav';
-	let {
-		variant,
-		current,
-		epoch
-	}: { variant: 'hero' | 'bar'; current: NavKey | null; epoch?: number } = $props();
+	let { variant, current }: { variant: 'hero' | 'bar'; current: NavKey | null } = $props();
 	let open = $state(false);
 	let menu: MobileMenu | undefined = $state();
 	let menuButton: HTMLButtonElement | undefined = $state();
@@ -68,7 +64,7 @@
 			</div>
 		{/if}
 		<div class="col-span-4 row-start-2 justify-self-start lg:ml-auto lg:max-w-none">
-			<FreshnessBadge {variant} {epoch} />
+			<FreshnessBadge {variant} />
 		</div>
 		<div class="col-start-3 row-start-1"><ThemeToggle class="text-on-hero" /></div>
 		<button

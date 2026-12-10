@@ -7,8 +7,7 @@ import stake from '$lib/network/fixtures/online-stake-history.json';
 import prices from '$lib/network/fixtures/price-history-7d.json';
 import transactions from '$lib/network/fixtures/tx-counts-day-30.json';
 
-// With weekly rewards off, analytics retains fixed history beside the network charts.
-vi.mock('$lib/epochRewards/config', () => ({ EPOCH_REWARDS_ENABLED: false }));
+// With weekly rewards ended, analytics retains fixed history beside the network charts.
 vi.mock('$lib/network/model', async (original) => {
 	const actual = await original<typeof import('$lib/network/model')>();
 	return { ...actual, createNetwork: vi.fn(actual.createNetwork) };
@@ -33,7 +32,7 @@ vi.mock('$lib/wallet/read', async (original) => {
 	};
 });
 import { createNetwork } from '$lib/network/model';
-import { epochAnalytics, pastEpochAnalytics } from '$lib/epochRewards/client';
+import { pastEpochAnalytics } from '$lib/epochRewards/client';
 import Page from '../../routes/(site)/analytics/+page.svelte';
 
 const now = Date.parse('2026-11-06T12:00:00Z');
@@ -48,7 +47,6 @@ const fetcher = () =>
 	});
 
 test('the page starts the network reads and only the snapshot for epoch history', () => {
-	expect(epochAnalytics()).toBeNull();
 	const fetch = fetcher();
 	const source = readFileSync(
 		new URL('../../routes/(site)/analytics/+page.svelte', import.meta.url),
@@ -60,21 +58,20 @@ test('the page starts the network reads and only the snapshot for epoch history'
 		(node) =>
 			(ts.isVariableStatement(node) &&
 				node.declarationList.declarations.some(
-					(d) => ts.isIdentifier(d.name) && ['model', 'epochs', 'pastEpochs'].includes(d.name.text)
+					(d) => ts.isIdentifier(d.name) && ['model', 'pastEpochs'].includes(d.name.text)
 				)) ||
 			(ts.isExpressionStatement(node) && /^onMount\(/.test(node.getText(ast)))
 	);
-	expect(wanted).toHaveLength(4);
+	expect(wanted).toHaveLength(3);
 	runInNewContext(wanted.map((node) => ts.transpile(node.getText(ast))).join('\n'), {
 		createNetwork: () => createNetwork({ fetch, now: () => now }),
-		epochAnalytics: () => epochAnalytics({ fetch, now: () => now }),
 		pastEpochAnalytics: () => pastEpochAnalytics({ fetch, now: () => now }),
 		onMount: (start: () => void) => start()
 	});
 	const urls = fetch.mock.calls.map(([url]) => String(url));
 	expect(urls).toHaveLength(4);
 	expect(urls).toContain('/data/epoch-history.json');
-	expect(urls.some((url) => url.includes('/api/epochs'))).toBe(false);
+	expect(urls.filter((url) => url.includes('epoch'))).toEqual(['/data/epoch-history.json']);
 });
 
 test('the page shows four network charts and a separate past rewards chart', async () => {
@@ -82,7 +79,6 @@ test('the page shows four network charts and a separate past rewards chart', asy
 	const model = createNetwork({ fetch, now: () => now });
 	await model.load();
 	expect(fetch).toHaveBeenCalledTimes(3);
-	expect(fetch.mock.calls.map(([url]) => String(url))).not.toContain('/api/epochs');
 	vi.mocked(createNetwork).mockReturnValueOnce(model);
 	const page = render(Page);
 	const html = page.body.replace(/<!--[\s\S]*?-->/g, '');

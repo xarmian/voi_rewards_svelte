@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { PageAccountState } from '$lib/chain/signerGate';
-	import type { WalletEpoch } from '$lib/epochRewards';
 	import {
 		buildVestingTimeline,
 		scheduleDomain,
@@ -18,7 +17,6 @@
 	import { retryKeepingFocus } from '../retryFocus';
 	let {
 		contracts,
-		current,
 		pageAddress,
 		accountState,
 		state = 'loading',
@@ -28,7 +26,6 @@
 		now = Date.now()
 	}: {
 		contracts: ContractRow[];
-		current: WalletEpoch | null;
 		pageAddress: string;
 		accountState: PageAccountState<{ address: string; app: string; walletId?: string }>;
 		state?: DataState;
@@ -153,7 +150,6 @@
 		<WalletContracts
 			mode="full"
 			{contracts}
-			{current}
 			{pageAddress}
 			{accountState}
 			state={failed && state !== 'stale' ? 'error' : state}

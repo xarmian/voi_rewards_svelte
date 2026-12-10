@@ -19,9 +19,6 @@ vi.mock('$lib/stores/accounts', () => ({
 	getSupplyInfo: vi.fn(),
 	requireAccountInfo: vi.fn()
 }));
-vi.mock('$lib/epochRewards/dataTable', () => ({
-	dataTable: { fetchDateRanges: vi.fn(), fetchData: vi.fn() }
-}));
 vi.mock('$lib/rewards/blockRewardChain', () => ({ readBonus: vi.fn(), readFeeSink: vi.fn() }));
 const program = vi.hoisted(() => ({
 	read: vi.fn(),

@@ -77,8 +77,7 @@ test('code outside the module reaches epoch rewards only through its public entr
 				violations.push(`${path}: ${spec} moved into $lib/epochRewards`);
 			if (!spec.startsWith('$lib/epochRewards/')) continue;
 			const entry = spec.slice('$lib/epochRewards/'.length);
-			if (entry === 'components' || entry === 'client' || entry === 'config') continue;
-			if (entry === 'home.server' && path.startsWith('src/lib/server/')) continue;
+			if (entry === 'components' || entry === 'client') continue;
 			// Tests mock and fixture whichever module file they exercise.
 			if (isTest(path)) continue;
 			violations.push(`${path}: ${spec}`);
@@ -148,23 +147,7 @@ test('the shared barrels no longer export the moved epoch helpers', () => {
 	expect(ds).not.toMatch(/\bEpochStepper\b/);
 });
 
-test('the public entry pulls in neither the history source nor the server half', () => {
-	// index.ts is in the layout chunk (the header badge): the live source brings the
-	// client rewards cache (so does client.ts), and home.server is server-only. Types are
-	// erased, so they may pass.
-	const index = readFileSync(join(root, moduleDir, 'index.ts'), 'utf8');
-	const values = [...index.matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s*'([^']+)'/gm)].map(
-		(match) => match[1]
-	);
-	expect(
-		values.filter((spec) =>
-			/^\.\/(source|home\.server|client|dataTable)$|stores\/dataTable/.test(spec)
-		)
-	).toEqual([]);
-	expect(values).toContain('./calendar');
-});
-
-test('the layout and header import only the public entry, never the client one', () => {
+test('the layout and header import nothing from the module', () => {
 	const chrome = outside.filter(
 		({ path }) =>
 			!isTest(path) &&
@@ -178,8 +161,4 @@ test('the layout and header import only the public entry, never the client one',
 			.map((spec) => `${path}: ${spec}`)
 	);
 	expect(reached).toEqual([]);
-});
-
-test('the copy switch is a dependency-free leaf entry', () => {
-	expect(specifiers(readFileSync(join(root, moduleDir, 'config.ts'), 'utf8'))).toEqual([]);
 });

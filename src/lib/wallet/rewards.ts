@@ -1,13 +1,12 @@
 import { finite } from '$lib/home/headline';
 import { requireAccountInfo } from '$lib/stores/accounts';
-import type { EpochRewardsState } from '$lib/epochRewards';
 import { boundedRead, type Source } from './read';
 
 export type RewardAccount = { balance: number; online: boolean };
-/** The rewards tab's sources; the epoch ones are present only while epoch rewards are on. */
+/** The rewards tab's sources. */
 export type RewardsState = {
 	account: Source<RewardAccount>;
-} & Partial<EpochRewardsState>;
+};
 export function createRewardsState(): RewardsState {
 	return { account: { state: 'loading' } };
 }

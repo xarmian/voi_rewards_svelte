@@ -32,11 +32,10 @@ const CHILD = 'TNBABD63UMKQOG6AQJB5RLIHH4RS3HIDPJSAIUDM3ZRRIOFKCX65NS7DAQ';
 // fetch (the fetch assertion sees it), is skipped without a document (tokenIcons, whose own test
 // proves a server call caches nothing a browser call sees), or is written only by a user action.
 async function storeSnapshot() {
-	const [{ get }, price, accounts, table, loading, collection, flows] = await Promise.all([
+	const [{ get }, price, accounts, loading, collection, flows] = await Promise.all([
 		import('svelte/store'),
 		import('$lib/stores/price'),
 		import('$lib/stores/accounts'),
-		import('$lib/epochRewards/dataTable'),
 		import('$lib/stores/loadingStore'),
 		import('../stores/collection'),
 		import('$lib/chain/flowAccount')
@@ -46,7 +45,6 @@ async function storeSnapshot() {
 		accountInfo: accounts.accountInfo,
 		supply: accounts.supply,
 		nfDomains: accounts.nfDomains,
-		dataTable: table.dataTable,
 		isLoading: loading.isLoading,
 		tokenGroup: collection.tokenGroup,
 		viewCollection: collection.viewCollection,
