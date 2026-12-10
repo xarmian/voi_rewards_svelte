@@ -14,7 +14,12 @@
 	import type { Column } from '../DataTable/types';
 	import type { DataState } from '../types';
 	import { createReadSource } from '$lib/wallet/read';
-	import { loadPayouts, type Payouts } from '$lib/epochRewards/client';
+	import {
+		loadPayouts,
+		rewardWeeks,
+		type Payouts,
+		type RewardWeek
+	} from '$lib/epochRewards/client';
 	import { WalletEpochPayouts } from '$lib/epochRewards/components';
 	import type { Source } from '$lib/wallet/read';
 	import {
@@ -38,6 +43,7 @@
 		emptyBlockRewardPages,
 		historyTotals,
 		lagMinutes,
+		lastDays,
 		mergeBlockRewards,
 		morePagesAvailable,
 		nextRewardStep,
@@ -112,7 +118,8 @@
 			(result) => (blockSources.funding = result)
 		),
 		daily: createReadSource(
-			(address, force) => loadBlockRewardsDaily(address, 30, force),
+			// Ninety days for the table by week; the 30-day tile and chart keep their own window.
+			(address, force) => loadBlockRewardsDaily(address, 90, force),
 			(result) => (blockSources.daily = result)
 		),
 		network: createReadSource(
@@ -197,6 +204,29 @@
 	let historyState: DataState = $derived(
 		blockSources.daily.state === 'empty' ? 'ready' : blockSources.daily.state
 	);
+	let monthRows = $derived(lastDays(blockSources.daily.value ?? [], at, 30));
+	let monthState: DataState = $derived(
+		blockSources.daily.state === 'ready' && monthRows.length === 0
+			? 'empty'
+			: blockSources.daily.state
+	);
+	let rewardWeekRows = $derived(
+		blockSources.daily.value
+			? rewardWeeks(blockSources.daily.value, { now: new Date(blockSources.daily.asOf), days: 90 })
+			: []
+	);
+	let weekState: DataState = $derived(
+		blockSources.daily.state === 'loading' || blockSources.daily.state === 'error'
+			? blockSources.daily.state
+			: rewardWeekRows.length
+				? blockSources.daily.state
+				: 'empty'
+	);
+	const weekColumns: Column<RewardWeek>[] = [
+		{ key: 'label', header: 'Week', priority: 1, cell: weekCell },
+		{ key: 'amount', header: 'VOI rewarded', priority: 1, numeric: true, cell: weekAmountCell },
+		{ key: 'count', header: 'Blocks rewarded', priority: 1, numeric: true, cell: weekCountCell }
+	];
 	let dayForecast = $derived(
 		blockRewardForecast(blockSources, FORECAST_PERIOD_SECONDS.day, isContract)
 	);
@@ -235,7 +265,7 @@
 		new Map((blockSources.network.value ?? []).map((row) => [row.day, row.blocks]))
 	);
 	let blockDays = $derived(
-		[...(blockSources.daily.value ?? [])]
+		[...monthRows]
 			.sort((a, b) => a.day.localeCompare(b.day))
 			.map((row) => {
 				const blocks = networkBlocks.get(row.day);
@@ -311,6 +341,9 @@
 	]);
 </script>
 
+{#snippet weekCell(row: RewardWeek)}{row.label}{row.inProgress ? ' (in progress)' : ''}{/snippet}
+{#snippet weekAmountCell(row: RewardWeek)}{comma(row.amount / 1e6, 2)}{/snippet}
+{#snippet weekCountCell(row: RewardWeek)}{comma(row.count)}{/snippet}
 {#snippet timeCell(row: BlockReward)}{row.time.slice(0, 19).replace('T', ' ')}{/snippet}
 {#snippet roundCell(row: BlockReward)}{comma(row.round)}{/snippet}
 {#snippet amountCell(row: BlockReward)}{microVoi(row.amount)}{/snippet}
@@ -423,7 +456,7 @@
 					{FORECAST_ASSUMPTIONS}{fundingPaused ? ' Forecasts show rewards while funded.' : ''}
 				</p>
 			</div>
-			{#if blockSources.daily.state === 'empty'}<p class="text-label text-ink-muted">
+			{#if monthState === 'empty'}<p class="text-label text-ink-muted">
 					No real-time block rewards returned in the last 30 days
 				</p>{/if}
 			<ChartFrame
@@ -431,7 +464,7 @@
 				headingLevel={3}
 				summary="Daily real-time block rewards and expected real-time block rewards at the current balance for this address, UTC"
 				data={blockChartData}
-				state={blockSources.daily.state}
+				state={monthState}
 				onretry={() => void retryBlock('daily')}
 				asOf={blockSources.daily.asOf}
 				x={{ kind: 'band', values: blockDays.map((day) => day.day) }}
@@ -455,6 +488,23 @@
 						}))}
 					/>{/snippet}
 			</ChartFrame>
+			<div class="min-w-0 space-y-3">
+				<h3 class="text-sm font-bold">Real-time block rewards by week · last 90 days</h3>
+				{#if weekState === 'empty'}<p class="text-label text-ink-muted">
+						No real-time block rewards returned in the last 90 days
+					</p>{:else}<DataTable
+						columns={weekColumns}
+						rows={rewardWeekRows}
+						rowKey={(row) => row.id}
+						caption={`Real-time block rewards by week for ${pageAddress}; UTC weeks from Wednesday, newest first. The current week is in progress.`}
+						captionHidden
+						id="wallet-block-rewards-by-week"
+						density="compact"
+						state={weekState}
+						asOf={blockSources.daily.asOf}
+						onretry={() => void retryBlock('daily')}
+					/>{/if}
+			</div>
 			<div class="min-w-0 space-y-3">
 				<h3 class="text-sm font-bold">Recent real-time block rewards</h3>
 				<DataTable
