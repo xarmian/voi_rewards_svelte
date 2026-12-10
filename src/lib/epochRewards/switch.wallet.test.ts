@@ -194,10 +194,11 @@ test('the wallet retains the chain payment reader and makes no account read', as
 			)
 	);
 	expect(declarations).toHaveLength(names.length);
-	const readers = runInNewContext(
-		declarations.map((node) => ts.transpile(node.getText(ast))).join('\n') + '\nreaders;',
-		{ $state: <T>(value: T) => value, createReadSource, loadPayouts }
-	);
+	const readers: Record<string, { load(address: string): Promise<unknown>; dispose(): void }> =
+		runInNewContext(
+			declarations.map((node) => ts.transpile(node.getText(ast))).join('\n') + '\nreaders;',
+			{ $state: <T>(value: T) => value, createReadSource, loadPayouts }
+		);
 	expect(Object.keys(readers)).toEqual(['payouts']);
 	await Promise.all(Object.values(readers).map((reader) => reader.load('Y')));
 	const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
