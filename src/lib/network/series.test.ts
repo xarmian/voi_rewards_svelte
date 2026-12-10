@@ -1,43 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import epochs from './fixtures/epochs.json';
-import stake from './fixtures/online-stake-history.json';
 import prices from './fixtures/price-history-7d.json';
 import transactions from './fixtures/tx-counts-day-30.json';
-import { stakeSeries, priceSeries, transactionSeries } from './series';
+import { priceSeries, transactionSeries } from './series';
 import { epochSeries } from '$lib/epochRewards/analytics/series';
 
 const now = Date.parse('2026-11-06T02:55:00Z');
-
-it('converts a recorded daily stake row from micro-VOI and preserves missing UTC dates', () => {
-	const result = stakeSeries(
-		stake.filter((r) => r.date !== '2026-10-09'),
-		undefined,
-		now
-	);
-	expect(result.rows).toHaveLength(30);
-	expect(result.rows[0]).toEqual({ date: '2026-10-08', value: 476303289.6107671 });
-	expect(result.rows[1]).toEqual({ date: '2026-10-09', value: null });
-	expect(result.rows.at(-1)?.date).toBe('2026-11-06');
-	expect(result.asOf).toEqual({ kind: 'observed', time: Date.parse(stake.at(-1)!.max_timestamp) });
-});
-
-it('falls back to the retrieval time when no stake row carries a source observation time', () => {
-	const result = stakeSeries(
-		stake.map((row) => ({ ...row, max_timestamp: undefined })),
-		undefined,
-		now
-	);
-	expect(result.status).toBe('ready');
-	expect(result.asOf).toEqual({ kind: 'retrieved', time: now });
-});
-
-it('does not coerce missing or invalid stake into zero', () => {
-	for (const value of [null, undefined, NaN, Infinity, -1]) {
-		const result = stakeSeries([{ ...stake.at(-1), avg_online_stake: value }], undefined, now);
-		expect(result.status).toBe('empty');
-		expect(result.rows.every((r) => r.value === null)).toBe(true);
-	}
-});
 
 it('normalises a recorded seconds price timestamp', () => {
 	const row = prices[0];
@@ -189,13 +157,6 @@ describe.each([
 		{ epochs: [] }
 	],
 	[
-		'stake',
-		(input: unknown, prior?: ReturnType<typeof stakeSeries>, at = now) =>
-			stakeSeries(input, prior, at),
-		stake,
-		[]
-	],
-	[
 		'price',
 		(input: unknown, prior?: ReturnType<typeof priceSeries>, at = now) =>
 			priceSeries(input, prior, at),
@@ -223,19 +184,11 @@ describe.each([
 	});
 });
 
-it.each(['stake', 'price'] as const)(
-	'treats a gap-only %s result as unavailable after a failed refresh',
-	(kind) => {
-		const convert = kind === 'stake' ? stakeSeries : priceSeries;
-		const empty = convert(
-			kind === 'stake' ? [] : [{ time: prices[0].time, value: 0 }],
-			undefined,
-			now
-		);
-		expect(empty.status).toBe('empty');
-		expect(empty.rows.length).toBeGreaterThan(0);
-		const failed = convert(null, empty, now + 60_000);
-		expect(failed.status).toBe('error');
-		expect(failed.receivedAt).toBeNull();
-	}
-);
+it('treats a gap-only price result as unavailable after a failed refresh', () => {
+	const empty = priceSeries([{ time: prices[0].time, value: 0 }], undefined, now);
+	expect(empty.status).toBe('empty');
+	expect(empty.rows.length).toBeGreaterThan(0);
+	const failed = priceSeries(null, empty, now + 60_000);
+	expect(failed.status).toBe('error');
+	expect(failed.receivedAt).toBeNull();
+});

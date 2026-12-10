@@ -8,7 +8,6 @@ import Page from './+page.svelte';
 import { createNetwork } from '$lib/network/model';
 import { pastEpochAnalytics } from '$lib/epochRewards/client';
 import epochs from '$lib/network/fixtures/epochs.json';
-import stake from '$lib/network/fixtures/online-stake-history.json';
 import prices from '$lib/network/fixtures/price-history-7d.json';
 import transactions from '$lib/network/fixtures/tx-counts-day-30.json';
 import { loadNetworkBlockRewardsDaily, type NetworkBlockRewardDay } from '$lib/wallet/blockRewards';
@@ -105,7 +104,6 @@ function setup(overrides: { price?: unknown; tx?: unknown; fail?: string } = {})
 		if (overrides.fail && path.includes(overrides.fail))
 			return new Response('Unavailable', { status: 503 });
 		if (path === '/data/epoch-history.json') return Response.json(epochs);
-		if (path.includes('online-stake-history')) return Response.json(stake);
 		if (path === '/api/price-history?period=7d') return Response.json(overrides.price ?? prices);
 		if (path.startsWith('/api/mimir?action=get_tx_counts'))
 			return Response.json(overrides.tx ?? transactions);
@@ -145,25 +143,27 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it('renders the six sections in reading order with no Relays element', async () => {
-	const { model } = setup();
+it('renders the five sections in reading order with no Relays element', async () => {
+	const { model, fetcher } = setup();
 	await model.load();
 	const html = htmlFor(model);
 	expect(html).not.toMatch(/relays/i);
+	expect(fetcher.mock.calls.map(([url]) => String(url))).not.toContainEqual(
+		expect.stringContaining('online-stake')
+	);
+	expect(html).not.toContain('>Online stake<');
 	const titles = [...html.matchAll(/<h2\b[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
 	expect(titles).toEqual([
 		'Past weekly rewards',
 		'Allocated vs paid · last 4 weeks',
-		'Online stake',
 		BLOCK_TITLE,
 		'VOI price',
 		'Transaction activity'
 	]);
 	expect(html).toContain('Block unavailable');
-	expect(html.match(/>View data<\/summary>/g)).toHaveLength(4);
+	expect(html.match(/>View data<\/summary>/g)).toHaveLength(3);
 	expect(html).not.toContain('overflow-x-auto');
 	expect(html).toContain('Retrieved 2026-11-06 12:00:00 UTC - source update time unavailable');
-	expect(html).toContain('data as of 2026-11-06 02:50:25 UTC');
 	expect(html).toContain('in progress');
 });
 

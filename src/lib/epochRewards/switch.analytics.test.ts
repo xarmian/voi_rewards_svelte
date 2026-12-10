@@ -3,7 +3,6 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { expect, test, vi } from 'vitest';
 import { render } from 'svelte/server';
-import stake from '$lib/network/fixtures/online-stake-history.json';
 import prices from '$lib/network/fixtures/price-history-7d.json';
 import transactions from '$lib/network/fixtures/tx-counts-day-30.json';
 
@@ -48,7 +47,6 @@ const fetcher = () =>
 	vi.fn<typeof fetch>(async (url) => {
 		const path = String(url);
 		if (path === '/data/epoch-history.json') return Response.json({ final_epoch: 1, epochs: [] });
-		if (path.includes('online-stake-history')) return Response.json(stake);
 		if (path === '/api/price-history?period=7d') return Response.json(prices);
 		if (path.startsWith('/api/mimir?action=get_tx_counts')) return Response.json(transactions);
 		throw new Error(`Unexpected request ${path}`);
@@ -77,7 +75,7 @@ test('the page starts the network reads and only the snapshot for epoch history'
 		onMount: (start: () => void) => start()
 	});
 	const urls = fetch.mock.calls.map(([url]) => String(url));
-	expect(urls).toHaveLength(4);
+	expect(urls).toHaveLength(3);
 	expect(urls).toContain('/data/epoch-history.json');
 	expect(urls.filter((url) => url.includes('epoch'))).toEqual(['/data/epoch-history.json']);
 });
@@ -92,11 +90,11 @@ test('the page reads 31 days of network block rewards once', () => {
 	expect(source).toContain('loadNetworkBlockRewardsDaily(BLOCK_DAYS, force)');
 });
 
-test('the page shows four network charts and a separate past rewards chart', async () => {
+test('the page shows three network charts and a separate past rewards chart', async () => {
 	const fetch = fetcher();
 	const model = createNetwork({ fetch, now: () => now });
 	await model.load();
-	expect(fetch).toHaveBeenCalledTimes(3);
+	expect(fetch).toHaveBeenCalledTimes(2);
 	vi.mocked(createNetwork).mockReturnValueOnce(model);
 	const page = render(Page);
 	const html = page.body.replace(/<!--[\s\S]*?-->/g, '');
@@ -104,12 +102,11 @@ test('the page shows four network charts and a separate past rewards chart', asy
 	expect(titles).toEqual([
 		'Past weekly rewards',
 		'Allocated vs paid · last 4 weeks',
-		'Online stake',
 		'Real-time block rewards by day',
 		'VOI price',
 		'Transaction activity'
 	]);
-	expect(html.match(/>View data<\/summary>/g)).toHaveLength(4);
+	expect(html.match(/>View data<\/summary>/g)).toHaveLength(3);
 	const shown = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 	expect(shown).not.toMatch(/\bAPR\b/);
 	expect(shown).not.toMatch(/stake split/i);
@@ -125,7 +122,7 @@ test('the page shows four network charts and a separate past rewards chart', asy
 	expect(html).toContain('2026-10-08');
 	expect(html).not.toContain('2026-10-07');
 	expect(page.head).toContain(
-		'content="Voi online stake, real-time block rewards, VOI price and transaction activity."'
+		'content="Voi real-time block rewards, VOI price and transaction activity."'
 	);
 });
 

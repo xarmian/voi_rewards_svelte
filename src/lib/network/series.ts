@@ -77,29 +77,6 @@ function calendar(start: number, end: number, values: Map<string, number>): Dail
 const dailyCoverage = (rows: DailyRow[]) =>
 	rows.length ? `${rows[0].date}–${rows.at(-1)!.date} UTC` : null;
 
-export function stakeSeries(
-	input: unknown,
-	previous: Resource<DailyRow> | undefined,
-	receivedAt: number
-): Resource<DailyRow> {
-	if (!Array.isArray(input)) return failed(previous);
-	const values = new Map<string, number>();
-	let observed: number | null = null;
-	const end = midnight(receivedAt);
-	const start = end - 29 * dayMs;
-	for (const entry of input) {
-		const row = record(entry);
-		const time = timestamp(row?.date);
-		if (time === null || time < start || time > end) continue;
-		const value = nonnegative(row?.avg_online_stake);
-		if (value !== null) values.set(dateOf(time), value / 1e6);
-		const sourceTime = timestamp(row?.max_timestamp);
-		if (sourceTime !== null) observed = Math.max(observed ?? sourceTime, sourceTime);
-	}
-	const rows = calendar(start, end, values);
-	return result(rows, receivedAt, dailyCoverage(rows), values.size > 0, observed);
-}
-
 export function priceSeries(
 	input: unknown,
 	previous: Resource<DailyRow> | undefined,

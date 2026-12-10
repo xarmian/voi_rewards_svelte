@@ -4,7 +4,6 @@
 	import LineChart from '$lib/ds/charts/LineChart.svelte';
 	import Tabs from '$lib/ds/Tabs/Tabs.svelte';
 	import { compact, comma as num } from '$lib/ds/format';
-	import { annotationsFor } from '$lib/data/chartEvents';
 	import { chainStatus } from '$lib/stores/chainStatus';
 	import { createNetwork } from '$lib/network/model';
 	import { domain, freshness, status, timeAxis } from '$lib/network/view';
@@ -51,7 +50,6 @@
 				? blockSource.state
 				: 'empty'
 	);
-	const stakeRows = $derived($model.stake?.rows ?? []);
 	const priceRows = $derived($model.price?.rows ?? []);
 	const txRows = $derived($model.transactions?.rows ?? []);
 	const txState = $derived(
@@ -66,7 +64,7 @@
 <svelte:head
 	><title>Network | voirewards</title><meta
 		name="description"
-		content="Voi online stake, real-time block rewards, VOI price and transaction activity."
+		content="Voi real-time block rewards, VOI price and transaction activity."
 	/></svelte:head
 >
 
@@ -86,35 +84,6 @@
 		days={BLOCK_DAYS}
 		onretry={() => void blockReader.load('network', true)}
 	/>
-
-	<ChartFrame
-		title="Online stake"
-		summary="Daily average online stake in VOI over the last 30 UTC calendar days. Missing days are gaps. Oct 8–12: approximately 243 million VOI went offline."
-		state={status(
-			$model.stake,
-			$model.busy.stake,
-			stakeRows.map((r) => r.value)
-		)}
-		onretry={() => void model.retry('stake')}
-		freshnessText={freshness($model.stake)}
-		annotations={annotationsFor('onlineStake', 'date')}
-		data={{
-			columns: ['UTC date', 'Online stake (VOI)'],
-			rows: stakeRows.map((r) => [r.date, r.value ?? 'Unavailable']),
-			caption:
-				'Daily average online stake in VOI, last 30 UTC days. Missing calendar days remain gaps. The event note is curated context; history outside this window may be incomplete.'
-		}}
-		x={timeAxis(stakeRows)}
-		y={{ domain: domain(stakeRows.map((r) => r.value)), format: compact }}
-		height={230}
-	>
-		{#snippet children(ctx)}<LineChart
-				{ctx}
-				points={stakeRows.map((r) => ({ x: r.date, y: r.value ?? NaN }))}
-				area={false}
-				format={(v) => `${compact(v)} VOI`}
-			/>{/snippet}
-	</ChartFrame>
 
 	<ChartFrame
 		title={`${REALTIME_BLOCK_REWARDS_TITLE} by day`}
