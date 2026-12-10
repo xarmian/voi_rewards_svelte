@@ -9,7 +9,6 @@
 	import BarsVsExpected from '../charts/BarsVsExpected.svelte';
 	import StatTile from '../StatTile/StatTile.svelte';
 	import BlockRewardsPausedAlert from '../BlockRewardsPausedAlert/BlockRewardsPausedAlert.svelte';
-	import RealtimeTestingBadge from '../RealtimeTestingBadge/RealtimeTestingBadge.svelte';
 	import { comma, compact, MISSING, shortAddr } from '../format';
 	import { retryKeepingFocus } from '../retryFocus';
 	import type { Column } from '../DataTable/types';
@@ -335,7 +334,7 @@
 	<WalletEpochPayouts epoch={pastPayouts} {at} {retry} />
 	<Card title={REALTIME_BLOCK_REWARDS_TITLE}>
 		{#snippet actions()}<div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
-				<RealtimeTestingBadge /><Button variant="soft" onclick={() => refreshBlock()}
+				<Button variant="soft" onclick={() => refreshBlock()}
 					>Refresh real-time block rewards</Button
 				>
 			</div>{/snippet}

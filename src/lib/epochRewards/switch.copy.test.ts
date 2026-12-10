@@ -5,7 +5,6 @@ import {
 	BLOCK_REWARDS_PAUSED_TEXT,
 	BLOCK_REWARD_STATUS_TEXT
 } from '$lib/rewards/blockRewardStatus';
-import { REALTIME_BLOCK_REWARDS_TESTING } from '$lib/rewards/blockRewardLabels';
 import { rewardsPhase, bannerMode } from '$lib/rewards/transition';
 import { rateText } from '$lib/component/calculatorBlockRewards';
 import { FORECAST_ASSUMPTIONS } from '$lib/rewards/blockRewardForecast';
@@ -17,7 +16,6 @@ import { faqData } from '$lib/faqData';
 import { resolveHash } from '../../routes/(site)/faq/faqView';
 
 test('real-time constants describe the active program', () => {
-	expect(REALTIME_BLOCK_REWARDS_TESTING).toBe(false);
 	expect(BLOCK_REWARDS_PAUSED_TEXT).toBe(
 		'Real-time block rewards are paused until the fee sink is refilled.'
 	);

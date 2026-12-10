@@ -1,14 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import ts from 'typescript';
-import { beforeEach, expect, it, vi } from 'vitest';
-const flag = vi.hoisted(() => ({ testing: true }));
-vi.mock('$lib/rewards/blockRewardLabels', async (original) => ({
-	...(await original<typeof import('$lib/rewards/blockRewardLabels')>()),
-	get REALTIME_BLOCK_REWARDS_TESTING() {
-		return flag.testing;
-	}
-}));
+import { expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
 import * as svelte from 'svelte';
 // @ts-expect-error Svelte's compiler-generated SSR runtime has no public declarations.
@@ -30,9 +23,6 @@ import * as service from '$lib/services/transactionExport';
 import { render } from 'svelte/server';
 import Panel from './TransactionExportPanel.svelte';
 
-beforeEach(() => {
-	flag.testing = true;
-});
 const drawPanel = () =>
 	render(Panel, {
 		props: {
@@ -47,9 +37,7 @@ const drawPanel = () =>
 const blockRewardOption = (html: string) =>
 	html.match(/<input[^>]*value="block-reward"[^>]*>(?:<!---->)?([^<]*)<\/label>/)?.[1];
 
-it('labels the block reward choice as real-time, marked testing while in testing', () => {
-	expect(blockRewardOption(drawPanel())).toBe('Real-time block rewards (testing)');
-	flag.testing = false;
+it('labels the block reward choice as real-time, without a testing mark', () => {
 	expect(blockRewardOption(drawPanel())).toBe('Real-time block rewards');
 });
 
@@ -74,13 +62,12 @@ it('shows labelled asset choices without the ARC source warning for the native d
 	expect(html).toMatch(/<input[^>]*value="asset-transfer"[^>]*checked/);
 	expect(html).toContain('Asset transfers');
 	expect(html).toMatch(/<input[^>]*value="block-reward"[^>]*checked/);
-	expect(html).toContain('Real-time block rewards (testing)');
+	expect(html).toContain('Real-time block rewards');
+	expect(html).not.toContain('(testing)');
 	expect(html.indexOf('Past weekly epoch rewards')).toBeLessThan(
-		html.indexOf('Real-time block rewards (testing)')
+		html.indexOf('Real-time block rewards')
 	);
-	expect(html.indexOf('Real-time block rewards (testing)')).toBeLessThan(
-		html.indexOf('Asset transfers')
-	);
+	expect(html.indexOf('Real-time block rewards')).toBeLessThan(html.indexOf('Asset transfers'));
 	for (const copy of [
 		'Export native VOI, ASA/VSA and ARC-200 transfer records for selected accounts, and NFT (ARC-72) transfers when selected. All assets includes ARC-200. LP positions and valuations are excluded.',
 		'When Fees is selected, all VOI fees paid by selected accounts are included, regardless of asset.',

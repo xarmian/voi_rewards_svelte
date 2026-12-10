@@ -3,7 +3,6 @@
 	import ChartFrame from '$lib/ds/ChartFrame/ChartFrame.svelte';
 	import LineChart from '$lib/ds/charts/LineChart.svelte';
 	import Tabs from '$lib/ds/Tabs/Tabs.svelte';
-	import RealtimeTestingBadge from '$lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte';
 	import { compact, comma as num } from '$lib/ds/format';
 	import { annotationsFor } from '$lib/data/chartEvents';
 	import { chainStatus } from '$lib/stores/chainStatus';
@@ -125,7 +124,6 @@
 		y={{ domain: domain(blockRows.map((r) => r.voi)), format: compact }}
 		height={230}
 	>
-		{#snippet actions()}<RealtimeTestingBadge />{/snippet}
 		{#snippet children(ctx)}<LineChart
 				{ctx}
 				points={blockRows.map((r) => ({ x: r.date, y: r.voi }))}

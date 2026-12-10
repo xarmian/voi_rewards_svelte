@@ -6,7 +6,6 @@
 	import InlineAlert from '../InlineAlert/InlineAlert.svelte';
 	import StatTile from '../StatTile/StatTile.svelte';
 	import BlockRewardsPausedAlert from '../BlockRewardsPausedAlert/BlockRewardsPausedAlert.svelte';
-	import RealtimeTestingBadge from '../RealtimeTestingBadge/RealtimeTestingBadge.svelte';
 	import { compact, MISSING } from '../format';
 	import { retryKeepingFocus } from '../retryFocus';
 	import type { DataState } from '../types';
@@ -155,9 +154,7 @@
 
 <Card title={REALTIME_BLOCK_REWARDS_TITLE} span={{ lg: 12, md: 2 }}>
 	{#snippet actions()}<div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
-			<RealtimeTestingBadge /><Button variant="soft" onclick={() => refresh()}
-				>Refresh real-time block rewards</Button
-			>
+			<Button variant="soft" onclick={() => refresh()}>Refresh real-time block rewards</Button>
 		</div>{/snippet}
 	<!-- Status and funding retries swap their alerts for loading; the region keeps focus in the card. -->
 	<div bind:this={region} tabindex="-1" class="min-w-0 space-y-4 focus:outline-none">
