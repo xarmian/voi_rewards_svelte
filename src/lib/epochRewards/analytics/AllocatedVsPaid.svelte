@@ -20,7 +20,7 @@
 		onretry?: () => void;
 	} = $props();
 
-	let weeks: AllocatedVsPaidWeek[] | null = $state(null);
+	let weeks = $state<AllocatedVsPaidWeek[] | null>(null);
 	// Effects do not run on the server, so the server render stays the loading state.
 	$effect(() => {
 		const value = source.value;

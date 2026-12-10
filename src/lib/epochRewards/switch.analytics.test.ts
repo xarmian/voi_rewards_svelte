@@ -25,7 +25,10 @@ vi.mock('$lib/wallet/read', async (original) => {
 	return {
 		...actual,
 		// The daily block rewards card is ready, so every chart shows its data table.
-		createReadSource: <T>(_: unknown, publish: (result: { state: 'ready'; value: T }) => void) => {
+		createReadSource: <T>(
+			_: unknown,
+			publish: (result: { state: 'ready'; value: T; asOf: number }) => void
+		) => {
 			// Thirty-one days through Nov 6; the day chart keeps the last 30 of them.
 			publish({
 				state: 'ready',

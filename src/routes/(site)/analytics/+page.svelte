@@ -26,7 +26,7 @@
 		void pastEpochs.load();
 		void model.load();
 	});
-	let blockSource: Source<NetworkBlockRewardDay[]> = $state({ state: 'loading' });
+	let blockSource = $state<Source<NetworkBlockRewardDay[]>>({ state: 'loading' });
 	// Thirty-one days, the most the API allows, so the table by week covers four whole weeks
 	// on most days; the day chart shows the last 30 of them.
 	const BLOCK_DAYS = 31;
