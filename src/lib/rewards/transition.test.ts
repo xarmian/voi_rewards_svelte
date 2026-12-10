@@ -1,42 +1,25 @@
 import { describe, expect, it } from 'vitest';
+import * as transition from './transition';
 import {
-	REALTIME_ONLY_FROM,
-	transitionPhase,
-	countdownText,
 	isNodeAccount,
 	ineligibleNodeAccounts,
 	BALANCE_RULE,
-	bannerText,
 	warningText,
-	BANNER_BUTTON,
 	reasonsText
 } from './transition';
 
 describe('real-time rewards transition', () => {
-	it('starts immediately after the final Wednesday-to-Tuesday epoch', () => {
-		// The final epoch ran from 2026-12-02T00:00:00Z to 2026-12-08T23:59:59.999Z.
-		expect(new Date(REALTIME_ONLY_FROM).toISOString()).toBe('2026-12-09T00:00:00.000Z');
-		expect(REALTIME_ONLY_FROM).toBe(Date.parse('2026-12-08T23:59:59.999Z') + 1);
-	});
-	it.each([
-		[-1, 'before'],
-		[0, 'after'],
-		[1, 'after']
-	] as const)('uses the exact boundary at offset %i ms', (offset, expected) => {
-		expect(transitionPhase(REALTIME_ONLY_FROM + offset)).toBe(expected);
-	});
-	it.each([
-		[(6 * 24 + 3) * 3600, '6d 3h left'],
-		[3 * 3600 + 12 * 60, '3h 12m left'],
-		[12 * 60, '12m left'],
-		[30, 'less than a minute left'],
-		[0, null],
-		[-1, null]
-	])('formats %i seconds remaining', (seconds, expected) => {
-		expect(countdownText(REALTIME_ONLY_FROM - Number(seconds) * 1000)).toBe(expected);
-	});
-	it('floors countdown units', () => {
-		expect(countdownText(REALTIME_ONLY_FROM - (12 * 60 + 59) * 1000)).toBe('12m left');
+	it('has no weekly-to-real-time phase or countdown left', () => {
+		for (const name of [
+			'REALTIME_ONLY_FROM',
+			'transitionPhase',
+			'rewardsPhase',
+			'countdownText',
+			'bannerText',
+			'BANNER_BUTTON',
+			'bannerMode'
+		])
+			expect(transition, name).not.toHaveProperty(name);
 	});
 	it.each([
 		[true, null, true],
@@ -69,19 +52,7 @@ describe('real-time rewards transition', () => {
 		]);
 	});
 	it('shares the approved copy and formatted balance rule', () => {
-		expect(bannerText('before')).toBe(
-			'Weekly rewards end December 8. To keep earning, your account must be eligible for real-time rewards.'
-		);
-		expect(bannerText('after')).toBe(
-			'Weekly rewards have ended. Only accounts eligible for real-time rewards earn now.'
-		);
-		expect(BANNER_BUTTON).toBe('Check my account');
-		expect(warningText('This account', 'before')).toBe(
-			"This account won't earn rewards after December 8 unless it's eligible for real-time rewards."
-		);
-		expect(warningText('This account', 'after')).toBe(
-			"This account isn't earning real-time rewards."
-		);
+		expect(warningText('This account')).toBe("This account isn't earning real-time rewards.");
 		expect(BALANCE_RULE).toBe(
 			'Eligibility needs an account balance between 30,000 and 70,000,000 VOI.'
 		);
