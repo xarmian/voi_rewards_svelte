@@ -18,58 +18,44 @@ it('maps streamed price props and never presents an error as $0', () => {
 		value: MISSING
 	});
 });
-it('shows the current online stake and draws the daily-average history only as the trend', () => {
-	const current = { state: 'ready' as const, value: 729891544.76 };
-	const history = {
-		state: 'ready' as const,
-		value: [
-			{ date: '2026-10-27', stake: 750000000 },
-			// Today's partial-day average must not become the headline number.
-			{ date: '2026-10-28', stake: 727610000 }
-		]
-	};
-	expect(onlineStakeTile(current, history)).toMatchObject({
-		state: 'ready',
-		value: '729.9M',
-		trend: [750000000, 727610000],
-		detail: 'VOI · 30-day daily avg',
-		href: '/analytics'
-	});
-	// Before the stream resolves, and if it fails, the value stands without a trend.
-	for (const tile of [
-		onlineStakeTile(current),
-		onlineStakeTile(current, { state: 'error', message: 'offline' })
-	])
-		expect(tile).toMatchObject({ state: 'ready', value: '729.9M', trend: [], detail: 'VOI' });
-	expect(onlineStakeTile({ state: 'ready', value: null }, history)).toMatchObject({
-		value: MISSING
-	});
-	expect(onlineStakeTile({ state: 'error', message: 'offline' }, history)).toMatchObject({
-		state: 'error',
-		value: MISSING
-	});
-});
-it('without the epoch value, shows the last daily average and waits for the history', () => {
-	const history = {
-		state: 'ready' as const,
-		value: [
-			{ date: '2026-10-27', stake: 750000000 },
-			{ date: '2026-10-28', stake: 727610000 }
-		]
-	};
-	expect(onlineStakeTile(undefined, history)).toMatchObject({
+it('shows the last daily average, draws the history as the trend and waits for it', () => {
+	const rows = [
+		{ date: '2026-10-27', stake: 750000000 },
+		{ date: '2026-10-28', stake: 727610000 }
+	];
+	expect(onlineStakeTile({ state: 'ready', value: rows })).toMatchObject({
 		state: 'ready',
 		value: '727.6M',
 		trend: [750000000, 727610000],
-		detail: 'VOI · 30-day daily avg'
+		detail: 'VOI · 30-day daily avg',
+		href: '/analytics',
+		asOf: undefined
 	});
-	expect(onlineStakeTile(undefined)).toMatchObject({ state: 'loading', value: MISSING });
-	expect(onlineStakeTile(undefined, { state: 'ready', value: [] })).toMatchObject({
+	expect(onlineStakeTile({ state: 'stale', value: rows, asOf: '2026-10-28T00:00:00Z' })).toEqual({
+		state: 'stale',
+		value: '727.6M',
+		detail: 'VOI · 30-day daily avg',
+		trend: [750000000, 727610000],
+		href: '/analytics',
+		asOf: '2026-10-28T00:00:00Z'
+	});
+	expect(onlineStakeTile()).toEqual({
+		state: 'loading',
+		value: MISSING,
+		detail: 'VOI',
+		trend: [],
+		href: '/analytics',
+		asOf: undefined
+	});
+	expect(onlineStakeTile({ state: 'ready', value: [] })).toMatchObject({
 		state: 'ready',
-		value: MISSING
+		value: MISSING,
+		detail: 'VOI',
+		trend: []
 	});
-	expect(onlineStakeTile(undefined, { state: 'error', message: 'offline' })).toMatchObject({
+	expect(onlineStakeTile({ state: 'error', message: 'offline' })).toEqual({
 		state: 'error',
-		value: MISSING
+		value: MISSING,
+		href: '/analytics'
 	});
 });

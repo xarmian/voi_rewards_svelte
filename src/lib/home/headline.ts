@@ -25,20 +25,14 @@ export function priceTile(loaded: Loaded<Price>) {
 }
 
 /**
- * The value is the current online stake from epoch-detail; the streamed
- * history only draws the sparkline, whose last point is today's partial-day average.
- * Without the epoch value (`current` undefined) the last daily average stands in,
- * and the tile loads until the history arrives.
+ * The value is the last daily average in the streamed online-stake history, which also
+ * draws the sparkline. The tile loads until the history arrives.
  */
-export function onlineStakeTile(
-	current: Loaded<number | null> | undefined,
-	history?: Loaded<{ date: string; stake: number }[]>
-) {
+export function onlineStakeTile(history?: Loaded<{ date: string; stake: number }[]>) {
 	const value: Loaded<number | null> | { state: 'loading' } =
-		current ??
-		(history && history.state !== 'error'
+		history && history.state !== 'error'
 			? { ...history, value: history.value.at(-1)?.stake ?? null }
-			: (history ?? { state: 'loading' }));
+			: (history ?? { state: 'loading' });
 	if (value.state === 'error')
 		return { state: 'error' as const, value: MISSING, href: '/analytics' };
 	const trend = history && history.state !== 'error' ? history.value.map((row) => row.stake) : [];
