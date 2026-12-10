@@ -641,10 +641,6 @@
 							</div>
 						{/if}
 					</div>
-					<div class="p-4">
-						NOTICE: If multiple wallets are staked to the same node, the points will be divided
-						among the wallets.
-					</div>
 				{/if}
 			</div>
 		{/each}

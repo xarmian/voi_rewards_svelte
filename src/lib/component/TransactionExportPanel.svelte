@@ -9,10 +9,7 @@
 	import { InlineAlert } from '$lib/ds/InlineAlert';
 	import { StatusPill } from '$lib/ds/StatusPill';
 	import { REWARDS_ADDRESSES } from '$lib/chain/rewardSenders';
-	import {
-		REALTIME_BLOCK_REWARDS_TESTING,
-		REALTIME_BLOCK_REWARDS_TITLE
-	} from '$lib/rewards/blockRewardLabels';
+	import { REALTIME_BLOCK_REWARDS_TITLE } from '$lib/rewards/blockRewardLabels';
 	import {
 		normalizeOptions,
 		OptionsError,
@@ -65,10 +62,7 @@
 	const typeChoices: { value: ActivityType; label: string }[] = [
 		{ value: 'payment', label: 'Payments' },
 		{ value: 'epoch-reward', label: 'Past weekly epoch rewards' },
-		{
-			value: 'block-reward',
-			label: `${REALTIME_BLOCK_REWARDS_TITLE}${REALTIME_BLOCK_REWARDS_TESTING ? ' (testing)' : ''}`
-		},
+		{ value: 'block-reward', label: REALTIME_BLOCK_REWARDS_TITLE },
 		{ value: 'protocol-reward', label: 'Legacy protocol rewards' },
 		{ value: 'asset-transfer', label: 'Asset transfers' },
 		{ value: 'nft-transfer', label: 'NFT transfers' },

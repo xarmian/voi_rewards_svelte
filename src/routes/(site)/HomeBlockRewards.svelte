@@ -5,7 +5,6 @@
 	import StatTile from '$lib/ds/StatTile/StatTile.svelte';
 	import Sparkline from '$lib/ds/Sparkline/Sparkline.svelte';
 	import BlockRewardsPausedAlert from '$lib/ds/BlockRewardsPausedAlert/BlockRewardsPausedAlert.svelte';
-	import RealtimeTestingBadge from '$lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte';
 	import { MISSING } from '$lib/ds/format';
 	import { retryKeepingFocus } from '$lib/ds/retryFocus';
 	import type { DataState } from '$lib/ds/types';
@@ -74,9 +73,7 @@
 
 <Card title={REALTIME_BLOCK_REWARDS_TITLE}>
 	{#snippet actions()}<div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
-			<RealtimeTestingBadge /><Button variant="soft" onclick={refresh}
-				>Refresh real-time block rewards</Button
-			>
+			<Button variant="soft" onclick={refresh}>Refresh real-time block rewards</Button>
 		</div>{/snippet}
 	<!-- A funding retry removes the alert while it loads; the region keeps focus in the card. -->
 	<div bind:this={region} tabindex="-1" class="min-w-0 space-y-4 focus:outline-none">

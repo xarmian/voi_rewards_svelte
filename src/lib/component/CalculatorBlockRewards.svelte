@@ -2,7 +2,6 @@
 	import StatTile from '$lib/ds/StatTile/StatTile.svelte';
 	import InlineAlert from '$lib/ds/InlineAlert/InlineAlert.svelte';
 	import BlockRewardsPausedAlert from '$lib/ds/BlockRewardsPausedAlert/BlockRewardsPausedAlert.svelte';
-	import RealtimeTestingBadge from '$lib/ds/RealtimeTestingBadge/RealtimeTestingBadge.svelte';
 	import { compact, usd } from '$lib/ds/format';
 	import { retryKeepingFocus } from '$lib/ds/retryFocus';
 	import { createReadSource } from '$lib/wallet/read';
@@ -92,7 +91,6 @@
 >
 	<div class="flex min-w-0 flex-wrap items-center gap-2">
 		<h2 id="estimated-block-rewards-heading" class="text-h2">{HEADING}</h2>
-		<RealtimeTestingBadge />
 	</div>
 	{#if fundingPaused}<BlockRewardsPausedAlert />{/if}
 	{#if inputs.kind === 'out-of-range'}

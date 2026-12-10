@@ -22,7 +22,6 @@ describe('TASK-29 public HTTP cache policy', () => {
 				'tokens',
 				'token-pairs',
 				'token-supply',
-				'epochs',
 				'relay-rewards',
 				'token-info',
 				'medium-posts'

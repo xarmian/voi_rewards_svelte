@@ -8,7 +8,6 @@
 	} from '$lib/wallet/eligibilityCheck';
 	const checks = new Map<string, { at: number; request: Promise<EligibilityCheck> }>();
 	const dismissedWarnings = new SvelteSet<string>();
-	const dismissalKey = 'voirewards:realtime-banner-dismissed';
 </script>
 
 <script lang="ts">
@@ -16,19 +15,10 @@
 	import { Button } from '$lib/ds/Button';
 	import { shortAddr } from '$lib/ds/format';
 	import { toneClasses } from '$lib/ds/types';
-	import {
-		BANNER_BUTTON,
-		bannerText,
-		bannerMode,
-		countdownText,
-		reasonsText,
-		rewardsPhase,
-		warningText
-	} from '$lib/rewards/transition';
+	import { reasonsText, warningText } from '$lib/rewards/transition';
 
 	let mounted = $state(false);
 	let now = $state(0);
-	let dismissed = $state(false);
 	let checkedAddress: string | undefined;
 	let checkedAccounts = $state.raw<AccountCheck[]>([]);
 	const warning = $derived(
@@ -37,20 +27,8 @@
 				account.isNode && !account.status.registered && !dismissedWarnings.has(account.address)
 		) ?? null
 	);
-	const phase = $derived(rewardsPhase(now));
-	const countdown = $derived(countdownText(now));
-	const checkHref = $derived(
-		$selectedWallet
-			? `/?address=${encodeURIComponent($selectedWallet.address)}#check-eligibility`
-			: '/#check-eligibility'
-	);
 
 	$effect(() => {
-		try {
-			dismissed = localStorage.getItem(dismissalKey) === '1';
-		} catch {
-			/* Private mode. */
-		}
 		now = Date.now();
 		mounted = true;
 		const timer = setInterval(() => {
@@ -80,7 +58,7 @@
 			})
 			.catch(() => {
 				if (checks.get(address) === entry) checks.delete(address);
-				/* Keep the previous warning, or the default notice, on failed reads. */
+				/* Keep the previous warning on failed reads. */
 			});
 		return () => {
 			active = false;
@@ -88,46 +66,25 @@
 	});
 
 	function dismiss() {
-		if (warning) {
-			dismissedWarnings.add(warning.address);
-			return;
-		}
-		dismissed = true;
-		try {
-			localStorage.setItem(dismissalKey, '1');
-		} catch {
-			/* Still dismiss this visit. */
-		}
+		if (warning) dismissedWarnings.add(warning.address);
 	}
 </script>
 
-{#if mounted && bannerMode({ warning: Boolean(warning), dismissed })}
+{#if mounted && warning}
 	<div
 		role="region"
 		aria-label="Rewards change notice"
-		class="border-b border-line text-sm {toneClasses[warning ? 'warn' : 'info']}"
+		class="border-b border-line text-sm {toneClasses.warn}"
 	>
 		<div class="container-page flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
 			<p class="min-w-0 basis-full md:flex-1 md:basis-auto">
-				{#if warning}
-					{warningText(
-						warning.contractId === null ? shortAddr(warning.address) : 'A staking contract',
-						phase
-					)}
-					{reasonsText(warning.status)}
-				{:else}
-					{bannerText(phase)}
-					{#if countdown}<span class="whitespace-nowrap font-bold">{countdown}</span>{/if}
-				{/if}
+				{warningText(
+					warning.contractId === null ? shortAddr(warning.address) : 'A staking contract'
+				)}
+				{reasonsText(warning.status)}
 			</p>
 			<div class="flex items-center gap-2">
-				<Button
-					size="sm"
-					variant="soft"
-					href={warning ? eligibilityWalletLink(warning) : checkHref}
-				>
-					{warning ? 'Fix it' : BANNER_BUTTON}
-				</Button>
+				<Button size="sm" variant="soft" href={eligibilityWalletLink(warning)}>Fix it</Button>
 				<button
 					type="button"
 					aria-label="Dismiss"

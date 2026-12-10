@@ -7,21 +7,16 @@
 	import { InlineAlert } from '$lib/ds/InlineAlert';
 	import { BlockRewardStatusPill } from '$lib/ds/BlockRewardStatusPill';
 	import { comma, shortAddr } from '$lib/ds/format';
-	import { BALANCE_RANGE, BALANCE_RULE, rewardsPhase } from '$lib/rewards/transition';
+	import { BALANCE_RANGE, BALANCE_RULE } from '$lib/rewards/transition';
 	import { checkEligibility, type EligibilityCheck } from '$lib/wallet/eligibilityCheck';
 
 	let address = $state('');
-	let now = $state(Date.now());
 	let checkState = $state<'idle' | 'loading' | 'error' | 'result'>('idle');
 	let invalid = $state(false);
 	let result = $state.raw<EligibilityCheck | null>(null);
 	let eligibilityCount = $state<{ eligibleInBand: number; inBand: number } | null>(null);
 	let generation = 0;
-	const title = $derived(
-		rewardsPhase(now) === 'before'
-			? 'Will your account keep earning after December 8?'
-			: 'Is your account earning real-time rewards?'
-	);
+	const title = 'Is your account earning real-time rewards?';
 
 	async function check() {
 		const requested = address.trim();
@@ -44,7 +39,7 @@
 		}
 	}
 
-	// The banner links here with ?address=; on the home page that navigation keeps this component
+	// Links may arrive with ?address=; on the home page that navigation keeps this component
 	// mounted, so the prefill follows the URL rather than running once on mount.
 	let prefilled: string | null = null;
 	$effect(() => {
@@ -65,11 +60,7 @@
 			.catch(() => {
 				// The progress figure is optional; keep the checker usable if it is unavailable.
 			});
-		const timer = setInterval(() => {
-			now = Date.now();
-		}, 60000);
 		return () => {
-			clearInterval(timer);
 			generation++;
 		};
 	});

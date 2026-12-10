@@ -10,13 +10,6 @@ vi.mock('$lib/ds/InlineAlert/InlineAlert.svelte', async (original) => {
 		}
 	};
 });
-const flag = vi.hoisted(() => ({ testing: true }));
-vi.mock('$lib/rewards/blockRewardLabels', async (original) => ({
-	...(await original<typeof import('$lib/rewards/blockRewardLabels')>()),
-	get REALTIME_BLOCK_REWARDS_TESTING() {
-		return flag.testing;
-	}
-}));
 vi.mock('$lib/home/blockRewards', async (original) => ({
 	...(await original<typeof import('$lib/home/blockRewards')>()),
 	createHomeBlockRewardsState: vi.fn()
@@ -73,7 +66,6 @@ const tile = (html: string, label: string) => {
 
 beforeEach(() => {
 	alerts.length = 0;
-	flag.testing = true;
 	vi.mocked(loadNetworkBlockRewardsDaily).mockClear();
 	vi.mocked(loadBlockRewardFunding).mockClear();
 });
@@ -197,17 +189,11 @@ const bareBlockRewards = (rendered: string) =>
 		.match(/block reward/gi) ?? [];
 
 describe('HomeBlockRewards real-time labelling', () => {
-	it('titles the card Real-time block rewards with a Testing badge', () => {
+	it('titles the card Real-time block rewards without a Testing badge', () => {
 		const html = draw();
 		expect(html.match(/<h2[^>]*>Real-time block rewards(?:<!---->)?<\/h2>/g)?.length).toBe(1);
-		expect(text(html)).toMatch(/Real-time block rewards ◆ Testing Refresh real-time block rewards/);
-	});
-
-	it('drops the Testing badge when testing is switched off', () => {
-		flag.testing = false;
-		const html = text(draw());
-		expect(html).toContain('Real-time block rewards');
-		expect(html).not.toContain('Testing');
+		expect(text(html)).toMatch(/Real-time block rewards Refresh real-time block rewards/);
+		expect(text(html)).not.toContain('Testing');
 	});
 
 	it('names every block reward as real-time, apart from counts', () => {

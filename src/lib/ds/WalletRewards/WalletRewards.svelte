@@ -9,13 +9,11 @@
 	import BarsVsExpected from '../charts/BarsVsExpected.svelte';
 	import StatTile from '../StatTile/StatTile.svelte';
 	import BlockRewardsPausedAlert from '../BlockRewardsPausedAlert/BlockRewardsPausedAlert.svelte';
-	import RealtimeTestingBadge from '../RealtimeTestingBadge/RealtimeTestingBadge.svelte';
 	import { comma, compact, MISSING, shortAddr } from '../format';
 	import { retryKeepingFocus } from '../retryFocus';
 	import type { Column } from '../DataTable/types';
 	import type { DataState } from '../types';
 	import { createReadSource } from '$lib/wallet/read';
-	import { createRewardsState, loadRewardAccount } from '$lib/wallet/rewards';
 	import { loadPayouts, type Payouts } from '$lib/epochRewards/client';
 	import { WalletEpochPayouts } from '$lib/epochRewards/components';
 	import type { Source } from '$lib/wallet/read';
@@ -83,14 +81,11 @@
 	} = $props();
 	let clock = $state(new Date());
 	let at = $derived(now ?? clock);
-	let sources = $state(createRewardsState());
 	let pastPayouts: { payouts: Source<Payouts> } = $state({ payouts: { state: 'loading' } });
 	// Retries swap alerts for loading states or clear them; this stable region keeps focus in place.
 	let blockRegion: HTMLDivElement | undefined = $state();
-	// Today's start order: payouts, account.
 	const readers = {
-		payouts: createReadSource(loadPayouts, (result) => (pastPayouts.payouts = result)),
-		account: createReadSource(loadRewardAccount, (result) => (sources.account = result))
+		payouts: createReadSource(loadPayouts, (result) => (pastPayouts.payouts = result))
 	};
 	function retry(source: keyof typeof readers) {
 		return readers[source]?.load(pageAddress, true);
@@ -339,7 +334,7 @@
 	<WalletEpochPayouts epoch={pastPayouts} {at} {retry} />
 	<Card title={REALTIME_BLOCK_REWARDS_TITLE}>
 		{#snippet actions()}<div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
-				<RealtimeTestingBadge /><Button variant="soft" onclick={() => refreshBlock()}
+				<Button variant="soft" onclick={() => refreshBlock()}
 					>Refresh real-time block rewards</Button
 				>
 			</div>{/snippet}
