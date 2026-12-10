@@ -457,3 +457,65 @@ describe('node health eligibility and heartbeat', () => {
 		expect(draw(null, [capable]).text).not.toContain('Make eligible');
 	});
 });
+
+describe('Staked online', () => {
+	const online = (address: string, balance: number, isParticipating = true): WalletContract => ({
+		address,
+		contractId: 7,
+		balance,
+		minBalance: 0.1,
+		isParticipating,
+		round: 100,
+		voteLastValid: 10_000_000,
+		details: null
+	});
+	const draw = (summary: ReturnType<typeof summarizeWallet>, contracts: WalletContract[]) =>
+		render(WalletOverview, {
+			props: {
+				summary,
+				contracts,
+				pageAddress: 'OWNER',
+				accountState: { state: 'read-only' },
+				now: 0
+			}
+		})
+			.body.replace(/<[^>]+>/g, '')
+			.replace(/\s+/g, ' ');
+
+	it('shows the balance of online accounts in the Node health card', () => {
+		const contracts = [online('A', 1_200_000), online('B', 34_000), online('C', 5_000, false)];
+		const owner = {
+			address: 'OWNER',
+			contractId: 0,
+			balance: 10_000,
+			isParticipating: true,
+			round: 100,
+			voteLastValid: 10_000_000
+		};
+		const summary = summarizeWallet({ owner, contracts, state: 'ready', now: 0 });
+		const text = draw(summary, contracts);
+		expect(text).toContain('Staked online: 1.24M VOI');
+		const health = text.slice(text.indexOf('Node health'), text.indexOf('Holdings'));
+		expect(health).toContain('Staked online:');
+	});
+
+	it('says Unavailable when the staking contracts could not be read', () => {
+		const summary = summarizeWallet({
+			owner: null,
+			contracts: [],
+			contractSet: 'unavailable',
+			state: 'ready',
+			now: 0
+		});
+		const text = draw(summary, []);
+		expect(text).toContain('Staked online: Unavailable');
+		expect(text).not.toContain('Staked online: 0');
+	});
+
+	it('is hidden while loading and when the summary failed', () => {
+		for (const state of ['loading', 'error'] as const) {
+			const summary = summarizeWallet({ owner: null, contracts: [], state, now: 0 });
+			expect(draw(summary, [])).not.toContain('Staked online');
+		}
+	});
+});

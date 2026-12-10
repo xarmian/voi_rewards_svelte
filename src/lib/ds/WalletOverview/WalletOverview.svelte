@@ -116,6 +116,14 @@
 		<div aria-hidden="true" class="h-6 w-1/2 rounded-ds-xs bg-grid"></div>
 	</div>
 {/snippet}
+{#snippet stakedOnline()}
+	<!-- Without the staking contracts the sum would leave out their stake, so it is not shown. -->
+	<p class="mt-3 text-label">
+		Staked online: <strong title={stakingUnavailable ? undefined : `${summary.stakedOnline} VOI`}
+			>{stakingUnavailable ? 'Unavailable' : `${compact(summary.stakedOnline)} VOI`}</strong
+		>
+	</p>
+{/snippet}
 {#snippet healthStatus()}
 	{#if !loading && !failed && stakingUnavailable}<StatusPill tone="neutral" label="Unavailable" />
 	{:else if !loading && !failed}<StatusPill
@@ -135,6 +143,7 @@
 					message="Node health unavailable."
 					onretry={retryKeepingFocus(() => healthRegion, onrefresh)}
 				/>
+				{#if !failed}{@render stakedOnline()}{/if}
 			{:else}
 				<div class="flex flex-wrap items-center gap-5">
 					<HealthRing
@@ -179,6 +188,7 @@
 						</ul>
 					{/if}
 				</div>
+				{#if !loading}{@render stakedOnline()}{/if}
 				{#if !loading && summary.eligibilityRows.length}
 					<h3 class="mt-5 text-label font-bold text-ink-muted">Real-time block rewards</h3>
 					<ul aria-label="Real-time block reward eligibility" class="mt-2 divide-y divide-line">
