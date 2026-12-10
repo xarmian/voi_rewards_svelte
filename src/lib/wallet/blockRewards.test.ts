@@ -10,6 +10,8 @@ import {
 	loadBlockRewardsDaily,
 	loadBlockRewardStatus,
 	loadNetworkBlockRewardsDaily,
+	loadNetworkBlockRewardsWeekly,
+	loadProposerBlockRewardsWeekly,
 	mimirLagRounds,
 	type NetworkBlockRewardDay
 } from './blockRewards';
@@ -230,6 +232,118 @@ describe('loadNetworkBlockRewardsDaily', () => {
 			]
 		});
 		await expect(loadNetworkBlockRewardsDaily(7)).rejects.toThrow('Invalid block reward data');
+	});
+});
+
+describe('loadNetworkBlockRewardsWeekly', () => {
+	const week = (overrides: Record<string, unknown> = {}) => ({
+		epoch: 110,
+		week_start: '2026-12-02',
+		blocks: 210_000,
+		rewarded_blocks: 150_000,
+		amount: 750_000_000_000,
+		days_counted: 7,
+		...overrides
+	});
+
+	it('requests and maps weekly rows', async () => {
+		respond({
+			data: [
+				week(),
+				week({
+					epoch: 111,
+					week_start: '2026-12-09',
+					blocks: 0,
+					rewarded_blocks: 0,
+					amount: 0,
+					days_counted: 0
+				})
+			]
+		});
+		await expect(loadNetworkBlockRewardsWeekly(104, true)).resolves.toEqual([
+			{
+				epoch: 110,
+				weekStart: '2026-12-02',
+				blocks: 210_000,
+				rewardedBlocks: 150_000,
+				amount: 750_000_000_000,
+				daysCounted: 7
+			},
+			{
+				epoch: 111,
+				weekStart: '2026-12-09',
+				blocks: 0,
+				rewardedBlocks: 0,
+				amount: 0,
+				daysCounted: 0
+			}
+		]);
+		expect(Object.fromEntries(requested().searchParams)).toEqual({
+			action: 'get_block_rewards_network_weekly',
+			p_weeks: '104'
+		});
+		expect(fetchMock.mock.calls[0][1]).toMatchObject({ cache: 'no-store' });
+	});
+
+	it.each([
+		{ epoch: 0 },
+		{ epoch: '110' },
+		{ week_start: '2026-12-32' },
+		{ week_start: null },
+		{ blocks: -1 },
+		{ rewarded_blocks: 1.5 },
+		{ amount: '5' },
+		{ amount: null },
+		{ days_counted: 8 },
+		{ days_counted: -1 },
+		{ days_counted: undefined }
+	])('throws on a malformed row: %j', async (bad) => {
+		respond({ data: [week(), week(bad)] });
+		await expect(loadNetworkBlockRewardsWeekly(104)).rejects.toThrow('Invalid block reward data');
+	});
+});
+
+describe('loadProposerBlockRewardsWeekly', () => {
+	const proposer = 'A2'.repeat(29);
+	const row = (overrides: Record<string, unknown> = {}) => ({
+		proposer,
+		blocks: 900,
+		rewarded_blocks: 700,
+		amount: 3_500_000_000,
+		days_counted: 7,
+		...overrides
+	});
+
+	it('requests one week and maps its proposers in order', async () => {
+		const second = 'B3'.repeat(29);
+		respond({ data: [row(), row({ proposer: second, amount: 1 })] });
+		await expect(loadProposerBlockRewardsWeekly(110, 50)).resolves.toEqual([
+			{ proposer, blocks: 900, rewardedBlocks: 700, amount: 3_500_000_000, daysCounted: 7 },
+			{ proposer: second, blocks: 900, rewardedBlocks: 700, amount: 1, daysCounted: 7 }
+		]);
+		expect(Object.fromEntries(requested().searchParams)).toEqual({
+			action: 'get_block_rewards_proposer_weekly',
+			p_epoch: '110',
+			p_limit: '50'
+		});
+	});
+
+	it.each([
+		{ proposer: 'A'.repeat(57) },
+		{ proposer: 'a'.repeat(58) },
+		{ proposer: '1'.repeat(58) },
+		{ proposer: `${'A'.repeat(58)}\n` },
+		{ proposer: null },
+		{ blocks: null },
+		{ rewarded_blocks: -1 },
+		{ amount: 0.5 },
+		{ days_counted: 8 },
+		{ days_counted: '7' }
+	])('throws on a malformed row: %j', async (bad) => {
+		respond({ data: [row(), row(bad)] });
+		await expect(loadProposerBlockRewardsWeekly(110, 50)).rejects.toThrow(
+			'Invalid block reward data'
+		);
 	});
 });
 

@@ -143,7 +143,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it('renders the five sections in reading order with no Relays element', async () => {
+it('renders the six sections in reading order with no Relays element', async () => {
 	const { model, fetcher } = setup();
 	await model.load();
 	const html = htmlFor(model);
@@ -156,6 +156,7 @@ it('renders the five sections in reading order with no Relays element', async ()
 	expect(titles).toEqual([
 		'Past weekly rewards',
 		'Allocated vs paid · last 4 weeks',
+		'Allocated vs paid · all weeks',
 		BLOCK_TITLE,
 		'VOI price',
 		'Transaction activity'
@@ -165,6 +166,12 @@ it('renders the five sections in reading order with no Relays element', async ()
 	expect(html).not.toContain('overflow-x-auto');
 	expect(html).toContain('Retrieved 2026-11-06 12:00:00 UTC - source update time unavailable');
 	expect(html).toContain('in progress');
+});
+
+it('links to the top block proposers from the daily block reward chart', async () => {
+	const { model } = setup();
+	await model.load();
+	expect(section(htmlFor(model), BLOCK_TITLE)).toContain('href="/analytics/proposers"');
 });
 
 it('keeps the past rewards card ready when the price resource fails', async () => {

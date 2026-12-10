@@ -90,6 +90,17 @@ test('the page reads 31 days of network block rewards once', () => {
 	expect(source).toContain('loadNetworkBlockRewardsDaily(BLOCK_DAYS, force)');
 });
 
+test('the page reads 104 weeks of network block rewards once, through its own source', () => {
+	const source = readFileSync(
+		new URL('../../routes/(site)/analytics/+page.svelte', import.meta.url),
+		'utf8'
+	);
+	expect(source.match(/loadNetworkBlockRewardsWeekly\(/g)).toHaveLength(1);
+	expect(source).toContain('const BLOCK_WEEKS = 104;');
+	expect(source).toContain('loadNetworkBlockRewardsWeekly(BLOCK_WEEKS, force)');
+	expect(source.match(/createReadSource\(/g)).toHaveLength(2);
+});
+
 test('the page shows three network charts and a separate past rewards chart', async () => {
 	const fetch = fetcher();
 	const model = createNetwork({ fetch, now: () => now });
@@ -102,6 +113,7 @@ test('the page shows three network charts and a separate past rewards chart', as
 	expect(titles).toEqual([
 		'Past weekly rewards',
 		'Allocated vs paid · last 4 weeks',
+		'Allocated vs paid · all weeks',
 		'Real-time block rewards by day',
 		'VOI price',
 		'Transaction activity'

@@ -124,9 +124,13 @@
 		"lines": [
 			"const pastEpochs = pastEpochAnalytics();",
 			"import { pastEpochAnalytics } from '$lib/epochRewards/client';",
-			"import { AllocatedVsPaid, PastWeeklyRewards } from '$lib/epochRewards/components';",
 			"void pastEpochs.load();",
-			"<PastWeeklyRewards model={pastEpochs} />"
+			"<PastWeeklyRewards model={pastEpochs} />",
+			"PastWeeklyRewards",
+			"} from '$lib/epochRewards/components';",
+			"loadNetworkBlockRewardsWeekly,",
+			"(_, force) => loadNetworkBlockRewardsWeekly(BLOCK_WEEKS, force),",
+			"{pastEpochs}"
 		]
 	},
 	"src/lib/utils.ts": {
@@ -260,6 +264,62 @@
 		"tag": "n/a",
 		"lines": [
 			"<p>* {FORECAST_ASSUMPTIONS}{fundingPaused ? ' Forecasts show rewards while funded.' : ''}</p>"
+		]
+	},
+	"src/lib/server/validate.ts": {
+		"tag": "n/a",
+		"lines": [
+			"get_block_rewards_network_weekly: {",
+			"get_block_rewards_proposer_weekly: {",
+			"// Block rewards started in the week of epoch 104; the reward schedule has 1042 epochs.",
+			"p_epoch: (value) => parseInteger(value, 104, 1042),"
+		]
+	},
+	"src/lib/wallet/blockRewards.ts": {
+		"tag": "realtime",
+		"lines": [
+			"epoch: number;",
+			"/** Network block rewards by epoch week, oldest first, ending with the week in progress. */",
+			"export async function loadNetworkBlockRewardsWeekly(",
+			"{ action: 'get_block_rewards_network_weekly', p_weeks: String(weeks) },",
+			"epoch: integer(row.epoch, 1),",
+			"/** One epoch week's block proposers, largest amount first. */",
+			"export async function loadProposerBlockRewardsWeekly(",
+			"epoch: number,",
+			"action: 'get_block_rewards_proposer_weekly',",
+			"p_epoch: String(epoch),"
+		]
+	},
+	"src/routes/(site)/analytics/proposers/+page.svelte": {
+		"tag": "realtime",
+		"lines": [
+			"import { blockRewardWeeks, chosenWeek } from '$lib/epochRewards/client';",
+			"const week = $derived(chosenWeek(weeks, page.url.searchParams.get('epoch')));",
+			"const proposers = createProposerWeek(() => week.epoch);",
+			"function choose(epoch: string) {",
+			"url.searchParams.set('epoch', epoch);",
+			"value={String(week.epoch)}",
+			"{#each weeks as option (option.epoch)}",
+			"<option value={String(option.epoch)}",
+			"Epoch {week.epoch}, {week.label} (UTC).",
+			"{#if week.weeklyRewards}Weekly rewards were also paid for this week and are not included.{/if}",
+			"The accounts that earned the most VOI in real-time block rewards in a week, up to {PROPOSER_LIMIT}."
+		]
+	},
+	"src/lib/network/proposers.svelte.ts": {
+		"tag": "realtime",
+		"lines": [
+			"loadProposerBlockRewardsWeekly,",
+			"* epoch, so rows for an earlier choice are never returned under a later one.",
+			"getEpoch: () => number,",
+			"load = loadProposerBlockRewardsWeekly,",
+			"load?: typeof loadProposerBlockRewardsWeekly;",
+			"let readEpoch = $state.raw<number | null>(null);",
+			"const epoch = getEpoch();",
+			"readEpoch = epoch;",
+			"void reader.load(String(epoch));",
+			"return readEpoch === getEpoch() ? source : LOADING;",
+			"void reader.load(String(getEpoch()), true);"
 		]
 	}
 }
