@@ -1,40 +1,52 @@
 import { writable } from 'svelte/store';
-import { browser } from '$app/environment';
+import { savedJson } from './savedJson';
+
+const STORAGE_KEY = 'wallet_nicknames';
+
+const saved = savedJson(STORAGE_KEY, (value): Record<string, string> => {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+	return Object.fromEntries(
+		Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+	);
+});
+
+/** Only an own string property counts, so prototype names never become nicknames. */
+export function nicknameOf(nicknames: Record<string, string>, address: string): string | undefined {
+	if (!Object.prototype.hasOwnProperty.call(nicknames, address)) return undefined;
+	const value = nicknames[address];
+	return typeof value === 'string' ? value : undefined;
+}
 
 function createNicknameStore() {
-	const STORAGE_KEY = 'wallet_nicknames';
+	const store = writable<Record<string, string>>(saved.read());
+	const { subscribe, set, update } = store;
 
-	// Initialize from localStorage if available
-	const initialNicknames = browser ? JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') : {};
-
-	const { subscribe, set, update } = writable<Record<string, string>>(initialNicknames);
+	const remove = (address: string) =>
+		update((nicknames) => {
+			const next = { ...nicknames };
+			delete next[address];
+			saved.write(next);
+			return next;
+		});
 
 	return {
 		subscribe,
 		setNickname: (address: string, nickname: string) => {
+			const trimmed = nickname.trim();
+			if (!trimmed) {
+				remove(address);
+				return;
+			}
 			update((nicknames) => {
-				const updated = { ...nicknames, [address]: nickname };
-				if (browser) {
-					localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-				}
-				return updated;
+				const next = { ...nicknames, [address]: trimmed };
+				saved.write(next);
+				return next;
 			});
 		},
-		removeNickname: (address: string) => {
-			update((nicknames) => {
-				const updated = { ...nicknames };
-				delete updated[address];
-				if (browser) {
-					localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-				}
-				return updated;
-			});
-		},
+		removeNickname: remove,
 		reset: () => {
 			set({});
-			if (browser) {
-				localStorage.removeItem(STORAGE_KEY);
-			}
+			saved.clear();
 		}
 	};
 }

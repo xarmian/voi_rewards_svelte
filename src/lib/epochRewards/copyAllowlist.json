@@ -296,14 +296,22 @@
 			"import { blockRewardWeeks, chosenWeek } from '$lib/epochRewards/client';",
 			"const week = $derived(chosenWeek(weeks, page.url.searchParams.get('epoch')));",
 			"const proposers = createProposerWeek(() => week.epoch);",
-			"function choose(epoch: string) {",
-			"url.searchParams.set('epoch', epoch);",
+			"onchange={(event) => go({ epoch: event.currentTarget.value })}",
+			"link.download = proposersCSVFilename(week.epoch);",
 			"value={String(week.epoch)}",
 			"{#each weeks as option (option.epoch)}",
 			"<option value={String(option.epoch)}",
 			"Epoch {week.epoch}, {week.label} (UTC).",
-			"{#if week.weeklyRewards}Weekly rewards were also paid for this week and are not included.{/if}",
-			"The accounts that earned the most VOI in real-time block rewards in a week, up to {PROPOSER_LIMIT}."
+			"{#if week.weeklyRewards}Weekly rewards were also paid for this week and are not included.{/if}"
+		]
+	},
+	"src/lib/network/proposerView.ts": {
+		"tag": "realtime",
+		"lines": [
+			"change: { epoch: string } | { show: ProposerFilter } | { page: number }",
+			"if ('epoch' in change) params.set('epoch', change.epoch);",
+			"export function proposersCSVFilename(epoch: number): string {",
+			"return `block-proposers-epoch-${epoch}.csv`;"
 		]
 	},
 	"src/lib/network/proposers.svelte.ts": {

@@ -1,32 +1,28 @@
 import { writable } from 'svelte/store';
-import { browser } from '$app/environment';
+import { savedJson } from '$lib/stores/savedJson';
+
+const STORAGE_KEY = 'favoriteWallets';
+
+const saved = savedJson(STORAGE_KEY, (value): string[] =>
+	Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+);
 
 function createFavoritesStore() {
-	// Initialize from localStorage if available
-	const initialFavorites = browser
-		? JSON.parse(localStorage.getItem('favoriteWallets') || '[]')
-		: [];
-
-	const { subscribe, set, update } = writable<string[]>(initialFavorites);
+	const { subscribe, set, update } = writable<string[]>(saved.read());
 
 	return {
 		subscribe,
 		toggle: (walletId: string) =>
-			update((favorites) => {
-				const newFavorites = favorites.includes(walletId)
-					? favorites.filter((id) => id !== walletId)
-					: [...favorites, walletId];
-
-				if (browser) {
-					localStorage.setItem('favoriteWallets', JSON.stringify(newFavorites));
-				}
-				return newFavorites;
+			update((favourites) => {
+				const next = favourites.includes(walletId)
+					? favourites.filter((id) => id !== walletId)
+					: [...favourites, walletId];
+				saved.write(next);
+				return next;
 			}),
 		reset: () => {
 			set([]);
-			if (browser) {
-				localStorage.removeItem('favoriteWallets');
-			}
+			saved.clear();
 		}
 	};
 }

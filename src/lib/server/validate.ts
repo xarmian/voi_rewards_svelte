@@ -86,7 +86,7 @@ const mimirSchemas: Record<string, Record<string, ParamParser>> = {
 	get_block_rewards_proposer_weekly: {
 		// Block rewards started in the week of epoch 104; the reward schedule has 1042 epochs.
 		p_epoch: (value) => parseInteger(value, 104, 1042),
-		p_limit: (value) => parseInteger(value, 1, 100)
+		p_limit: (value) => parseInteger(value, 1, 500)
 	}
 };
 

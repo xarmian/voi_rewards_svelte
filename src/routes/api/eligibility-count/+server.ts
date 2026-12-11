@@ -9,6 +9,8 @@ import { CACHE_TTL, publicCache } from '$lib/server/httpCache';
 import type { RequestHandler } from './$types';
 
 const CACHE_DURATION = 10 * 60 * 1000;
+// The count labels individual accounts, so a failing recount may not serve an old one for long.
+const MAX_AGE = 60 * 60 * 1000;
 let cached: EligibilityCount | null = null;
 let lastFetched = 0;
 let pending: Promise<EligibilityCount> | null = null;
@@ -29,7 +31,7 @@ export const GET: RequestHandler = async () => {
 		}
 	} catch (error) {
 		console.error('Error counting reward eligibility:', error);
-		if (!cached) {
+		if (!cached || Date.now() - lastFetched >= MAX_AGE) {
 			return json(
 				{ error: 'Eligibility count unavailable' },
 				{ status: 502, headers: { 'Cache-Control': 'no-store' } }
