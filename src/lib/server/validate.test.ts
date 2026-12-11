@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
-import { validateMimirParams, validateTokenIdList } from './validate';
+import {
+	validateMimirParams,
+	validateTokenIdList,
+	validateTokenInfoTokenId,
+	validateTradingPairId
+} from './validate';
 const A = 'A'.repeat(58);
 const base = `action=get_arc200_transfers&p_user=${A}&p_limit=100&p_offset=0`;
 const validate = (query: string) => validateMimirParams(new URLSearchParams(query));
@@ -277,3 +282,37 @@ it('deduplicates before enforcing the 100 id limit', () => {
 	expect(entries).toHaveLength(101);
 	expect(validateTokenIdList(entries.join(','))).toEqual({ ids });
 });
+it.each([null, ''])('treats %j as no token-info id filter', (value) => {
+	expect(validateTokenInfoTokenId(value)).toEqual({ tokenId: null });
+});
+it('accepts VOI and any non-negative safe token-info id', () => {
+	expect(validateTokenInfoTokenId('0')).toEqual({ tokenId: 0 });
+	expect(validateTokenInfoTokenId('123')).toEqual({ tokenId: 123 });
+	expect(validateTokenInfoTokenId(String(Number.MAX_SAFE_INTEGER))).toEqual({
+		tokenId: Number.MAX_SAFE_INTEGER
+	});
+});
+it.each(['abc', '-1', '1.5', '9007199254740992', ' 1', '1 ', '+1'])(
+	'rejects invalid token-info id %j',
+	(value) => {
+		expect(validateTokenInfoTokenId(value)).toEqual({
+			error: 'tokenId must be a non-negative safe integer'
+		});
+	}
+);
+it.each([null, 'null'])('treats %j as the default price-history', (value) => {
+	expect(validateTradingPairId(value)).toEqual({ tradingPairId: null });
+});
+it('accepts a price-history id within the database integer range', () => {
+	expect(validateTradingPairId('0')).toEqual({ tradingPairId: '0' });
+	expect(validateTradingPairId('22')).toEqual({ tradingPairId: '22' });
+	expect(validateTradingPairId('2147483647')).toEqual({ tradingPairId: '2147483647' });
+});
+it.each(['abc', '', '-1', '1.5', '2147483648', '9007199254740992', ' 1', '1 '])(
+	'rejects invalid price-history id %j',
+	(value) => {
+		expect(validateTradingPairId(value)).toEqual({
+			error: 'trading_pair_id must be an integer between 0 and 2147483647'
+		});
+	}
+);

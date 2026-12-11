@@ -182,6 +182,28 @@ export function validateTokenIdList(value: string | null): { ids: number[] } | {
 	return { ids };
 }
 
+export function validateTokenInfoTokenId(
+	value: string | null
+): { tokenId: number | null } | { error: string } {
+	// An absent or empty tokenId falls back to the symbol lookup, as before validation existed.
+	if (value === null || value === '') return { tokenId: null };
+	const tokenId = parseInteger(value, 0);
+	if (tokenId === null) return { error: 'tokenId must be a non-negative safe integer' };
+	return { tokenId };
+}
+
+// get_price_history takes an integer, so keep the id within the PostgreSQL int4 range.
+export function validateTradingPairId(
+	value: string | null
+): { tradingPairId: string | null } | { error: string } {
+	if (value === null || value === 'null') return { tradingPairId: null };
+	const tradingPairId = parseInteger(value, 0, 2_147_483_647);
+	if (tradingPairId === null) {
+		return { error: 'trading_pair_id must be an integer between 0 and 2147483647' };
+	}
+	return { tradingPairId: String(tradingPairId) };
+}
+
 export function validateTokenPairFilters(params: URLSearchParams): string | null {
 	const tokenId = params.get('tokenId');
 	// An empty tokenId is ignored by the handler, as before validation existed.
