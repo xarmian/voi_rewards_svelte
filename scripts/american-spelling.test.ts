@@ -38,6 +38,7 @@ const BRITISH = new RegExp(
 		'grey(?:s|ed|ish)?',
 		'(?:fulfil|enrol)(?:s|ment)?',
 		'practis(?:e|es|ed|ing)',
+		'mould(?:s|ed|ing|y)?',
 		'whilst|amongst|learnt|spelt|ageing|aluminium|sceptical'
 	].join('|')})\\b`,
 	'gi'
@@ -64,7 +65,7 @@ function scriptText(source: string): Piece[] {
 }
 
 function svelteText(source: string): Piece[] {
-	const { css: _css, ...ast } = parse(source, { modern: true });
+	const { fragment, instance, module } = parse(source, { modern: true });
 	const pieces: Piece[] = [];
 	const add = (text: string, start: number) =>
 		pieces.push({ text, line: source.slice(0, start).split('\n').length });
@@ -80,7 +81,7 @@ function svelteText(source: string): Piece[] {
 			if (key !== 'leadingComments' && key !== 'trailingComments') visit(child);
 		}
 	};
-	visit(ast);
+	visit([fragment, instance, module]);
 	return pieces;
 }
 
@@ -96,7 +97,10 @@ function britishSpellings(file: string, source: string): string[] {
 	return visibleText(file, source)
 		.filter(({ text }) => !ALLOWED_VALUES.has(text))
 		.flatMap(({ text, line }) =>
-			Array.from(text.matchAll(BRITISH), ([word]) => `${file}:${line} ${word}`)
+			Array.from(text.matchAll(BRITISH), ({ 0: word, index }) => {
+				const above = text.slice(0, index).split('\n').length - 1;
+				return `${file}:${line + above} ${word}`;
+			})
 		);
 }
 
@@ -145,7 +149,7 @@ describe('American spelling', () => {
 // A guard that cannot fail proves nothing: these feed it text that must and must not be caught.
 describe('the spelling guard', () => {
 	it.each([
-		['a.svelte', '<p>Pick a\n colour</p>', 'a.svelte:1 colour'],
+		['a.svelte', '<p>Pick a\n colour</p>', 'a.svelte:2 colour'],
 		['a.svelte', '<Button label="Favourites only" />', 'a.svelte:1 Favourites'],
 		['a.svelte', "<p>{ok ? 'Cancelled' : ''}</p>", 'a.svelte:1 Cancelled'],
 		[
