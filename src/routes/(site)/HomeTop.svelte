@@ -4,9 +4,11 @@
 	import { StatTile } from '$lib/ds/StatTile';
 	import { comma, MISSING } from '$lib/ds/format';
 	import HomeRealtimeApr from './HomeRealtimeApr.svelte';
-	import { onlineStakeTile, priceTile } from '$lib/home/headline';
+	import { eligibleCountDetail, onlineStakeTile, priceTile } from '$lib/home/headline';
+	import { createEligibilitySource } from '$lib/network/eligibilitySource.svelte';
 	import type { DashboardData } from '$lib/server/home';
 	let { data }: { data: DashboardData } = $props();
+	const eligibility = createEligibilitySource();
 	const retry = () => {
 		void invalidateAll();
 	};
@@ -36,9 +38,19 @@
 	<HomeRealtimeApr />
 	<div class="grid min-w-0 md:col-span-1 lg:col-span-3">
 		{#await data.onlineStake}
-			<StatTile label="Online stake" icon="ϟ" {...onlineStakeTile()} onretry={retry} />
+			<StatTile
+				label="Online stake"
+				icon="ϟ"
+				{...onlineStakeTile(undefined, eligibility.source)}
+				onretry={retry}
+			/>
 		{:then stake}
-			<StatTile label="Online stake" icon="ϟ" {...onlineStakeTile(stake)} onretry={retry} />
+			<StatTile
+				label="Online stake"
+				icon="ϟ"
+				{...onlineStakeTile(stake, eligibility.source)}
+				onretry={retry}
+			/>
 		{/await}
 	</div>
 	<div class="grid min-w-0 md:col-span-1 lg:col-span-3">
@@ -49,8 +61,8 @@
 				label="Online accounts"
 				icon="♙"
 				value={count.state === 'error' ? MISSING : comma(count.value)}
-				detail="Accounts online now"
-				href="/analytics"
+				detail={eligibleCountDetail(eligibility.source)}
+				href="/analytics/proposers"
 				state={count.state}
 				onretry={retry}
 				asOf={count.state === 'stale' ? count.asOf : undefined}

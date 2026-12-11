@@ -51,7 +51,7 @@
 				: MISSING}
 		detail={apr.kind === 'paused'
 			? 'Until the fee sink is refilled'
-			: `Estimated from the last 30 days, for eligible accounts, ${BALANCE_RANGE}`}
+			: `Estimated from the last 7 days, for eligible accounts, ${BALANCE_RANGE}`}
 		href={apr.kind === 'error' ? undefined : '/calculator'}
 		state={apr.kind === 'loading'
 			? 'loading'

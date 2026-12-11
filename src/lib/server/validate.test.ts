@@ -93,7 +93,7 @@ const blockRewards = `action=get_block_rewards&p_address=${A}&p_before_round=${M
 const blockRewardsDaily = `action=get_block_rewards_daily&p_address=${A}&p_days=90`;
 const networkDaily = 'action=get_block_rewards_network_daily&p_days=31';
 const networkWeekly = 'action=get_block_rewards_network_weekly&p_weeks=104';
-const proposerWeekly = 'action=get_block_rewards_proposer_weekly&p_epoch=1042&p_limit=100';
+const proposerWeekly = 'action=get_block_rewards_proposer_weekly&p_epoch=1042&p_limit=500';
 it('accepts block reward pages, including the first-page safe-integer cursor', () => {
 	expect(validate(blockRewards)).toEqual({
 		action: 'get_block_rewards',
@@ -126,10 +126,10 @@ it('accepts network and proposer weekly block reward totals at their bounds', ()
 		});
 	expect(validate(proposerWeekly)).toEqual({
 		action: 'get_block_rewards_proposer_weekly',
-		params: { p_epoch: 1042, p_limit: 100 }
+		params: { p_epoch: 1042, p_limit: 500 }
 	});
 	expect(
-		validate(proposerWeekly.replace('p_epoch=1042', 'p_epoch=104').replace('=100', '=1'))
+		validate(proposerWeekly.replace('p_epoch=1042', 'p_epoch=104').replace('=500', '=1'))
 	).toEqual({
 		action: 'get_block_rewards_proposer_weekly',
 		params: { p_epoch: 104, p_limit: 1 }
@@ -163,10 +163,10 @@ it.each([
 	proposerWeekly.replace('p_epoch=1042', 'p_epoch=1043'),
 	proposerWeekly.replace('p_epoch=1042', 'p_epoch=103'),
 	proposerWeekly.replace('p_epoch=1042', 'p_epoch=latest'),
-	proposerWeekly.replace('p_limit=100', 'p_limit=101'),
-	proposerWeekly.replace('p_limit=100', 'p_limit=0'),
+	proposerWeekly.replace('p_limit=500', 'p_limit=501'),
+	proposerWeekly.replace('p_limit=500', 'p_limit=0'),
 	proposerWeekly.replace('&p_epoch=1042', ''),
-	proposerWeekly.replace('&p_limit=100', ''),
+	proposerWeekly.replace('&p_limit=500', ''),
 	proposerWeekly + '&p_weeks=1'
 ])('rejects invalid block reward query %s', (query) => {
 	expect(validate(query)).toHaveProperty('error');

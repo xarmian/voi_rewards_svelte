@@ -8,12 +8,13 @@ import {
 import { parseWalletIdentity } from '$lib/wallet/identity';
 import { createReadSource, type Source } from '$lib/wallet/read';
 
-export const PROPOSER_LIMIT = 50;
+/** The most rows one read can return; more than the number of accounts online. */
+export const PROPOSER_LIMIT = 500;
 
 const LOADING: Source<ProposerBlockRewardWeek[]> = { state: 'loading' };
 
 /**
- * The chosen week's top block proposers, and their enVoi names once found. The read is keyed by
+ * The chosen week's block proposers, and their enVoi names once found. The read is keyed by
  * epoch, so rows for an earlier choice are never returned under a later one.
  */
 export function createProposerWeek(

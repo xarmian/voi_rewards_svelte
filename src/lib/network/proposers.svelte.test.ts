@@ -75,7 +75,7 @@ it('never shows an earlier week’s rows under a later choice', async () => {
 		[110, PROPOSER_LIMIT, false],
 		[109, PROPOSER_LIMIT, false]
 	]);
-	expect(PROPOSER_LIMIT).toBe(50);
+	expect(PROPOSER_LIMIT).toBe(500);
 });
 
 it('drops a late failure of an earlier week', async () => {

@@ -12,7 +12,10 @@ const count = {
 	online: 166,
 	eligible: 68,
 	inBand: 128,
-	eligibleInBand: 63
+	eligibleInBand: 63,
+	onlineStake: 507_200_000_000_000,
+	eligibleStake: 305_400_000_000_000,
+	eligibleAddresses: ['A', 'B']
 };
 
 async function load() {
@@ -34,7 +37,7 @@ describe('/api/eligibility-count', () => {
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual(count);
 		expect(response.headers.get('Cache-Control')).toBe(
-			'public, max-age=0, s-maxage=3600, stale-while-revalidate=3600'
+			'public, max-age=0, s-maxage=600, stale-while-revalidate=600'
 		);
 	});
 
@@ -97,7 +100,7 @@ describe('/api/eligibility-count', () => {
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual(count);
 		expect(response.headers.get('Cache-Control')).toBe(
-			'public, max-age=0, s-maxage=3600, stale-while-revalidate=3600'
+			'public, max-age=0, s-maxage=600, stale-while-revalidate=600'
 		);
 		expect(log).toHaveBeenCalledWith(expect.any(String), error);
 		await GET({} as never);

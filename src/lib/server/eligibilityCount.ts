@@ -3,6 +3,7 @@ import {
 	BLOCK_REWARD_MAX_MICROVOI,
 	BLOCK_REWARD_MIN_MICROVOI
 } from '$lib/rewards/blockRewardConstants';
+import { blockRewardStatus } from '$lib/rewards/blockRewardStatus';
 import { algodClient, algodIndexer } from '$lib/utils/algod';
 import { UPSTREAM_TIMEOUT_MS, withDeadline } from './fetchWithTimeout';
 
@@ -12,12 +13,21 @@ export type EligibilityCount = {
 	asOf: string;
 	round: number;
 	online: number;
+	/** Online accounts with the incentive flag, whatever their balance or keys. */
 	eligible: number;
 	inBand: number;
+	/** Accounts registered for block rewards now; the figures below cover the same accounts. */
 	eligibleInBand: number;
+	/** Balances of every online account, in micro-VOI. */
+	onlineStake: number;
+	eligibleStake: number;
+	eligibleAddresses: string[];
 };
 
-type Account = Pick<modelsv2.Account, 'amount' | 'round' | 'status' | 'incentiveEligible'>;
+type Account = Pick<
+	modelsv2.Account,
+	'amount' | 'round' | 'status' | 'incentiveEligible' | 'participation'
+>;
 type AccountSearch = {
 	onlineOnly(value: boolean): AccountSearch;
 	exclude(value: string): AccountSearch;
@@ -96,8 +106,13 @@ export async function countEligibility({
 		online: 0,
 		eligible: 0,
 		inBand: 0,
-		eligibleInBand: 0
+		eligibleInBand: 0,
+		onlineStake: 0,
+		eligibleStake: 0,
+		eligibleAddresses: []
 	};
+	let onlineStake = 0n;
+	let eligibleStake = 0n;
 	const min = BigInt(BLOCK_REWARD_MIN_MICROVOI);
 	const max = BigInt(BLOCK_REWARD_MAX_MICROVOI);
 	let cursor = 0;
@@ -124,17 +139,22 @@ export async function countEligibility({
 			count.round = Math.max(count.round, Number(account.round));
 			if (account.status !== 'Online') continue;
 			count.online++;
-			const eligible = account.incentiveEligible === true;
-			if (eligible) count.eligible++;
+			if (account.incentiveEligible === true) count.eligible++;
 			const amount = BigInt(account.amount);
-			if (amount >= min && amount <= max) {
-				count.inBand++;
-				if (eligible) count.eligibleInBand++;
+			onlineStake += amount;
+			if (amount >= min && amount <= max) count.inBand++;
+			if (blockRewardStatus(account, { contract: null }).registered) {
+				count.eligibleInBand++;
+				eligibleStake += amount;
+				count.eligibleAddresses.push(address);
 			}
 		}
 	}
 	await Promise.all(Array.from({ length: Math.min(12, addresses.length) }, () => worker()));
 	signal.throwIfAborted();
+	count.onlineStake = Number(onlineStake);
+	count.eligibleStake = Number(eligibleStake);
+	count.eligibleAddresses.sort();
 	count.asOf = new Date().toISOString();
 	return count;
 }

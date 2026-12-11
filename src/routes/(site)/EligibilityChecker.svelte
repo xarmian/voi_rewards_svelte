@@ -8,13 +8,14 @@
 	import { BlockRewardStatusPill } from '$lib/ds/BlockRewardStatusPill';
 	import { comma, shortAddr } from '$lib/ds/format';
 	import { BALANCE_RANGE, BALANCE_RULE } from '$lib/rewards/transition';
+	import { loadEligibility, type Eligibility } from '$lib/network/eligibility';
 	import { checkEligibility, type EligibilityCheck } from '$lib/wallet/eligibilityCheck';
 
 	let address = $state('');
 	let checkState = $state<'idle' | 'loading' | 'error' | 'result'>('idle');
 	let invalid = $state(false);
 	let result = $state.raw<EligibilityCheck | null>(null);
-	let eligibilityCount = $state<{ eligibleInBand: number; inBand: number } | null>(null);
+	let eligibilityCount = $state.raw<Eligibility | null>(null);
 	let generation = 0;
 	const title = 'Is your account earning real-time rewards?';
 
@@ -53,9 +54,9 @@
 	});
 
 	onMount(() => {
-		void fetch('/api/eligibility-count')
-			.then(async (response) => {
-				if (response.ok) eligibilityCount = await response.json();
+		void loadEligibility()
+			.then((loaded) => {
+				eligibilityCount = loaded;
 			})
 			.catch(() => {
 				// The progress figure is optional; keep the checker usable if it is unavailable.

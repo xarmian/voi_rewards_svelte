@@ -16,9 +16,8 @@ test('the home APR uses the qualified estimate, calculator link, and stale times
 	const html = draw({ kind: 'ready', apr: 7.315, asOf: Date.now() - 60000, stale: true });
 	expect(html).toContain('Real-time APR');
 	expect(html).toContain('7.32%');
-	expect(html).toContain(
-		`Estimated from the last 30 days, for eligible accounts, ${BALANCE_RANGE}`
-	);
+	expect(html).toContain(`Estimated from the last 7 days, for eligible accounts, ${BALANCE_RANGE}`);
+	expect(html).not.toContain('30 days');
 	expect(html).toContain('href="/calculator"');
 	expect(html).toContain('as of');
 });

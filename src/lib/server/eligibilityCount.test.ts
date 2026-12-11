@@ -8,7 +8,13 @@ import { UPSTREAM_TIMEOUT_MS } from './fetchWithTimeout';
 
 const MIN = BigInt(BLOCK_REWARD_MIN_MICROVOI);
 const MAX = BigInt(BLOCK_REWARD_MAX_MICROVOI);
-const online = { status: 'Online', amount: MIN, round: 10n, incentiveEligible: true };
+const online = {
+	status: 'Online',
+	amount: MIN,
+	round: 10n,
+	incentiveEligible: true,
+	participation: { voteLastValid: 100n }
+};
 
 function indexerPages(pages: { accounts: { address: string }[]; nextToken?: string }[]) {
 	const query = {
@@ -145,6 +151,45 @@ describe('countEligibility', () => {
 			eligibleInBand: 2,
 			round: 99
 		});
+	});
+
+	it('sums stake and lists, in order, only accounts that pass every reward rule', async () => {
+		const accounts: Record<string, unknown> = {
+			delta: online,
+			alpha: { ...online, amount: MAX },
+			charlie: { ...online, round: 100n },
+			expired: { ...online, round: 101n },
+			keyless: { ...online, participation: undefined },
+			below: { ...online, amount: MIN - 1n },
+			above: { ...online, amount: MAX + 1n },
+			unregistered: { ...online, incentiveEligible: false },
+			offline: { ...online, status: 'Offline' }
+		};
+		const indexer = indexerPages([
+			{ accounts: Object.keys(accounts).map((address) => ({ address })) }
+		]);
+		const algod = algodReads(vi.fn(async (address: string) => accounts[address]));
+		expect(await countEligibility({ indexer, algod })).toMatchObject({
+			online: 8,
+			eligible: 7,
+			inBand: 6,
+			eligibleInBand: 3,
+			onlineStake: Number(MIN * 6n + MAX * 2n),
+			eligibleStake: Number(MIN * 2n + MAX),
+			eligibleAddresses: ['alpha', 'charlie', 'delta']
+		});
+	});
+
+	it('adds stake exactly before converting it', async () => {
+		const large = { ...online, amount: BigInt(Number.MAX_SAFE_INTEGER) };
+		const indexer = indexerPages([{ accounts: addresses(4) }]);
+		const algod = algodReads(
+			vi.fn(async (address: string) => (address === 'account-0' ? large : { ...large, amount: 1n }))
+		);
+		const count = await countEligibility({ indexer, algod });
+		expect(count.onlineStake).toBe(Number(BigInt(Number.MAX_SAFE_INTEGER) + 3n));
+		expect(count.eligibleStake).toBe(0);
+		expect(count.eligibleAddresses).toEqual([]);
 	});
 
 	it('waits 500 ms before retrying a failed read and counts its successful result', async () => {
