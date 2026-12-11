@@ -349,7 +349,7 @@
 							variant={favouritesOnly ? 'primary' : 'soft'}
 							size="sm"
 							aria-pressed={favouritesOnly}
-							onclick={() => (favouritesOnly = !favouritesOnly)}>Favourites only</Button
+							onclick={() => (favouritesOnly = !favouritesOnly)}>Favorites only</Button
 						>
 					{/if}
 					<Button variant="soft" size="sm" onclick={download} disabled={!canDownload}
