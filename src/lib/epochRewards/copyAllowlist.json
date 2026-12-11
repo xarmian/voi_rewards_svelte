@@ -297,6 +297,7 @@
 			"const week = $derived(chosenWeek(weeks, page.url.searchParams.get('epoch')));",
 			"const proposers = createProposerWeek(() => week.epoch);",
 			"onchange={(event) => go({ epoch: event.currentTarget.value })}",
+			"link.download = proposersCSVFilename(week.epoch);",
 			"value={String(week.epoch)}",
 			"{#each weeks as option (option.epoch)}",
 			"<option value={String(option.epoch)}",
