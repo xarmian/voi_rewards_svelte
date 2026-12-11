@@ -101,9 +101,8 @@ it('resets memory and storage even when removing throws', async () => {
 it('does not look up an inherited object property', async () => {
 	const { storage } = memory({ [KEY]: JSON.stringify({ A: 'alpha' }) });
 	const { nicknames, nicknameOf } = await load(storage);
-	expect(nicknames.getNickname('A')).toBe('alpha');
-	expect(nicknames.getNickname('toString')).toBeUndefined();
-	expect(nicknames.getNickname('constructor')).toBeUndefined();
-	expect(nicknameOf(get(nicknames), 'toString')).toBeUndefined();
-	expect(nicknameOf(get(nicknames), 'A')).toBe('alpha');
+	const saved = get(nicknames);
+	expect(nicknameOf(saved, 'A')).toBe('alpha');
+	expect(nicknameOf(saved, 'toString')).toBeUndefined();
+	expect(nicknameOf(saved, 'constructor')).toBeUndefined();
 });

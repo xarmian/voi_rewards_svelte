@@ -1,48 +1,14 @@
 import { writable } from 'svelte/store';
-import { browser } from '$app/environment';
+import { savedJson } from '$lib/stores/savedJson';
 
 const STORAGE_KEY = 'favoriteWallets';
 
-function storage(): Storage | undefined {
-	try {
-		if (!browser && typeof localStorage === 'undefined') return undefined;
-		return globalThis.localStorage;
-	} catch {
-		return undefined;
-	}
-}
-
-function read(): string[] {
-	try {
-		const saved = storage()?.getItem(STORAGE_KEY);
-		if (!saved) return [];
-		const parsed: unknown = JSON.parse(saved);
-		return Array.isArray(parsed)
-			? parsed.filter((value): value is string => typeof value === 'string')
-			: [];
-	} catch {
-		return [];
-	}
-}
-
-function write(favourites: string[]) {
-	try {
-		storage()?.setItem(STORAGE_KEY, JSON.stringify(favourites));
-	} catch {
-		// A blocked or full store still keeps the in-memory value.
-	}
-}
-
-function clear() {
-	try {
-		storage()?.removeItem(STORAGE_KEY);
-	} catch {
-		// The in-memory reset has already happened.
-	}
-}
+const saved = savedJson(STORAGE_KEY, (value): string[] =>
+	Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+);
 
 function createFavoritesStore() {
-	const { subscribe, set, update } = writable<string[]>(read());
+	const { subscribe, set, update } = writable<string[]>(saved.read());
 
 	return {
 		subscribe,
@@ -51,12 +17,12 @@ function createFavoritesStore() {
 				const next = favourites.includes(walletId)
 					? favourites.filter((id) => id !== walletId)
 					: [...favourites, walletId];
-				write(next);
+				saved.write(next);
 				return next;
 			}),
 		reset: () => {
 			set([]);
-			clear();
+			saved.clear();
 		}
 	};
 }

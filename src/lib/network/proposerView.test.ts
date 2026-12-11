@@ -9,7 +9,9 @@ import {
 	pageText,
 	proposersUrl,
 	rankProposers,
-	tableState
+	tableState,
+	type ProposerChoices,
+	type ProposerFilter
 } from './proposerView';
 
 const rows = (count: number): ProposerBlockRewardWeek[] =>
@@ -95,8 +97,15 @@ describe('paging', () => {
 describe('eligibility filter', () => {
 	const ranked = rankProposers(rows(4));
 	const eligible = new Set(['P2', 'P4']);
-	const ranks = (filter: Parameters<typeof filterProposers>[1], set?: Set<string>) =>
-		filterProposers(ranked, filter, set).map((row) => row.rank);
+	const choices = (filter: ProposerFilter, set?: Set<string>): ProposerChoices => ({
+		filter,
+		eligible: set,
+		favouritesOnly: false,
+		favourites: [],
+		query: ''
+	});
+	const ranks = (filter: ProposerFilter, set?: Set<string>) =>
+		filterProposers(ranked, choices(filter, set)).map((row) => row.rank);
 
 	it('keeps each account at its rank in the whole list', () => {
 		expect(ranks('all', eligible)).toEqual([1, 2, 3, 4]);

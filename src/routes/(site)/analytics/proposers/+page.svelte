@@ -56,7 +56,15 @@
 	const listState = $derived(tableState(show, source.state, eligibility.source.state));
 	const current = $derived(
 		pageOf(
-			listState === 'ready' || listState === 'stale' ? filterProposers(rows, show, eligible) : [],
+			listState === 'ready' || listState === 'stale'
+				? filterProposers(rows, {
+						filter: show,
+						eligible,
+						favouritesOnly: false,
+						favourites: [],
+						query: ''
+					})
+				: [],
 			chosenPage(page.url.searchParams.get('page'))
 		)
 	);

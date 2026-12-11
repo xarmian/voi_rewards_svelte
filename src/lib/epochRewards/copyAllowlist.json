@@ -309,7 +309,7 @@
 		"lines": [
 			"change: { epoch: string } | { show: ProposerFilter } | { page: number }",
 			"if ('epoch' in change) params.set('epoch', change.epoch);",
-			"export function proposersCSVFilename(epoch: number | string): string {",
+			"export function proposersCSVFilename(epoch: number): string {",
 			"return `block-proposers-epoch-${epoch}.csv`;"
 		]
 	},

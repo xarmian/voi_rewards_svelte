@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { Column } from '$lib/ds/DataTable/types';
 import { sortRows } from '$lib/ds/DataTable/sort';
 import type { ProposerBlockRewardWeek } from '$lib/wallet/blockRewards';
 import {
 	blockShare,
 	filterProposers,
+	proposerSortValue,
 	proposerTotals,
 	proposersCSV,
 	proposersCSVFilename,
 	rankProposers,
 	sortProposers,
 	totalsLabel,
-	type RankedProposer
+	type ProposerChoices,
+	type ProposerSortKey
 } from './proposerView';
 
 const A = 'A'.repeat(58);
@@ -48,91 +49,73 @@ const week = rankProposers([
 	row(D, { blocks: 5, rewardedBlocks: 5, amount: 1_000_000 })
 ]);
 
-const proposerColumns: Record<string, Column<RankedProposer>> = {
-	rank: { key: 'rank', header: 'Rank', priority: 1, sortValue: (r) => r.rank },
-	proposer: {
-		key: 'proposer',
-		header: 'Proposer',
-		priority: 1,
-		sortValue: (r) => r.name ?? r.proposer
-	},
-	blocks: { key: 'blocks', header: 'Blocks', priority: 1, sortValue: (r) => r.blocks },
-	rewardedBlocks: {
-		key: 'rewardedBlocks',
-		header: 'Rewarded',
-		priority: 1,
-		sortValue: (r) => r.rewardedBlocks
-	},
-	amount: { key: 'amount', header: 'VOI', priority: 1, sortValue: (r) => r.amount }
-};
+const choices = (over: Partial<ProposerChoices> = {}): ProposerChoices => ({
+	filter: 'all',
+	eligible: undefined,
+	favouritesOnly: false,
+	favourites: [],
+	query: '',
+	...over
+});
+
+const addresses = (over: Partial<ProposerChoices> = {}) =>
+	filterProposers(week, choices(over)).map((item) => item.proposer);
 
 describe('filtering the proposer list', () => {
 	it('matches part of the address, name or nickname, ignoring case and outer spaces', () => {
-		const addresses = (query: string) =>
-			filterProposers(week, { query }).map((item) => item.proposer);
-		expect(addresses('aaaa')).toEqual([A]);
-		expect(addresses('  BETA.VOI ')).toEqual([B]);
-		expect(addresses('GAMMA node')).toEqual([C]);
-		expect(addresses('')).toEqual([A, B, C, D]);
-		expect(addresses('   ')).toEqual([A, B, C, D]);
+		expect(addresses({ query: 'aaaa' })).toEqual([A]);
+		expect(addresses({ query: '  BETA.VOI ' })).toEqual([B]);
+		expect(addresses({ query: 'GAMMA node' })).toEqual([C]);
+		expect(addresses({ query: '' })).toEqual([A, B, C, D]);
+		expect(addresses({ query: '   ' })).toEqual([A, B, C, D]);
 	});
 	it('keeps each rank from the whole week', () => {
-		expect(filterProposers(week, { query: 'node' }).map((item) => item.rank)).toEqual([1, 3]);
+		expect(filterProposers(week, choices({ query: 'node' })).map((item) => item.rank)).toEqual([
+			1, 3
+		]);
+	});
+	it('leaves the list whole when favourites are present but not chosen', () => {
+		expect(addresses({ favourites: [A, C] })).toEqual([A, B, C, D]);
+		expect(addresses({ favourites: [A, C], favouritesOnly: false })).toEqual([A, B, C, D]);
 	});
 	it('shows only favourites when asked, and repeats the query', () => {
 		const favourites = [A, C];
-		expect(filterProposers(week, { favourites }).map((item) => item.proposer)).toEqual([A, C]);
-		expect(
-			filterProposers(week, { favourites, favouritesOnly: true }).map((item) => item.proposer)
-		).toEqual([A, C]);
-		expect(
-			filterProposers(week, { favourites, favouritesOnly: true, query: 'gamma' }).map(
-				(item) => item.proposer
-			)
-		).toEqual([C]);
-		expect(filterProposers(week, { favourites: [] }).map((item) => item.proposer)).toEqual([
-			A,
-			B,
-			C,
-			D
-		]);
-		expect(filterProposers(week, { favourites: [], favouritesOnly: true })).toEqual([]);
+		expect(addresses({ favourites, favouritesOnly: true })).toEqual([A, C]);
+		expect(addresses({ favourites, favouritesOnly: true, query: 'gamma' })).toEqual([C]);
+		expect(addresses({ favourites: [], favouritesOnly: true })).toEqual([]);
 	});
 	it('combines eligibility, favourites and the query', () => {
 		const eligible = new Set([A, C, D]);
-		const options = { filter: 'eligible' as const, eligible, favourites: [A, C], query: 'a' };
-		expect(filterProposers(week, options).map((item) => item.proposer)).toEqual([A, C]);
+		expect(
+			addresses({
+				filter: 'eligible',
+				eligible,
+				favourites: [A, C],
+				favouritesOnly: true,
+				query: 'a'
+			})
+		).toEqual([A, C]);
 	});
 	it('never returns rows for an eligibility filter while eligibility is unknown', () => {
-		expect(filterProposers(week, { filter: 'eligible', query: 'alpha' })).toEqual([]);
-		expect(filterProposers(week, { filter: 'ineligible', favourites: [A] })).toEqual([]);
-		expect(filterProposers(week, { filter: 'all', query: 'alpha' })).toHaveLength(1);
-	});
-	it('keeps the earlier positional call', () => {
-		const eligible = new Set([B, D]);
-		expect(filterProposers(week, 'eligible', eligible).map((item) => item.proposer)).toEqual([
-			B,
-			D
-		]);
-		expect(filterProposers(week, 'ineligible', eligible).map((item) => item.proposer)).toEqual([
-			A,
-			C
-		]);
+		expect(addresses({ filter: 'eligible', query: 'alpha' })).toEqual([]);
+		expect(addresses({ filter: 'ineligible', favourites: [A], favouritesOnly: true })).toEqual([]);
+		expect(addresses({ filter: 'all', query: 'alpha' })).toHaveLength(1);
 	});
 });
 
 describe('sorting the proposer list', () => {
-	it.each(['rank', 'proposer', 'blocks', 'rewardedBlocks', 'amount'])(
-		'sorts by %s like DataTable in both directions',
-		(key) => {
-			for (const dir of ['asc', 'desc'] as const) {
-				expect(sortProposers(week, { key, dir })).toEqual(
-					sortRows(week, proposerColumns[key], dir)
-				);
-			}
+	const keys: ProposerSortKey[] = ['rank', 'proposer', 'blocks', 'rewardedBlocks', 'amount'];
+
+	it.each(keys)('sorts by %s like DataTable in both directions', (key) => {
+		for (const dir of ['asc', 'desc'] as const) {
+			expect(sortProposers(week, { key, dir })).toEqual(
+				sortRows(week, { key, header: key, priority: 1, sortValue: proposerSortValue[key] }, dir)
+			);
 		}
-	);
-	it('orders the proposer by its name, with the address as the fallback', () => {
+	});
+	it('names the proposer column by its name, with the address as the fallback', () => {
+		expect(proposerSortValue.proposer(week[0])).toBe('alpha.voi');
+		expect(proposerSortValue.proposer(week[3])).toBe(D);
 		expect(sortProposers(week, { key: 'proposer', dir: 'asc' }).map((r) => r.proposer)).toEqual([
 			A,
 			B,
@@ -149,8 +132,11 @@ describe('sorting the proposer list', () => {
 			1, 2, 3
 		]);
 	});
-	it('leaves the list in rank order without a sort', () => {
-		expect(sortProposers(week, null).map((r) => r.rank)).toEqual([1, 2, 3, 4]);
+	it('keeps the given order without a sort or with a key that is not sortable', () => {
+		const shuffled = [week[2], week[0], week[3], week[1]];
+		expect(sortProposers(shuffled, undefined)).toEqual(shuffled);
+		expect(sortProposers(shuffled, { key: 'nope', dir: 'asc' })).toEqual(shuffled);
+		expect(sortProposers(shuffled, { key: 'constructor', dir: 'desc' })).toEqual(shuffled);
 	});
 	it('does not change any rank', () => {
 		expect(sortProposers(week, { key: 'amount', dir: 'asc' }).map((r) => r.rank)).toEqual([
@@ -170,7 +156,7 @@ describe('totals', () => {
 				})
 			)
 		);
-		const totals = proposerTotals(filterProposers(many, { query: 'P' }));
+		const totals = proposerTotals(filterProposers(many, choices({ query: 'P' })));
 		expect(totals).toEqual({
 			accounts: 112,
 			blocks: (112 * 113) / 2,
@@ -181,25 +167,23 @@ describe('totals', () => {
 	it('is null for no rows and labels one or many accounts', () => {
 		expect(proposerTotals([])).toBeNull();
 		const one = proposerTotals(rankProposers([row(A)]))!;
-		expect(totalsLabel(one)).toBe('Total (1 account)');
-		const many = proposerTotals(rankProposers([row(A), row(B)]))!;
-		expect(totalsLabel(many)).toBe('Total (2 accounts)');
-		const hundred = proposerTotals(rankProposers([row(A)]))!;
-		hundred.accounts = 112;
-		expect(totalsLabel(hundred)).toBe('Total (112 accounts)');
+		expect(totalsLabel(one.accounts)).toBe('Total (1 account)');
+		expect(totalsLabel(2)).toBe('Total (2 accounts)');
+		expect(totalsLabel(112)).toBe('Total (112 accounts)');
+		expect(totalsLabel(1_234)).toBe('Total (1,234 accounts)');
 	});
 });
 
 describe('share of the week', () => {
 	it('is a percentage of every row in the week', () => {
-		expect(blockShare(week[0], week)).toBe(50);
-		expect(blockShare(week[1], week)).toBe(30);
-		expect(blockShare(week[2], week)).toBe(15);
-		expect(blockShare(week[3], week)).toBe(5);
+		expect(blockShare(week[0].blocks, week)).toBe(50);
+		expect(blockShare(week[1].blocks, week)).toBe(30);
+		expect(blockShare(week[2].blocks, week)).toBe(15);
+		expect(blockShare(week[3].blocks, week)).toBe(5);
 	});
 	it('is null when the week has no blocks', () => {
-		expect(blockShare(row(A, { blocks: 0 }), [])).toBeNull();
-		expect(blockShare(row(A, { blocks: 0 }), [row(B, { blocks: 0 })])).toBeNull();
+		expect(blockShare(0, [])).toBeNull();
+		expect(blockShare(0, [row(B, { blocks: 0 })])).toBeNull();
 	});
 });
 
@@ -233,6 +217,6 @@ describe('CSV export', () => {
 	});
 	it('names the file after the week', () => {
 		expect(proposersCSVFilename(110)).toBe('block-proposers-epoch-110.csv');
-		expect(proposersCSVFilename('109')).toBe('block-proposers-epoch-109.csv');
+		expect(proposersCSVFilename(109)).toBe('block-proposers-epoch-109.csv');
 	});
 });
