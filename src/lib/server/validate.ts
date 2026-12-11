@@ -158,6 +158,30 @@ export function validateTokenSearch(value: string | null, parameter: string): st
 	return null;
 }
 
+export function validateTokenIdList(value: string | null): { ids: number[] } | { error: string } {
+	if (value === null || value.trim() === '') {
+		return { error: 'tokenIds parameter is required' };
+	}
+	const ids: number[] = [];
+	const seen = new Set<number>();
+	for (const part of value.split(',')) {
+		const id = parseInteger(part.trim(), 0);
+		if (id === null) {
+			return {
+				error: 'tokenIds must be a comma-separated list of non-negative safe integers'
+			};
+		}
+		if (!seen.has(id)) {
+			seen.add(id);
+			ids.push(id);
+		}
+	}
+	if (ids.length > 100) {
+		return { error: 'tokenIds must contain at most 100 ids' };
+	}
+	return { ids };
+}
+
 export function validateTokenPairFilters(params: URLSearchParams): string | null {
 	const tokenId = params.get('tokenId');
 	// An empty tokenId is ignored by the handler, as before validation existed.

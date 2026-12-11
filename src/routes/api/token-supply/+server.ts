@@ -1,5 +1,6 @@
 import { UPSTREAM_TIMEOUT_MS } from '$lib/server/fetchWithTimeout';
 import { CACHE_TTL, publicCache } from '$lib/server/httpCache';
+import { validateTokenIdList } from '$lib/server/validate';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { mimirClient as supabaseMimirClient } from '$lib/mimir';
 
@@ -12,15 +13,11 @@ export interface TokenSupply {
 
 export const GET: RequestHandler = async ({ url }) => {
 	try {
-		const tokenIds =
-			url.searchParams
-				.get('tokenIds')
-				?.split(',')
-				.map((id) => parseInt(id)) || [];
-
-		if (tokenIds.length === 0) {
-			return json({ error: 'tokenIds parameter is required' }, { status: 400 });
+		const validation = validateTokenIdList(url.searchParams.get('tokenIds'));
+		if ('error' in validation) {
+			return json({ error: validation.error }, { status: 400 });
 		}
+		const tokenIds = validation.ids;
 
 		// Query the arc200_contracts table directly
 		const { data, error } = await supabaseMimirClient
@@ -54,9 +51,6 @@ export const GET: RequestHandler = async ({ url }) => {
 				decimals: token.decimals
 			}))
 			.filter((token) => token.tokenId && token.totalSupply > 0);
-
-		console.log('Requested token IDs:', tokenIds);
-		console.log('Found matching tokens:', tokenSupplies);
 
 		return json(
 			{
