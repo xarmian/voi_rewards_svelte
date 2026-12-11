@@ -114,10 +114,10 @@
 		`Top block proposers, ${show === 'all' ? '' : show === 'eligible' ? 'eligible now, ' : 'not eligible now, '}${week.label}`
 	);
 	const emptyText = $derived(
-		query.trim() || favouritesOnly
-			? 'No proposers match this filter'
-			: show === 'all' || rows.length === 0
-				? 'No block rewards recorded for this week'
+		rows.length === 0
+			? 'No block rewards recorded for this week'
+			: query.trim() || favouritesOnly
+				? 'No proposers match this filter'
 				: show === 'eligible'
 					? 'No proposer in this week is eligible now'
 					: 'Every proposer in this week is eligible now'
