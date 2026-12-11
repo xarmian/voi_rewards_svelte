@@ -72,7 +72,7 @@
 	{#if eligibilityCount}
 		<p class="mt-2 text-sm text-ink-muted">
 			{comma(eligibilityCount.eligibleInBand)} of {comma(eligibilityCount.inBand)} online accounts holding
-			{BALANCE_RANGE} have registered with the 2 VOI incentive fee.
+			{BALANCE_RANGE} have paid the 2 VOI incentive fee and have participation keys that are valid now.
 		</p>
 	{/if}
 	<form

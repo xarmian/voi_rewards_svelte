@@ -107,6 +107,27 @@ describe('/api/eligibility-count', () => {
 		expect(countEligibility).toHaveBeenCalledTimes(3);
 	});
 
+	it('stops serving the previous count an hour after it was read, and recovers', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		countEligibility
+			.mockResolvedValueOnce(count)
+			.mockRejectedValueOnce(new Error('refresh unavailable'))
+			.mockRejectedValueOnce(new Error('refresh unavailable'))
+			.mockResolvedValueOnce(count);
+		const GET = await load();
+		await GET({} as never);
+		await vi.advanceTimersByTimeAsync(60 * 60 * 1000 - 1);
+		expect((await GET({} as never)).status).toBe(200);
+		await vi.advanceTimersByTimeAsync(1);
+		const response = await GET({} as never);
+		expect(response.status).toBe(502);
+		expect(await response.json()).toEqual({ error: 'Eligibility count unavailable' });
+		expect(response.headers.get('Cache-Control')).toBe('no-store');
+		expect((await GET({} as never)).status).toBe(200);
+		expect(countEligibility).toHaveBeenCalledTimes(4);
+	});
+
 	it('aborts a stalled count after 20 seconds, releases pending, and allows another request', async () => {
 		vi.useFakeTimers();
 		vi.spyOn(console, 'error').mockImplementation(() => {});

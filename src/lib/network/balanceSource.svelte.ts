@@ -2,7 +2,10 @@ import { fetchBalance } from './accountBalance';
 
 export type BalanceState = number | 'loading' | 'error';
 
-/** Balances for the rows whose details have been opened, one read per address at a time. */
+/**
+ * Balances for the rows whose details have been opened. Opening a row again while its balance is
+ * loading starts a new read, and only the latest read for an address is kept.
+ */
 export function createBalanceSource(load = fetchBalance) {
 	let values = $state.raw<Record<string, BalanceState>>({});
 	const requests: Record<string, number> = {};

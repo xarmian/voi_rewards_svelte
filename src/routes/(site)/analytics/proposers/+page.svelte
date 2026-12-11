@@ -156,11 +156,20 @@
 		if (show !== 'all' && eligibility.source.state === 'error') eligibility.retry();
 	}
 
-	async function toggleFavourite(row: Row) {
-		favorites.toggle(row.proposer);
+	// A row can leave the filtered list with the control that was used, and keyboard focus with it.
+	async function keepFocus() {
 		await tick();
-		// Under "Favourites only" the row leaves with its star, and keyboard focus with it.
 		if (document.activeElement === document.body) filterRegion?.focus({ preventScroll: true });
+	}
+
+	function toggleFavourite(row: Row) {
+		favorites.toggle(row.proposer);
+		void keepFocus();
+	}
+
+	function nicknameClosed() {
+		editing = null;
+		void keepFocus();
 	}
 
 	function ondetails(row: Row, open: boolean) {
@@ -398,4 +407,4 @@
 	</Card>
 </div>
 
-<NicknameDialog address={editing} onclose={() => (editing = null)} />
+<NicknameDialog address={editing} onclose={nicknameClosed} />
