@@ -29,5 +29,5 @@ export function shareText(share: number | null): string {
 /** The chart summary: window length, total VOI, the in-progress day and what is left out. */
 export function blockRewardSummary(rows: BlockRewardDayRow[]): string {
 	const total = rows.reduce((sum, row) => sum + row.voi, 0);
-	return `Real-time block rewards paid to block proposers, in VOI per UTC day over the last ${rows.length} UTC ${rows.length === 1 ? 'day' : 'days'}, totalling ${comma(total, 2)} VOI. Today (UTC) is still in progress.`;
+	return `Real-time block rewards paid to block proposers, in VOI per UTC day over the last ${rows.length} UTC ${rows.length === 1 ? 'day' : 'days'}, totaling ${comma(total, 2)} VOI. Today (UTC) is still in progress.`;
 }

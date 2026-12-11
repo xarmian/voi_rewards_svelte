@@ -190,7 +190,7 @@
 		data={{
 			columns: ['UTC bucket start', 'Actual transactions', `projected full ${$model.period}`],
 			rows: txRows.map((r) => [r.date, r.actual ?? 'Unavailable', r.projected ?? 'Not projected']),
-			caption: `Actual transaction totals (solid), ${$model.period === 'day' ? 'last 30 days' : 'last 15 weeks'}. A dashed estimate is labelled projected full ${$model.period}; it extrapolates elapsed UTC time and is not an actual total. Weeks start Monday UTC.`
+			caption: `Actual transaction totals (solid), ${$model.period === 'day' ? 'last 30 days' : 'last 15 weeks'}. A dashed estimate is labeled projected full ${$model.period}; it extrapolates elapsed UTC time and is not an actual total. Weeks start Monday UTC.`
 		}}
 		x={timeAxis(txRows)}
 		y={{ domain: domain(txRows.flatMap((r) => [r.actual, r.projected])), format: compact }}

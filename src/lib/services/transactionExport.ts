@@ -990,7 +990,7 @@ export function createExportRun(options: ExportOptions, deps: ExportDependencies
 		} catch (error) {
 			if (cancelled || disposed) {
 				status = 'partial-cancelled';
-				reason = 'Cancelled.';
+				reason = 'Canceled.';
 			} else {
 				status = 'partial-error';
 				const httpStatus = httpDetails(error).status;
@@ -1018,8 +1018,8 @@ export function createExportRun(options: ExportOptions, deps: ExportDependencies
 		cancelled = true;
 		retryEligible = false;
 		status = 'partial-cancelled';
-		reason = 'Cancelled.';
-		controller.abort(new Error('Cancelled.'));
+		reason = 'Canceled.';
+		controller.abort(new Error('Canceled.'));
 	}
 	return {
 		start() {
