@@ -143,7 +143,7 @@ describe('DataTable SSR', () => {
 		assert.match(body, /aria-pressed="false"/);
 		for (const r of rows) {
 			assert.ok(contentText(body).includes(`Actions for ${r.name}`));
-			assert.ok(contentText(body).includes(`Favourite ${r.name}`));
+			assert.ok(contentText(body).includes(`Favorite ${r.name}`));
 		}
 		noNestedControls(body);
 		assert.doesNotMatch(body, /<(?:tr|td)[^>]*(?:role="button"|tabindex="0")/);
@@ -167,7 +167,7 @@ describe('DataTable SSR', () => {
 		});
 		assert.ok(body.indexOf('</tbody>') < body.indexOf('<tfoot'));
 		const foot = body.match(/<tfoot\b[\s\S]*?<\/tfoot>/)?.[0] ?? '';
-		// Favourite plus the leading Proposer column.
+		// Favorite plus the leading Proposer column.
 		assert.match(foot, /<th scope="row" colspan="2"[^>]*>\s*Total \(2\)/);
 		assert.match(foot, /<td[^>]*text-end num[^>]*>11<\/td>/);
 		assert.match(foot, /<td[^>]*hidden md:table-cell[^>]*><\/td>/);

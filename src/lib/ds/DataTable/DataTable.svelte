@@ -207,7 +207,7 @@
 		<thead>
 			<tr>
 				{#if favourite}<th scope="col" class="w-7 {headerClass}"
-						><span class="sr-only">Favourite</span></th
+						><span class="sr-only">Favorite</span></th
 					>{/if}
 				{#each columns as column (column.key)}
 					<th
@@ -278,7 +278,7 @@
 									class="text-accent"
 									onclick={() => favourite?.ontoggle(row)}
 									><span aria-hidden="true">{favourite.pressed(row) ? '★' : '☆'}</span><span
-										class="sr-only">Favourite {name(row)}</span
+										class="sr-only">Favorite {name(row)}</span
 									></button
 								>
 							</td>

@@ -186,7 +186,7 @@ it('ranks the proposers, links each wallet and falls back to the short address',
 				.replace(/\s+/g, ' ')
 				.trim()
 		)
-		.filter((header) => header && header !== 'Favourite' && header !== 'Details');
+		.filter((header) => header && header !== 'Favorite' && header !== 'Details');
 	expect(headers).toEqual([
 		'Rank',
 		'Proposer',
@@ -424,13 +424,13 @@ it('offers a labelled search and a favourites-only filter beside the eligibility
 		/<label[^>]*for="proposer-search"[^>]*>Filter by address, enVoi name or nickname<\/label>/
 	);
 	expect(html).toMatch(/<input[^>]*id="proposer-search"[^>]*type="search"/);
-	const favourite = buttons(html, 'Favourites only')[0];
+	const favourite = buttons(html, 'Favorites only')[0];
 	expect(favourite).toBeDefined();
 	expect(favourite[0]).toContain('aria-pressed="false"');
 	// The star column carries the pressed state for each row.
-	expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>[\s\S]*?Favourite/);
+	expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>[\s\S]*?Favorite/);
 	favorites.reset();
-	expect(show('', many(2), {}, eligible()).html).not.toContain('Favourites only');
+	expect(show('', many(2), {}, eligible()).html).not.toContain('Favorites only');
 });
 
 it('turns the favourites-only filter off when the last favourite is removed', () => {
