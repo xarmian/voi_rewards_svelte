@@ -1,18 +1,23 @@
 import { UPSTREAM_TIMEOUT_MS } from '$lib/server/fetchWithTimeout';
 import { CACHE_TTL, publicCache } from '$lib/server/httpCache';
+import { validateTradingPairId } from '$lib/server/validate';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { supabasePrivateClient } from '$lib/server/supabase';
 
 export const GET: RequestHandler = async ({ url }) => {
 	const period = url.searchParams.get('period') || '24h';
-	const tradingPairId = url.searchParams.get('trading_pair_id');
+	const validation = validateTradingPairId(url.searchParams.get('trading_pair_id'));
+	if ('error' in validation) {
+		return json({ error: validation.error }, { status: 400 });
+	}
+	const tradingPairId = validation.tradingPairId;
 
 	try {
 		const { data, error } = await supabasePrivateClient
 			.rpc('get_price_history', {
 				p_period: period,
-				p_trading_pair_id: tradingPairId === 'null' ? null : tradingPairId
+				p_trading_pair_id: tradingPairId
 			})
 			.abortSignal(AbortSignal.timeout(UPSTREAM_TIMEOUT_MS));
 

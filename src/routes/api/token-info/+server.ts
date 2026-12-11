@@ -1,5 +1,6 @@
 import { UPSTREAM_TIMEOUT_MS } from '$lib/server/fetchWithTimeout';
 import { CACHE_TTL, publicCache } from '$lib/server/httpCache';
+import { validateTokenInfoTokenId } from '$lib/server/validate';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { mimirClient as supabaseMimirClient } from '$lib/mimir';
 import { getTokenEquivalents } from '$lib/tokens/equivalents';
@@ -71,10 +72,14 @@ async function getTokenTotalSupply(
 
 export const GET: RequestHandler = async ({ url }) => {
 	try {
-		const tokenId = url.searchParams.get('tokenId');
+		const validation = validateTokenInfoTokenId(url.searchParams.get('tokenId'));
+		if ('error' in validation) {
+			return json({ error: validation.error }, { status: 400 });
+		}
+		const tokenId = validation.tokenId;
 		const symbol = url.searchParams.get('symbol');
 
-		if (!tokenId && !symbol) {
+		if (tokenId === null && !symbol) {
 			return json({ error: 'tokenId or symbol is required' }, { status: 400 });
 		}
 
@@ -82,8 +87,8 @@ export const GET: RequestHandler = async ({ url }) => {
 		let tokenInfo: TokenInfo;
 		let degraded = false;
 
-		if (tokenId) {
-			targetTokenId = Number(tokenId);
+		if (tokenId !== null) {
+			targetTokenId = tokenId;
 
 			// Handle VOI (token ID 0) specially
 			if (targetTokenId === 0) {
