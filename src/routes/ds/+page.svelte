@@ -285,7 +285,7 @@
 		<section aria-labelledby="ds-gallery-title" class="container-page">
 			<h1 id="ds-gallery-title" class="text-display">Design system</h1>
 			<p class="mt-2 text-lede text-on-hero-muted">
-				Tokens, type, formatting and display primitives. Snapshot data with labelled illustrative
+				Tokens, type, formatting and display primitives. Snapshot data with labeled illustrative
 				health warnings.
 			</p>
 			<span class="mt-4 inline-block rounded-full bg-on-hero-surface px-3 py-1 text-micro">
@@ -347,7 +347,7 @@
 							{state}
 							{asOf}
 							onretry={retry}
-							detail="Annualised estimate"
+							detail="Annualized estimate"
 							trend={aprHistory}
 							href="/ds"
 						/>
@@ -469,7 +469,7 @@
 						{#each sizes as size (size)}{#each tones as tone (tone)}<HealthItem
 									{tone}
 									title="{statusLabels[tone]} · {size}"
-									detail="Hero detail colour"
+									detail="Hero detail color"
 									{size}
 									onHero
 								/>{/each}{/each}
@@ -668,7 +668,7 @@
 		</section>
 
 		<section class="rounded-card bg-surface p-card shadow-card">
-			<h2 class="text-h2">Colour</h2>
+			<h2 class="text-h2">Color</h2>
 			<ul class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
 				{#each colours as [cls, name] (name)}
 					<li class="text-label">

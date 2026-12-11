@@ -20,5 +20,5 @@
 	{programme}
 	{endedOn ? `ended ${endedOn}.` : 'has ended.'}
 	{#if frozenAt}Data is frozen as of {frozenAt}.{/if}
-	<a href={hubHref} class="text-accent underline">All archived programmes</a>
+	<a href={hubHref} class="text-accent underline">All archived programs</a>
 </section>

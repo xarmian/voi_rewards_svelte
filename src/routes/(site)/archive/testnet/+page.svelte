@@ -10,7 +10,7 @@
 
 <div class="mx-auto max-w-7xl space-y-6 px-4 py-8 text-ink">
 	<h1 class="text-title">Testnet archive</h1>
-	<p>These programmes have ended. The archived pages are read-only.</p>
+	<p>These programs have ended. The archived pages are read-only.</p>
 	<ul class="grid gap-4 md:grid-cols-2">
 		<li>
 			<Card>

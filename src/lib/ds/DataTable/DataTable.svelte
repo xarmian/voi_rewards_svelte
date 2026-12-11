@@ -119,7 +119,7 @@
 			columns.slice(0, span).some((c) => c.priority > 1)
 		)
 			throw new Error(
-				'DataTable totals need a leading priority 1 column (or favourite) for the label.'
+				'DataTable totals need a leading priority 1 column (or the star column) for the label.'
 			);
 		return span;
 	});

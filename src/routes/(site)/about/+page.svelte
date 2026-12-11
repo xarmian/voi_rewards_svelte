@@ -16,7 +16,7 @@
 	</p>
 	<p class="m-5">
 		Voi MainNet is live. The Phase 1 and Phase 2 pages are a read-only archive of the TestNet
-		programmes.
+		programs.
 	</p>
 	<p class="m-5">
 		This website is an unofficial resource. It is not affiliated with the VOI Core Team.
