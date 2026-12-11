@@ -6,6 +6,8 @@ export const FIRST_EPOCH = Date.UTC(2024, 9, 30);
 export const FIRST_BLOCK_REWARD_EPOCH = 104;
 /** The last epoch whose allocation was split among accounts; later weeks pay block rewards only. */
 export const LAST_WEEKLY_REWARD_EPOCH = 110;
+/** The first epoch paid by real-time block rewards alone; allocated vs paid is compared from here. */
+export const GO_LIVE_EPOCH = LAST_WEEKLY_REWARD_EPOCH + 1;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const monthDay = new Intl.DateTimeFormat('en-US', {
@@ -115,6 +117,18 @@ export function rewardWeeks(
 	});
 }
 
+/** A week's date range with what sets it apart, e.g. "Dec 9 – Dec 15, 2026 (go-live week)". */
+export function weekText(
+	{ epoch, label, inProgress }: { epoch: number; label: string; inProgress: boolean },
+	daysMissing = false
+): string {
+	const notes = [];
+	if (epoch === GO_LIVE_EPOCH) notes.push('go-live week');
+	if (inProgress) notes.push('in progress');
+	else if (daysMissing) notes.push('some days missing');
+	return notes.length ? `${label} (${notes.join(', ')})` : label;
+}
+
 export type AllocatedVsPaidWeek = {
 	epoch: number;
 	id: string;
@@ -122,15 +136,18 @@ export type AllocatedVsPaidWeek = {
 	inProgress: boolean;
 	/** VOI the weekly reward schedule allocates to the week. */
 	allocated: number;
-	/** VOI paid as real-time block rewards in the week. */
+	/** VOI paid: the whole allocation before go-live, real-time block rewards from then on. */
 	paid: number;
-	/** Paid as a percent of allocated; null for the week in progress. */
+	/** Paid as a percent of allocated; null for a block rewards week still in progress. */
 	percent: number | null;
+	/** The weekly distribution paid the whole allocation. */
+	paidInFull: boolean;
 };
 
 /**
  * The current week (in progress) and up to `weeks` complete weeks wholly inside the `days`
- * window, newest first, each with its allocation and the real-time block rewards paid.
+ * window, newest first, each with its allocation and what was paid. Block rewards before go-live
+ * were a test on top of the weekly distribution and are not counted.
  */
 export async function allocatedVsPaid(
 	networkDays: { day: string; amount: number }[],
@@ -141,18 +158,18 @@ export async function allocatedVsPaid(
 		shown.map(async ({ epoch, inProgress }) => {
 			const { id, label } = epochRange(epoch);
 			const allocated = await getTokensByEpoch(epoch);
+			const week = { epoch, id, label, inProgress, allocated };
+			if (epoch < GO_LIVE_EPOCH)
+				return { ...week, paid: allocated, percent: 100, paidInFull: true };
 			const paid =
 				networkDays
 					.filter((row) => epochOfDay(row.day) === epoch)
 					.reduce((sum, row) => sum + row.amount, 0) / 1e6;
 			return {
-				epoch,
-				id,
-				label,
-				inProgress,
-				allocated,
+				...week,
 				paid,
-				percent: inProgress || allocated <= 0 ? null : (paid / allocated) * 100
+				percent: inProgress || allocated <= 0 ? null : (paid / allocated) * 100,
+				paidInFull: false
 			};
 		})
 	);

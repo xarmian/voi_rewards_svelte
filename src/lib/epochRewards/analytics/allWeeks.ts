@@ -1,12 +1,7 @@
-import { comma, MISSING } from '$lib/ds/format';
+import { comma } from '$lib/ds/format';
 import { getTokensByEpoch } from '$lib/utils';
 import type { NetworkBlockRewardWeek } from '$lib/wallet/blockRewards';
-import {
-	epochAt,
-	epochRange,
-	FIRST_BLOCK_REWARD_EPOCH,
-	LAST_WEEKLY_REWARD_EPOCH
-} from '../calendar';
+import { epochAt, epochRange, GO_LIVE_EPOCH, weekText } from '../calendar';
 import type { EpochResource } from './series';
 
 export type AllWeeksRow = {
@@ -15,13 +10,13 @@ export type AllWeeksRow = {
 	label: string;
 	/** VOI the weekly reward schedule allocates to the week. */
 	allocated: number;
-	/** VOI split among accounts; 'none' once weekly rewards ended, null when unavailable. */
-	weeklyRewards: number | 'none' | null;
-	/** VOI paid as real-time block rewards; null where the source has no data. */
-	blockRewards: number | null;
+	/** VOI paid; null where the source has no data. */
+	paid: number | null;
+	/** The weekly distribution before go-live, real-time block rewards from then on. */
+	paidBy: 'weekly' | 'block';
 	/** The current week, still in progress. */
 	inProgress: boolean;
-	/** Whether every day of block rewards is counted; null before block rewards started. */
+	/** Whether every day of block rewards is counted; null before go-live. */
 	complete: boolean | null;
 };
 
@@ -32,63 +27,67 @@ export async function allWeeks(
 	now: Date
 ): Promise<AllWeeksRow[]> {
 	const current = epochAt(now);
-	const finalEpoch = snapshot?.finalEpoch ?? LAST_WEEKLY_REWARD_EPOCH;
 	const weekly = new Map(snapshot?.rows.map((row) => [row.epoch, row.reward ?? null]));
 	const block = new Map(blockWeeks.map((row) => [row.epoch, row]));
 	return Promise.all(
 		Array.from({ length: Math.max(0, current) }, async (_, index) => {
 			const epoch = index + 1;
-			const paid = epoch < FIRST_BLOCK_REWARD_EPOCH ? undefined : block.get(epoch);
-			return {
+			const week = {
 				epoch,
 				label: epochRange(epoch).label,
 				allocated: await getTokensByEpoch(epoch),
-				weeklyRewards: epoch > finalEpoch ? ('none' as const) : (weekly.get(epoch) ?? null),
-				blockRewards: paid ? paid.amount / 1e6 : null,
-				inProgress: epoch === current,
-				complete: epoch < FIRST_BLOCK_REWARD_EPOCH ? null : paid?.daysCounted === 7
+				inProgress: epoch === current
+			};
+			// Block rewards before go-live were a test on top of the weekly distribution.
+			if (epoch < GO_LIVE_EPOCH)
+				return {
+					...week,
+					paid: weekly.get(epoch) ?? null,
+					paidBy: 'weekly' as const,
+					complete: null
+				};
+			const paid = block.get(epoch);
+			return {
+				...week,
+				paid: paid ? paid.amount / 1e6 : null,
+				paidBy: 'block' as const,
+				complete: paid?.daysCounted === 7
 			};
 		})
 	);
 }
 
-/** The block rewards line: a gap for every week that is partial, incomplete or has no data. */
-export function blockRewardPoints(rows: AllWeeksRow[]): { x: number; y: number }[] {
-	return rows.map((row) => ({
-		x: row.epoch,
-		y: row.complete && !row.inProgress && row.blockRewards !== null ? row.blockRewards : NaN
-	}));
+/** One kind's paid line: a gap for every week that is partial, incomplete or has no data. */
+export function paidPoints(
+	rows: AllWeeksRow[],
+	paidBy: AllWeeksRow['paidBy']
+): { x: number; y: number }[] {
+	return rows
+		.filter((row) => row.paidBy === paidBy)
+		.map((row) => ({
+			x: row.epoch,
+			y: row.complete === false || row.inProgress ? NaN : (row.paid ?? NaN)
+		}));
 }
 
 export const ALL_WEEKS_COLUMNS = [
 	'Epoch and week (UTC)',
 	'Allocated (VOI)',
-	'Weekly rewards paid (VOI)',
-	'Block rewards paid (VOI)'
+	'Paid (VOI)',
+	'Paid by'
 ];
-
-const weekText = (row: AllWeeksRow) =>
-	row.inProgress
-		? `${row.label} (in progress)`
-		: row.complete === false
-			? `${row.label} (some days missing)`
-			: row.label;
 
 /** The epoch a table row starts with. */
 export const rowEpoch = (row: (string | number)[]) => parseInt(String(row[0]), 10);
 
-/** Table rows, newest first. "None" is a kind of reward not paid that week, not missing data. */
+/** Table rows, newest first. */
 export function allWeeksTable(rows: AllWeeksRow[]): (string | number)[][] {
 	return rows
 		.toReversed()
 		.map((row) => [
-			`${row.epoch}: ${weekText(row)}`,
+			`${row.epoch}: ${weekText(row, row.complete === false)}`,
 			comma(row.allocated),
-			row.weeklyRewards === 'none'
-				? 'None'
-				: row.weeklyRewards === null
-					? MISSING
-					: comma(row.weeklyRewards),
-			row.epoch < FIRST_BLOCK_REWARD_EPOCH ? 'None' : comma(row.blockRewards)
+			comma(row.paid),
+			row.paidBy === 'weekly' ? 'Weekly distribution' : 'Block rewards'
 		]);
 }

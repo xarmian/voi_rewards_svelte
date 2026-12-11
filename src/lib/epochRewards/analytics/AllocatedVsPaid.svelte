@@ -6,7 +6,7 @@
 	import type { DataState } from '$lib/ds/types';
 	import type { Source } from '$lib/wallet/read';
 	import type { NetworkBlockRewardDay } from '$lib/wallet/blockRewards';
-	import { allocatedVsPaid, type AllocatedVsPaidWeek } from '../calendar';
+	import { allocatedVsPaid, weekText, type AllocatedVsPaidWeek } from '../calendar';
 
 	let {
 		source,
@@ -60,25 +60,27 @@
 	];
 </script>
 
-{#snippet weekCell(row: AllocatedVsPaidWeek)}{row.label}{row.inProgress
-		? ' (in progress)'
-		: ''}{/snippet}
+{#snippet weekCell(row: AllocatedVsPaidWeek)}{weekText(row)}{/snippet}
 {#snippet allocatedCell(row: AllocatedVsPaidWeek)}{comma(row.allocated)}{/snippet}
 {#snippet paidCell(row: AllocatedVsPaidWeek)}{comma(row.paid)}{/snippet}
-{#snippet percentCell(row: AllocatedVsPaidWeek)}{row.percent === null
-		? MISSING
-		: `${row.percent.toFixed(1)}%`}{/snippet}
+{#snippet percentCell(row: AllocatedVsPaidWeek)}{row.paidInFull
+		? 'Paid in full'
+		: row.percent === null
+			? MISSING
+			: `${row.percent.toFixed(1)}%`}{/snippet}
 
 <Card title="Allocated vs paid · last 4 weeks">
 	<div class="min-w-0 space-y-3">
 		<p class="text-sm text-ink-muted">
-			Paid now falls below the allocation because the protocol pays a set amount per block.
+			Real-time block rewards went live in the week of December 9, 2026, and the comparison starts
+			there. Earlier weeks were paid in full by the weekly distribution; block rewards in those
+			weeks were a test and are not counted.
 		</p>
 		<DataTable
 			{columns}
 			rows={weeks ?? []}
 			rowKey={(row) => row.id}
-			caption="Allocated and paid VOI by UTC week from Wednesday, newest first. The current week is in progress and has no paid share."
+			caption="Allocated and paid VOI by UTC week from Wednesday, newest first"
 			captionHidden
 			id="allocated-vs-paid"
 			density="compact"
