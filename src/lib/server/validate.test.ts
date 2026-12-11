@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { validateMimirParams } from './validate';
+import { validateMimirParams, validateTokenIdList } from './validate';
 const A = 'A'.repeat(58);
 const base = `action=get_arc200_transfers&p_user=${A}&p_limit=100&p_offset=0`;
 const validate = (query: string) => validateMimirParams(new URLSearchParams(query));
@@ -237,4 +237,43 @@ it.each([
 	]
 ])('keeps the existing action %s unchanged', (query, expected) => {
 	expect(validate(query)).toEqual(expected);
+});
+it('requires a non-empty tokenIds parameter', () => {
+	for (const value of [null, '', '   '])
+		expect(validateTokenIdList(value)).toEqual({ error: 'tokenIds parameter is required' });
+});
+it('accepts comma-separated token ids with surrounding whitespace', () => {
+	expect(validateTokenIdList('1, 2')).toEqual({ ids: [1, 2] });
+	expect(validateTokenIdList(' 1 , 2 ')).toEqual({ ids: [1, 2] });
+	expect(validateTokenIdList('0')).toEqual({ ids: [0] });
+	expect(validateTokenIdList(` ${Number.MAX_SAFE_INTEGER} `)).toEqual({
+		ids: [Number.MAX_SAFE_INTEGER]
+	});
+});
+it.each(['abc', '1,abc', '12abc', '1,,2', '1, ', '-1', '1.5', '9007199254740992'])(
+	'rejects invalid token id list %j',
+	(value) => {
+		expect(validateTokenIdList(value)).toEqual({
+			error: 'tokenIds must be a comma-separated list of non-negative safe integers'
+		});
+	}
+);
+it('removes duplicate token ids keeping first-seen order', () => {
+	expect(validateTokenIdList('3,1,3,2,1')).toEqual({ ids: [3, 1, 2] });
+});
+it('accepts exactly 100 unique token ids', () => {
+	const ids = Array.from({ length: 100 }, (_, index) => index);
+	expect(validateTokenIdList(ids.join(','))).toEqual({ ids });
+});
+it('rejects more than 100 unique token ids', () => {
+	const ids = Array.from({ length: 101 }, (_, index) => index);
+	expect(validateTokenIdList(ids.join(','))).toEqual({
+		error: 'tokenIds must contain at most 100 ids'
+	});
+});
+it('deduplicates before enforcing the 100 id limit', () => {
+	const ids = Array.from({ length: 50 }, (_, index) => index);
+	const entries = [...ids, ...ids, ids[0]];
+	expect(entries).toHaveLength(101);
+	expect(validateTokenIdList(entries.join(','))).toEqual({ ids });
 });
