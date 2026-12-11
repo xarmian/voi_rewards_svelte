@@ -74,8 +74,8 @@ it('keeps the online figure while eligible stake is loading or unavailable', () 
 });
 it('takes the eligible percent from its own snapshot, not from the headline figure', () => {
 	expect(
-		onlineStakeTile({ state: 'ready', value: 1_000_000_000 }, eligibility(200e12, 50e12)).detail
-	).toBe('50M VOI (25%) reward-eligible');
+		onlineStakeTile({ state: 'ready', value: 1_000_000_000 }, eligibility(200e12, 50e12))
+	).toMatchObject({ detail: '50M VOI (25%) reward-eligible' });
 });
 it('counts reward-eligible accounts, or says why it cannot', () => {
 	expect(eligibleCountDetail(measured)).toBe('96 reward-eligible');

@@ -1,3 +1,4 @@
+import { modelsv2 } from 'algosdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	BLOCK_REWARD_MAX_MICROVOI,
@@ -13,7 +14,13 @@ const online = {
 	amount: MIN,
 	round: 10n,
 	incentiveEligible: true,
-	participation: { voteLastValid: 100n }
+	participation: new modelsv2.AccountParticipation({
+		selectionParticipationKey: new Uint8Array(32),
+		voteFirstValid: 1n,
+		voteKeyDilution: 10n,
+		voteLastValid: 100n,
+		voteParticipationKey: new Uint8Array(32)
+	})
 };
 
 function indexerPages(pages: { accounts: { address: string }[]; nextToken?: string }[]) {
