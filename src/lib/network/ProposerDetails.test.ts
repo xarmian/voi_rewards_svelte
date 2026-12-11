@@ -19,17 +19,15 @@ function draw({
 	row = listed(),
 	balance,
 	share,
-	eligible,
 	onnickname = vi.fn()
 }: {
 	row?: ListedProposer;
 	balance?: BalanceState;
 	share?: number | null;
-	eligible?: boolean;
 	onnickname?: (row: ListedProposer) => void;
 } = {}) {
 	const { body } = render(ProposerDetails, {
-		props: { row, balance, share, eligible, onnickname }
+		props: { row, balance, share, onnickname }
 	});
 	const html = body.replace(/<!--[\s\S]*?-->/g, '');
 	return {
@@ -75,31 +73,16 @@ it('formats a loading, failed or loaded account balance', () => {
 	expect(draw().text).toMatch(/Account balance —/);
 });
 
-it('shows every statistic, with the share of the week and eligibility when known', () => {
-	const { text } = draw({ share: 12.345, eligible: true });
-	for (const label of [
-		'Blocks proposed',
-		'Blocks rewarded',
-		"Share of the week's blocks",
-		'VOI earned',
-		'Eligible now'
-	])
-		expect(text).toContain(label);
-	expect(text).toContain('50');
-	expect(text).toContain('40');
-	expect(text).toContain('4');
-	expect(text).toContain('12.3%');
-	expect(text).toContain('Eligible');
+it('adds the share of the week, and leaves out the figures the table already shows', () => {
+	const { text } = draw({ share: 12.345 });
+	expect(text).toContain("Share of the week's blocks 12.3%");
+	for (const label of ['Blocks proposed', 'Blocks rewarded', 'VOI earned', 'Eligible now'])
+		expect(text).not.toContain(label);
 });
 
-it('omits the share when it is not known, and never assumes eligibility', () => {
-	const withoutShare = draw({ eligible: false });
-	expect(withoutShare.text).not.toContain("Share of the week's blocks");
-	expect(withoutShare.text).toContain('Not eligible');
-	const unknown = draw({ share: null });
-	expect(unknown.text).toContain("Share of the week's blocks");
-	expect(unknown.text).not.toContain('Not eligible');
-	expect(unknown.text).toMatch(/Eligible now —/);
+it('omits the share when the week is not complete, and marks one that cannot be worked out', () => {
+	expect(draw().text).not.toContain("Share of the week's blocks");
+	expect(draw({ share: null }).text).toMatch(/Share of the week's blocks —/);
 });
 
 it('shows an unknown balance until a read starts', () => {

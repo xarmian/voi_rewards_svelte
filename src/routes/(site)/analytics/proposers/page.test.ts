@@ -491,7 +491,12 @@ it('draws the details of a row, including both copies and every statistic', () =
 	])
 		expect(text).toContain(label);
 	expect(text).toContain('100%');
-	expect(html).toMatch(/<dl\b[\s\S]*Account balance[\s\S]*Blocks proposed[\s\S]*<\/dl>/);
+	const details = html.match(/<tr id="top-block-proposers-details-[\s\S]*?<\/tr>/)?.[0] ?? '';
+	expect(details).toMatch(
+		/<dl\b[\s\S]*Account balance[\s\S]*Share of the week's blocks[\s\S]*<\/dl>/
+	);
+	// The table already repeats its hidden columns here on narrow screens.
+	expect(details.match(/Blocks proposed/g)).toHaveLength(1);
 });
 
 it('offers Add nickname for a row without one', () => {

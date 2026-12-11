@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Card from '$lib/ds/Card/Card.svelte';
@@ -155,6 +156,13 @@
 		if (show !== 'all' && eligibility.source.state === 'error') eligibility.retry();
 	}
 
+	async function toggleFavourite(row: Row) {
+		favorites.toggle(row.proposer);
+		await tick();
+		// Under "Favourites only" the row leaves with its star, and keyboard focus with it.
+		if (document.activeElement === document.body) filterRegion?.focus({ preventScroll: true });
+	}
+
 	function ondetails(row: Row, open: boolean) {
 		if (open) balances.open(row.proposer);
 	}
@@ -234,7 +242,7 @@
 {#snippet proposerCell(row: Row)}<a
 		href="/wallet/{row.proposer}"
 		title={row.proposer}
-		class="break-all text-accent">{nameOf(row)}</a
+		class="{row.name ? 'break-all' : 'whitespace-nowrap'} text-accent">{nameOf(row)}</a
 	>{#if row.nickname}<span class="block break-all"><Chip label={row.nickname} /></span
 		>{/if}{/snippet}
 {#snippet blocksCell(row: Row)}{comma(row.blocks)}{/snippet}
@@ -252,7 +260,6 @@
 		{row}
 		balance={balances.values[row.proposer]}
 		{share}
-		eligible={eligible ? eligible.has(row.proposer) : undefined}
 		onnickname={(picked) => (editing = picked.proposer)}
 	/>
 {/snippet}
@@ -330,7 +337,7 @@
 					/>
 					{#if $favorites.length}
 						<Button
-							variant="soft"
+							variant={favouritesOnly ? 'primary' : 'soft'}
 							size="sm"
 							aria-pressed={favouritesOnly}
 							onclick={() => (favouritesOnly = !favouritesOnly)}>Favourites only</Button
@@ -362,7 +369,7 @@
 				bind:sort
 				favourite={{
 					pressed: (row) => $favorites.includes(row.proposer),
-					ontoggle: (row) => favorites.toggle(row.proposer)
+					ontoggle: toggleFavourite
 				}}
 				{detail}
 				{ondetails}
