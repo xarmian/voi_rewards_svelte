@@ -119,7 +119,7 @@ test.each([
 			expect(html.includes('Participation details for this account are read-only.')).toBe(!allowed);
 			expect(
 				html.replace(/\s+/g, ' ').includes('Connect this account to register a participation key.')
-			).toBe(!allowed);
+			).toBe(!allowed && !parentWalletId);
 		} finally {
 			connected.set(previousAccounts);
 			selection.set(previousSelection);

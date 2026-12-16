@@ -89,17 +89,13 @@
 	function revealConsensus(hash: string) {
 		const target = hash.toLowerCase();
 		if (!consensus || !consensusHashes.includes(target)) return false;
-		if (target === '#go-online' && yours) {
-			goOnline = true;
-		} else {
-			consensus.scrollIntoView({
-				block: 'start',
-				behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
-					? 'instant'
-					: 'smooth'
-			});
-			consensus.focus({ preventScroll: true });
-		}
+		consensus.scrollIntoView({
+			block: 'start',
+			behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+		});
+		// The registration dialog returns focus here when it closes.
+		consensus.focus({ preventScroll: true });
+		if (target === '#go-online' && yours) goOnline = true;
 		return true;
 	}
 	let sequence = 0;

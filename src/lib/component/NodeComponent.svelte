@@ -132,8 +132,8 @@
 		</button>
 	{:else}
 		<p class="text-sm text-gray-500 dark:text-gray-400 mt-2">
-			Participation details for this account are read-only. Connect this account to register a
-			participation key.
+			Participation details for this account are read-only.
+			{#if !parentWalletId}Connect this account to register a participation key.{/if}
 		</p>
 	{/if}
 </div>

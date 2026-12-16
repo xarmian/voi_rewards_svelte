@@ -242,7 +242,8 @@ it('consumes a read-only go-online request and lets a fresh request open registr
 		expect(panel.requested).toBe(false);
 		change('#go-online');
 		await vi.waitFor(() => expect(panel.requested).toBe(true));
-		expect(consensus.focus).toHaveBeenCalledTimes(1);
+		// Focused before the dialog opens, so closing it returns here.
+		expect(consensus.focus).toHaveBeenCalledTimes(2);
 	} finally {
 		dispose();
 	}
