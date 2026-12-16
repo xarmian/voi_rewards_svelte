@@ -1,6 +1,7 @@
 export const LEGACY_HASHES: Record<string, string> = {
 	portfolio: 'holdings',
 	consensus: 'overview',
+	'go-online': 'overview',
 	proposals: 'overview',
 	epochs: 'rewards',
 	lockvest: 'contracts'

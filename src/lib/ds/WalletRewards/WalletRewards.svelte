@@ -60,7 +60,8 @@
 	} from '$lib/rewards/blockRewardForecast';
 	import {
 		BLOCK_REWARD_LOOKBACK_NOTE,
-		BLOCK_REWARDS_UNKNOWN_TEXT
+		BLOCK_REWARDS_UNKNOWN_TEXT,
+		canFixByRegistering
 	} from '$lib/rewards/blockRewardStatus';
 	import { REALTIME_BLOCK_REWARDS_TITLE } from '$lib/rewards/blockRewardLabels';
 	import {
@@ -324,11 +325,7 @@
 			.querySelector<HTMLElement>(`[data-block-reward-tx="${CSS.escape(target.txid)}"]`)
 			?.focus();
 	}
-	const fixableReasons = new Set(['suspended', 'not-opted-in', 'offline', 'keys-expired']);
-	let canGoOnline = $derived(
-		contract === 'account' &&
-			!!blockStatus?.reasons.some((reason) => fixableReasons.has(reason.code))
-	);
+	let canGoOnline = $derived(contract === 'account' && canFixByRegistering(blockStatus));
 	const microVoi = (micro: number) => comma(micro / 1e6, 6);
 	let blockColumns: Column<BlockReward>[] = $derived([
 		{ key: 'time', header: 'UTC time', priority: 1, cell: timeCell },
@@ -380,7 +377,7 @@
 					/>
 				{:else if blockStatus}
 					<BlockRewardStatusPill status={blockStatus} />
-					{#if canGoOnline}<a class="text-sm text-accent underline" href="#overview"
+					{#if canGoOnline}<a class="text-sm text-accent underline" href="#go-online"
 							>Go online with the 2 VOI incentive fee</a
 						>{/if}
 					<p class="text-label text-ink-muted">{BLOCK_REWARD_LOOKBACK_NOTE}</p>

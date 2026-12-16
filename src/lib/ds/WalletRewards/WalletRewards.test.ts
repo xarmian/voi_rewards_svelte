@@ -53,7 +53,8 @@ it('has no daily proposals chart and its retry reloads the named reader', () => 
 const PAUSED = 'Real-time block rewards are paused until the fee sink is refilled.';
 const CONTRACT_TEXT =
 	"This contract's program can't register for real-time block rewards, so it earns no rewards until it is upgraded.";
-const GO_ONLINE = /<a[^>]*href="#overview"[^>]*>\s*Go online with the 2 VOI incentive fee\s*<\/a>/g;
+const GO_ONLINE =
+	/<a[^>]*href="#go-online"[^>]*>\s*Go online with the 2 VOI incentive fee\s*<\/a>/g;
 const reward = (round: number, overrides: Partial<BlockReward> = {}): BlockReward => ({
 	round,
 	time: '2026-11-07T10:00:00.000Z',

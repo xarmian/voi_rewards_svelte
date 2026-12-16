@@ -23,6 +23,7 @@
 	import { WalletAvatar } from '$lib/ds/WalletAvatar';
 	import { shortAddr, comma } from '$lib/ds/format';
 	import { ineligibleNodeAccounts, reasonsText, warningText } from '$lib/rewards/transition';
+	import { canFixByRegistering } from '$lib/rewards/blockRewardStatus';
 	import { WALLET_TABS } from '$lib/ds/Tabs/hash';
 	import { retryKeepingFocus } from '$lib/ds/retryFocus';
 	import { glyphs, toneClasses, type DataState } from '$lib/ds/types';
@@ -53,7 +54,7 @@
 	const parentWalletId = $derived(data.parentWalletId);
 	const ownerLookup = $derived(data.ownerLookup ?? 'ok');
 	let panel: HTMLDivElement | undefined = $state();
-	const tabs = createHashTabs({ ids: WALLET_TABS, panel: () => panel });
+	const tabs = createHashTabs({ ids: WALLET_TABS, panel: () => panel, reveal: revealConsensus });
 	const sections = WALLET_TABS.map((id) => ({
 		id,
 		label: id[0].toUpperCase() + id.slice(1),
@@ -64,11 +65,43 @@
 	let loadState = $state<DataState>('loading');
 	let refreshFailed = $state(false);
 	let now = $state(Date.now());
-	let showNode = $state(untrack(() => tabs.hash.toLowerCase() === '#consensus'));
+	const consensusHashes = ['#consensus', '#go-online'];
+	let consensus: HTMLDetailsElement | undefined = $state();
+	let goOnline = $state(false);
+	let showNode = $state(untrack(() => consensusHashes.includes(tabs.hash.toLowerCase())));
+	let nodeAddress = untrack(() => walletId);
+	let autoOpened = false;
+	$effect(() => {
+		if (nodeAddress !== walletId) {
+			nodeAddress = walletId;
+			autoOpened = false;
+			showNode = false;
+		}
+		if (!autoOpened && canFixByRegistering(viewOwner?.health?.eligibility?.status)) {
+			autoOpened = true;
+			showNode = true;
+		}
+	});
 	$effect(() => {
 		void tabs.revision;
-		if (tabs.hash.toLowerCase() === '#consensus') showNode = true;
+		if (consensusHashes.includes(tabs.hash.toLowerCase())) showNode = true;
 	});
+	function revealConsensus(hash: string) {
+		const target = hash.toLowerCase();
+		if (!consensus || !consensusHashes.includes(target)) return false;
+		if (target === '#go-online' && yours) {
+			goOnline = true;
+		} else {
+			consensus.scrollIntoView({
+				block: 'start',
+				behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+					? 'instant'
+					: 'smooth'
+			});
+			consensus.focus({ preventScroll: true });
+		}
+		return true;
+	}
 	let sequence = 0;
 	let loadedAddress = $state('');
 	let loadedOwner = $state('');
@@ -459,7 +492,7 @@
 						>
 						<a
 							class="font-bold underline"
-							href={transitionWarning === viewOwner ? '#overview' : '#contracts'}
+							href={transitionWarning === viewOwner ? '#consensus' : '#contracts'}
 							>{transitionWarning === viewOwner ? 'See node health' : 'See contracts'}</a
 						>
 					</div>
@@ -477,13 +510,16 @@
 						onrefresh={refresh}
 					/>
 					<details
+						bind:this={consensus}
 						bind:open={showNode}
-						class="mt-bento rounded-card border border-line bg-surface p-card"
+						tabindex="-1"
+						class="mt-bento scroll-mt-6 rounded-card border border-line bg-surface p-card"
 					>
 						<summary class="cursor-pointer font-bold text-accent">Consensus details</summary>
 						{#if showNode}<div class="legacy-panel mt-4">
 								<NodeComponent
 									{walletId}
+									bind:goOnline
 									parentWalletId={parentWalletId ?? null}
 									contractId={childAccounts.find((account) => account.address === walletId)
 										?.contractId ?? null}
