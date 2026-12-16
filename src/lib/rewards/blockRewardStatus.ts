@@ -24,6 +24,20 @@ export type BlockRewardStatus = {
 	reasons: { code: BlockRewardReason; text: string }[];
 };
 export type BlockRewardFunding = 'funded' | 'paused' | 'unknown';
+
+const fixableReasons = new Set<BlockRewardReason>([
+	'suspended',
+	'not-opted-in',
+	'offline',
+	'keys-expired'
+]);
+
+export function canFixByRegistering(status: BlockRewardStatus | null | undefined): boolean {
+	return (
+		!!status && !status.registered && status.reasons.some(({ code }) => fixableReasons.has(code))
+	);
+}
+
 /**
  * Whether the account is a staking contract, and if so whether its program can register for
  * real-time block rewards (see INCENTIVE_CAPABLE_PROGRAM_HASHES). null is an ordinary account.
