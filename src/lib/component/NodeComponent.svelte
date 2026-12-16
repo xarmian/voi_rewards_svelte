@@ -120,8 +120,8 @@
 	}
 </script>
 
-<div class="flex items-center justify-between">
-	<h2 class="text-xl md:text-2xl font-bold mb-4">Consensus</h2>
+<div class="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+	<h2 class="text-xl md:text-2xl font-bold">Consensus</h2>
 	{#if pageAccountState(walletId, $connectedWallets).state === 'yours'}
 		<button
 			on:click={() => (showRegisterVoteKey = true)}
@@ -131,7 +131,7 @@
 			<span>{accountInfo?.status === 'Online' ? 'Update' : 'Register'} Participation Key</span>
 		</button>
 	{:else}
-		<p class="text-sm text-gray-500 dark:text-gray-400 mt-2">
+		<p class="text-sm text-gray-500 dark:text-gray-400">
 			Participation details for this account are read-only.
 			{#if !parentWalletId}Connect this account to register a participation key.{/if}
 		</p>
