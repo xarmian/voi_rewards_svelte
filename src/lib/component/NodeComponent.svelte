@@ -12,6 +12,7 @@
 	export let walletId: string;
 	export let parentWalletId: string | null;
 	export let contractId: number | null;
+	export let goOnline = false;
 
 	let accountInfo: Account | undefined;
 	// The vote key's last valid round (a bigint in algosdk 3) and the seconds left until it, at the
@@ -23,6 +24,10 @@
 			: 0;
 	let supply: SupplyInfo | null | undefined;
 	let showRegisterVoteKey = false;
+	$: if (goOnline) {
+		goOnline = false;
+		if (pageAccountState(walletId, $connectedWallets).state === 'yours') showRegisterVoteKey = true;
+	}
 	let consensusError = false;
 	$: balance = 0;
 
@@ -127,7 +132,8 @@
 		</button>
 	{:else}
 		<p class="text-sm text-gray-500 dark:text-gray-400 mt-2">
-			Participation details for this account are read-only.
+			Participation details for this account are read-only. Connect this account to register a
+			participation key.
 		</p>
 	{/if}
 </div>
