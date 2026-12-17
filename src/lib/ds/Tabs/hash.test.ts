@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import { LEGACY_HASHES, WALLET_TABS, resolveHash } from './hash';
 
 describe('wallet hashes', () => {
+	test('go-online opens Overview and normalizes the URL', () => {
+		assert.deepEqual(resolveHash('#go-online', WALLET_TABS), {
+			id: 'overview',
+			replace: '#overview'
+		});
+	});
 	for (const [old, id] of Object.entries(LEGACY_HASHES)) {
 		test(`${old} redirects to ${id}`, () => {
 			assert.deepEqual(resolveHash(`#${old}`, WALLET_TABS), { id, replace: `#${id}` });

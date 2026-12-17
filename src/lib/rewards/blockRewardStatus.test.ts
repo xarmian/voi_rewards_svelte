@@ -9,6 +9,7 @@ import {
 	blockRewardContractOf,
 	blockRewardFunding,
 	blockRewardStatus,
+	canFixByRegistering,
 	type BlockRewardAccount,
 	type BlockRewardContract
 } from './blockRewardStatus';
@@ -179,6 +180,28 @@ describe('blockRewardStatus', () => {
 			BLOCK_REWARDS_UNKNOWN_TEXT
 		])
 			expect(text).not.toMatch(/payout/i);
+	});
+});
+
+describe('canFixByRegistering', () => {
+	it.each([
+		['suspended', true],
+		['not-opted-in', true],
+		['offline', true],
+		['keys-expired', true],
+		['below-range', false],
+		['contract', false]
+	] as const)('checks whether registration can fix %s', (code, fixable) => {
+		expect(
+			canFixByRegistering({
+				registered: false,
+				reasons: [{ code, text: BLOCK_REWARD_STATUS_TEXT[code] }]
+			})
+		).toBe(fixable);
+	});
+
+	it('does not suggest registration for a registered account', () => {
+		expect(canFixByRegistering({ registered: true, reasons: [] })).toBe(false);
 	});
 });
 

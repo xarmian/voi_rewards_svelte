@@ -117,9 +117,30 @@ test.each([
 				.filter((label) => /^(Register|Update) Participation Key$/i.test(label));
 			expect(keyButtons).toHaveLength(allowed ? 1 : 0);
 			expect(html.includes('Participation details for this account are read-only.')).toBe(!allowed);
+			expect(
+				html.replace(/\s+/g, ' ').includes('Connect this account to register a participation key.')
+			).toBe(!allowed && !parentWalletId);
 		} finally {
 			connected.set(previousAccounts);
 			selection.set(previousSelection);
 		}
 	}
 );
+
+test.each([
+	['pera', true],
+	['Watch', false]
+] as const)('a go-online request opens registration only for a signer (%s)', (app, allowed) => {
+	const previous = get(connectedWallets);
+	try {
+		connected.set([{ address: 'Y', app, walletId: app }]);
+		const html = render(Node, {
+			props: { walletId: 'Y', parentWalletId: null, contractId: null, goOnline: true }
+		}).body;
+		expect(html.includes('<dialog aria-labelledby="register-participation-key-title"')).toBe(
+			allowed
+		);
+	} finally {
+		connected.set(previous);
+	}
+});
