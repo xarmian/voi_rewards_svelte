@@ -118,7 +118,7 @@ function pageNodePanel(hash = '') {
 	);
 	expect(effects, 'page must keep the automatic and hash opening effects').toHaveLength(2);
 	const declarations = statements.filter((line) =>
-		/^(?:let|const|function) (?:tabs|consensusHashes|showNode|goOnline|nodeAddress|autoOpened|viewOwner|revealConsensus)\b/.test(
+		/^(?:let|const|function) (?:tabs|consensusHashes|showNode|goOnline|nodeAddress|autoOpened|viewOwner|revealConsensus|openNodeHealth)\b/.test(
 			line
 		)
 	);
@@ -132,6 +132,7 @@ function pageNodePanel(hash = '') {
 		return {
 			get open() { return showNode; },
 			get requested() { return goOnline; },
+			openNodeHealth,
 			setSigner(value) { yours = value; },
 			collapse() { showNode = false; },
 			load(address, status, parent) {
@@ -153,6 +154,7 @@ function pageNodePanel(hash = '') {
 	let panel!: {
 		open: boolean;
 		requested: boolean;
+		openNodeHealth: (event: Partial<MouseEvent>) => void;
 		setSigner: (value: boolean) => void;
 		collapse: () => void;
 		load: (address: string, status: BlockRewardStatus, parent?: string) => void;
@@ -225,6 +227,30 @@ it('opens and focuses consensus without requesting the dialog, including on anot
 		expect(panel.open).toBe(true);
 		await vi.waitFor(() => expect(consensus.focus).toHaveBeenCalledTimes(2));
 		expect(panel.requested).toBe(false);
+	} finally {
+		dispose();
+	}
+});
+
+it('sets the hash itself for See node health, so a repeated click is not ignored by the router', async () => {
+	const { panel, location, dispose } = pageNodePanel();
+	const source = readFileSync('src/routes/(site)/wallet/[...id]/+page.svelte', 'utf8');
+	expect(source).toContain(
+		'onclick={transitionWarning === viewOwner ? openNodeHealth : undefined}'
+	);
+	try {
+		for (let click = 0; click < 2; click++) {
+			location.hash = '#overview';
+			const preventDefault = vi.fn();
+			panel.openNodeHealth({ preventDefault });
+			expect(preventDefault).toHaveBeenCalledOnce();
+			expect(location.hash).toBe('#consensus');
+		}
+		location.hash = '#overview';
+		const preventDefault = vi.fn();
+		panel.openNodeHealth({ preventDefault, ctrlKey: true });
+		expect(preventDefault).not.toHaveBeenCalled();
+		expect(location.hash).toBe('#overview');
 	} finally {
 		dispose();
 	}

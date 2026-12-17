@@ -98,6 +98,13 @@
 		if (target === '#go-online' && yours) goOnline = true;
 		return true;
 	}
+	// The router still holds #consensus after the URL is normalized to #overview, so it ignores a
+	// second click on this link. Setting the hash directly always fires hashchange.
+	function openNodeHealth(event: MouseEvent) {
+		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		event.preventDefault();
+		window.location.hash = '#consensus';
+	}
 	let sequence = 0;
 	let loadedAddress = $state('');
 	let loadedOwner = $state('');
@@ -489,6 +496,7 @@
 						<a
 							class="font-bold underline"
 							href={transitionWarning === viewOwner ? '#consensus' : '#contracts'}
+							onclick={transitionWarning === viewOwner ? openNodeHealth : undefined}
 							>{transitionWarning === viewOwner ? 'See node health' : 'See contracts'}</a
 						>
 					</div>

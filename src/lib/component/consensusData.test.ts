@@ -65,6 +65,23 @@ test('fetchNodeData never calls getConsensusInfo', async () => {
 	assert.equal(run('balance'), 100);
 });
 
+for (const state of ['yours', 'read-only'] as const) {
+	test(`a go-online request is used once for a ${state} account`, () => {
+		const source = readFileSync(new URL('./NodeComponent.svelte', import.meta.url), 'utf8');
+		const reaction = source.match(/\$: if \(goOnline\) \{[\s\S]*?\n\t\}/)?.[0];
+		assert.ok(reaction);
+		const run = componentScript('NodeComponent', {
+			$connectedWallets: [],
+			pageAccountState: () => ({ state })
+		});
+		run(`goOnline = true; ${reaction}`);
+		assert.equal(run('goOnline'), false);
+		assert.equal(run('showRegisterVoteKey'), state === 'yours');
+		run(`showRegisterVoteKey = false; ${reaction}`);
+		assert.equal(run('showRegisterVoteKey'), false);
+	});
+}
+
 const stages = ['supply', 'account'] as const;
 for (const stage of stages) {
 	for (const fails of [false, true]) {
