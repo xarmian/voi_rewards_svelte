@@ -106,6 +106,7 @@ it('reveals only the latest request once and keeps panel focus for unhandled has
 function pageNodePanel(hash = '') {
 	const navigation = mockWindow(hash);
 	const consensus = { focus: vi.fn(), scrollIntoView: vi.fn() };
+	const goto = vi.fn();
 	const source = readFileSync('src/routes/(site)/wallet/[...id]/+page.svelte', 'utf8');
 	const ast = parse(source, { modern: true });
 	const code = (node: unknown) => {
@@ -149,7 +150,16 @@ function pageNodePanel(hash = '') {
 	const create = runInNewContext(
 		compiled.replace(/import \* as \$ from ['"]svelte\/internal\/client['"];?/, '') +
 			'\n createPanel',
-		{ $: client, untrack, createHashTabs, WALLET_TABS, canFixByRegistering, consensus, window }
+		{
+			$: client,
+			untrack,
+			createHashTabs,
+			WALLET_TABS,
+			canFixByRegistering,
+			consensus,
+			goto,
+			window
+		}
 	);
 	let panel!: {
 		open: boolean;
@@ -165,7 +175,7 @@ function pageNodePanel(hash = '') {
 		return () => cleanups.forEach((cleanup) => cleanup?.());
 	});
 	flushSync();
-	return { ...navigation, consensus, panel, dispose };
+	return { ...navigation, consensus, goto, panel, dispose };
 }
 
 const offline: BlockRewardStatus = {
@@ -232,25 +242,24 @@ it('opens and focuses consensus without requesting the dialog, including on anot
 	}
 });
 
-it('sets the hash itself for See node health, so a repeated click is not ignored by the router', async () => {
-	const { panel, location, dispose } = pageNodePanel();
+it('navigates for every plain click on See node health, so the router cannot ignore a repeat', () => {
+	const { panel, goto, dispose } = pageNodePanel();
 	const source = readFileSync('src/routes/(site)/wallet/[...id]/+page.svelte', 'utf8');
 	expect(source).toContain(
 		'onclick={transitionWarning === viewOwner ? openNodeHealth : undefined}'
 	);
 	try {
-		for (let click = 0; click < 2; click++) {
-			location.hash = '#overview';
+		for (let click = 1; click <= 2; click++) {
 			const preventDefault = vi.fn();
 			panel.openNodeHealth({ preventDefault });
 			expect(preventDefault).toHaveBeenCalledOnce();
-			expect(location.hash).toBe('#consensus');
+			expect(goto).toHaveBeenCalledTimes(click);
+			expect(goto).toHaveBeenLastCalledWith('#consensus', { noScroll: true, keepFocus: true });
 		}
-		location.hash = '#overview';
 		const preventDefault = vi.fn();
 		panel.openNodeHealth({ preventDefault, ctrlKey: true });
 		expect(preventDefault).not.toHaveBeenCalled();
-		expect(location.hash).toBe('#overview');
+		expect(goto).toHaveBeenCalledTimes(2);
 	} finally {
 		dispose();
 	}

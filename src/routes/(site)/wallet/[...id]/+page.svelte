@@ -99,11 +99,11 @@
 		return true;
 	}
 	// The router still holds #consensus after the URL is normalized to #overview, so it ignores a
-	// second click on this link. Setting the hash directly always fires hashchange.
+	// second click on this link. goto always navigates, and keeps Back and Forward in step.
 	function openNodeHealth(event: MouseEvent) {
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 		event.preventDefault();
-		window.location.hash = '#consensus';
+		void goto('#consensus', { noScroll: true, keepFocus: true });
 	}
 	let sequence = 0;
 	let loadedAddress = $state('');
