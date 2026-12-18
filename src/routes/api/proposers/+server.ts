@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import { mimirClient } from '$lib/mimir';
-import { fetchWithTimeout, UPSTREAM_TIMEOUT_MS, withDeadline } from '$lib/server/fetchWithTimeout';
+import { UPSTREAM_TIMEOUT_MS, withDeadline } from '$lib/server/fetchWithTimeout';
 import { CACHE_TTL, publicCache } from '$lib/server/httpCache';
 import { parseAddress } from '$lib/server/validate';
 import { INDEXER_SERVER } from '$lib/utils/algodServer';
@@ -69,21 +69,32 @@ async function walletDetails(wallet: string, caller: AbortSignal) {
 async function proposals(wallet: string, start: string, signal: AbortSignal) {
 	const url = new URL('/v2/block-headers', INDEXER_SERVER);
 	url.searchParams.set('proposers', wallet);
-	url.searchParams.set('after-time', `${start}T00:00:00Z`);
+	// after-time is exclusive, so ask from one second earlier to include a block at midnight.
+	const startSeconds = Date.parse(`${start}T00:00:00Z`) / 1000;
+	url.searchParams.set(
+		'after-time',
+		new Date((startSeconds - 1) * 1000).toISOString().replace('.000Z', 'Z')
+	);
 	url.searchParams.set('limit', String(PAGE_SIZE));
 	const days: Record<string, number[]> = {};
 
 	for (let page = 1; page <= MAX_PAGES; page++) {
 		signal.throwIfAborted();
-		const response = await fetchWithTimeout(url.href, { signal, timeoutMs: UPSTREAM_TIMEOUT_MS });
-		if (!response.ok) throw new Error('Indexer request failed');
-		const data = await response.json();
+		// One deadline per page covers both the response and its body.
+		const data = await withDeadline(async (pageDeadline) => {
+			const response = await fetch(url.href, {
+				signal: AbortSignal.any([signal, pageDeadline])
+			});
+			if (!response.ok) throw new Error('Indexer request failed');
+			return response.json();
+		}, UPSTREAM_TIMEOUT_MS);
 		signal.throwIfAborted();
 		if (!Array.isArray(data?.blocks)) throw new Error('Invalid block headers');
 		for (const { round, timestamp } of data.blocks) {
 			if (!Number.isInteger(round) || !Number.isFinite(timestamp)) {
 				throw new Error('Invalid block header');
 			}
+			if (timestamp < startSeconds) continue;
 			const day = new Date(timestamp * 1000).toISOString().slice(0, 10);
 			(days[day] ??= []).push(round);
 		}
