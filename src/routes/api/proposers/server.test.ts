@@ -121,17 +121,20 @@ function page(blocks: unknown[]) {
 }
 
 describe('proposals', () => {
-	it('follows a full page, stops on a short page and groups rounds across UTC midnight', async () => {
-		fetcher.mockResolvedValueOnce(page(fullPage)).mockResolvedValueOnce(
-			page([
-				{ round: 1003, timestamp: midnight },
-				{ round: 1001, timestamp: midnight - 1 },
-				{ round: 1002, timestamp: midnight }
-			])
-		);
+	it('follows short pages until an empty page and groups rounds across UTC midnight', async () => {
+		fetcher
+			.mockResolvedValueOnce(
+				page([
+					{ round: 5, timestamp: midnight },
+					{ round: 1, timestamp: midnight - 1 },
+					{ round: 4, timestamp: midnight }
+				])
+			)
+			.mockResolvedValueOnce(Response.json({ blocks: fullPage.slice(1, 3), 'next-token': 'last' }))
+			.mockResolvedValueOnce(page([]));
 		const body = await get(proposals + '&start=2026-12-01');
-		expect(fetcher).toHaveBeenCalledTimes(2);
-		const [first, second] = fetcher.mock.calls.map(([input]) => new URL(String(input)));
+		expect(fetcher).toHaveBeenCalledTimes(3);
+		const [first, second, third] = fetcher.mock.calls.map(([input]) => new URL(String(input)));
 		expect(first.origin + first.pathname).toBe(
 			'https://mainnet-idx.voi.nodely.dev/v2/block-headers'
 		);
@@ -144,10 +147,10 @@ describe('proposals', () => {
 			...Object.fromEntries(first.searchParams),
 			next: token
 		});
+		expect(third.searchParams.get('next')).toBe('last');
 		expect(Object.keys(body)).toEqual(['2026-12-01', '2026-12-02']);
-		expect(body['2026-12-01']).toEqual(Array.from({ length: 1001 }, (_, i) => i + 1));
-		expect(body['2026-12-02']).toEqual([1002, 1003]);
-		expect(Object.values(body).flat()).toHaveLength(1003);
+		expect(body['2026-12-01']).toEqual([1, 2, 3]);
+		expect(body['2026-12-02']).toEqual([4, 5]);
 	});
 
 	it('defaults to 29 days before today in UTC and omits empty days', async () => {
@@ -159,27 +162,59 @@ describe('proposals', () => {
 		expect(url.searchParams.get('after-time')).toBe('2026-12-05T00:00:00Z');
 	});
 
-	it('stops on a full page without a continuation token', async () => {
-		fetcher.mockResolvedValue(Response.json({ blocks: fullPage }));
-		expect(Object.values(await get(proposals)).flat()).toHaveLength(1000);
+	it.each([
+		{ size: 1000, next: undefined },
+		{ size: 3, next: undefined },
+		{ size: 3, next: null },
+		{ size: 3, next: '' }
+	])('stops after $size blocks with next-token $next', async ({ size, next }) => {
+		fetcher.mockResolvedValue(
+			Response.json({ blocks: fullPage.slice(0, size), 'next-token': next })
+		);
+		expect(Object.values(await get(proposals)).flat()).toHaveLength(size);
 		expect(fetcher).toHaveBeenCalledOnce();
 	});
 
-	it('shares the deadline across pages and discards results on timeout', async () => {
+	it('applies the upstream timeout to each page fetch', async () => {
+		const boundedFetch = vi.spyOn(await import('$lib/server/fetchWithTimeout'), 'fetchWithTimeout');
+		fetcher.mockResolvedValueOnce(page(fullPage)).mockResolvedValueOnce(page([]));
+		await get(proposals);
+		expect(boundedFetch.mock.calls.map(([, options]) => options.timeoutMs)).toEqual([
+			UPSTREAM_TIMEOUT_MS,
+			UPSTREAM_TIMEOUT_MS
+		]);
+	});
+
+	it('cuts off a stalled page fetch after 5000 ms', async () => {
 		vi.useFakeTimers();
-		fetcher
-			.mockImplementationOnce(async () => {
-				vi.advanceTimersByTime(UPSTREAM_TIMEOUT_MS - 1);
-				return page(fullPage);
-			})
-			.mockImplementationOnce(async () => {
-				vi.advanceTimersByTime(1);
-				return page([]);
-			});
-		expect(await get(proposals, 502, 'no-store')).toEqual({
-			error: 'Upstream indexer unavailable'
-		});
-		expect(fetcher.mock.calls[1][1]?.signal?.aborted).toBe(true);
+		fetcher.mockImplementation(() => new Promise(() => {}));
+		const pending = get(proposals, 502, 'no-store');
+		await vi.dynamicImportSettled();
+		await vi.advanceTimersByTimeAsync(4999);
+		const signal = fetcher.mock.calls[0][1]?.signal;
+		expect(signal?.aborted).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(signal?.aborted).toBe(true);
+		expect(await pending).toEqual({ error: 'Upstream indexer unavailable' });
+	});
+
+	it('discards completed pages at the 15000 ms overall deadline', async () => {
+		vi.useFakeTimers();
+		fetcher.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					setTimeout(() => resolve(page(fullPage)), 4000);
+				})
+		);
+		const pending = get(proposals, 502, 'no-store');
+		await vi.dynamicImportSettled();
+		await vi.advanceTimersByTimeAsync(14_999);
+		expect(fetcher).toHaveBeenCalledTimes(4);
+		const signal = fetcher.mock.calls[3][1]?.signal;
+		expect(signal?.aborted).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(signal?.aborted).toBe(true);
+		expect(await pending).toEqual({ error: 'Upstream indexer unavailable' });
 	});
 
 	it('cancels the indexer request when the caller aborts', async () => {
@@ -194,18 +229,22 @@ describe('proposals', () => {
 		});
 	});
 
-	it.each([1000, 1])('returns a count only if page 20 is short (%i blocks)', async (size) => {
-		fetcher.mockImplementation(async () =>
-			page(fetcher.mock.calls.length === 20 ? fullPage.slice(0, size) : fullPage)
-		);
-		if (size === 1000) {
-			expect(await get(proposals, 422, 'no-store')).toEqual({
-				error: 'Too many blocks since start; choose a later start date'
-			});
-		} else {
-			expect(Object.values(await get(proposals)).flat()).toHaveLength(19001);
-		}
-		expect(fetcher).toHaveBeenCalledTimes(20);
+	it('rejects a continuation after 10 nonempty pages without returning partial results', async () => {
+		fetcher.mockImplementation(async () => page(fullPage));
+		expect(await get(proposals, 422, 'no-store')).toEqual({
+			error: 'Too many blocks since start; choose a later start date'
+		});
+		expect(fetcher).toHaveBeenCalledTimes(10);
+	});
+
+	it.each([
+		{ last: 'full without a token', response: Response.json({ blocks: fullPage }), count: 10000 },
+		{ last: 'empty with a token', response: page([]), count: 9000 }
+	])('returns all rounds when page 10 is $last', async ({ response, count }) => {
+		for (let i = 0; i < 9; i++) fetcher.mockResolvedValueOnce(page(fullPage));
+		fetcher.mockResolvedValueOnce(response);
+		expect(Object.values(await get(proposals)).flat()).toHaveLength(count);
+		expect(fetcher).toHaveBeenCalledTimes(10);
 	});
 
 	it.each([
