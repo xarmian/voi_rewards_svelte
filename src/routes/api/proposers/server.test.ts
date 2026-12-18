@@ -140,7 +140,7 @@ describe('proposals', () => {
 		);
 		expect(Object.fromEntries(first.searchParams)).toEqual({
 			proposers: wallet,
-			'after-time': '2026-12-01T00:00:00Z',
+			'after-time': '2026-11-30T23:59:59Z',
 			limit: '1000'
 		});
 		expect(Object.fromEntries(second.searchParams)).toEqual({
@@ -159,7 +159,20 @@ describe('proposals', () => {
 		fetcher.mockResolvedValue(page([]));
 		expect(await get(proposals)).toEqual({});
 		const url = new URL(String(fetcher.mock.calls[0][0]));
-		expect(url.searchParams.get('after-time')).toBe('2026-12-05T00:00:00Z');
+		expect(url.searchParams.get('after-time')).toBe('2026-12-04T23:59:59Z');
+	});
+
+	it('counts a block at the first second of start and none before it', async () => {
+		fetcher.mockResolvedValueOnce(
+			page([
+				{ round: 7, timestamp: midnight - 1 },
+				{ round: 8, timestamp: midnight }
+			])
+		);
+		fetcher.mockResolvedValueOnce(page([]));
+		expect(await get(proposals + '&start=2026-12-02')).toEqual({ '2026-12-02': [8] });
+		const url = new URL(String(fetcher.mock.calls[0][0]));
+		expect(url.searchParams.get('after-time')).toBe('2026-12-01T23:59:59Z');
 	});
 
 	it.each([
@@ -175,14 +188,28 @@ describe('proposals', () => {
 		expect(fetcher).toHaveBeenCalledOnce();
 	});
 
-	it('applies the upstream timeout to each page fetch', async () => {
-		const boundedFetch = vi.spyOn(await import('$lib/server/fetchWithTimeout'), 'fetchWithTimeout');
+	it('bounds each page, body included, by the upstream timeout', async () => {
+		const deadline = vi.spyOn(await import('$lib/server/fetchWithTimeout'), 'withDeadline');
 		fetcher.mockResolvedValueOnce(page(fullPage)).mockResolvedValueOnce(page([]));
 		await get(proposals);
-		expect(boundedFetch.mock.calls.map(([, options]) => options.timeoutMs)).toEqual([
+		expect(deadline.mock.calls.map(([, ms]) => ms)).toEqual([
+			15_000,
 			UPSTREAM_TIMEOUT_MS,
 			UPSTREAM_TIMEOUT_MS
 		]);
+	});
+
+	it('cuts off a page whose body stalls after 5000 ms', async () => {
+		vi.useFakeTimers();
+		fetcher.mockResolvedValue(new Response(new ReadableStream({ start() {} })));
+		const pending = get(proposals, 502, 'no-store');
+		await vi.dynamicImportSettled();
+		await vi.advanceTimersByTimeAsync(4999);
+		const signal = fetcher.mock.calls[0][1]?.signal;
+		expect(signal?.aborted).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(signal?.aborted).toBe(true);
+		expect(await pending).toEqual({ error: 'Upstream indexer unavailable' });
 	});
 
 	it('cuts off a stalled page fetch after 5000 ms', async () => {
