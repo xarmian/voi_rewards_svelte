@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test, vi } from 'vitest';
 import { createRecentBlocks, latest, type RecentState } from './recent';
-import { config } from '$lib/config';
 
 const INDEXER = 'https://mainnet-idx.voi.nodely.dev';
 
@@ -61,7 +60,7 @@ test('polls indexer health then five header-only rounds', async () => {
 		...[100, 99, 98, 97, 96].map((round) => `${INDEXER}/v2/blocks/${round}?header-only=true`)
 	]);
 	assert.equal(
-		urls.some((url) => url.startsWith(config.proposalApiBaseUrl)),
+		urls.some((url) => url.includes('//api.voirewards.com/')),
 		false
 	);
 	const signals = fetch.mock.calls.map(([, init]) => init?.signal);
