@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { load } from '../../routes/(site)/+page.server';
 import { STREAM_TIMEOUT_MS, type HomeData } from './home';
-import { config } from '$lib/config';
 import { ALGOD_SERVER } from '$lib/utils/algodServer';
 const now = new Date('2026-10-25T02:38:00Z');
 function body(url: string) {
@@ -56,7 +55,7 @@ describe('the home streams', () => {
 		expect(urls.filter((url) => url.includes('/v2/ledger/supply'))).toHaveLength(1);
 		for (const url of urls) {
 			expect(url).not.toContain('online-stake');
-			expect(url).not.toContain(config.proposalApiBaseUrl);
+			expect(url).not.toContain('//api.voirewards.com/');
 		}
 	});
 	it.each([

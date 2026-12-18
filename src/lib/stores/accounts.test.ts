@@ -17,7 +17,6 @@ vi.mock('$lib/utils/algod', () => ({
 		supply: mocks.supply
 	}
 }));
-vi.mock('$lib/config', () => ({ config: { proposalApiBaseUrl: 'https://test.invalid' } }));
 
 beforeEach(() => {
 	clearCaches();

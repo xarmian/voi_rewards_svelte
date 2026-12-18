@@ -1,7 +1,6 @@
 import { render } from 'svelte/server';
 import WalletOverview from '$lib/ds/WalletOverview/WalletOverview.svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { config } from '$lib/config';
 const mocks = vi.hoisted(() => ({
 	account: vi.fn(),
 	tokens: vi.fn(),
@@ -79,7 +78,7 @@ it('makes no proposals API request and takes the share from algod online stake',
 	const daily = (stake: number) => (86400 / 2.8) * (1000 / stake);
 	const data = await loadWallet('OWNER', 'OWNER');
 	for (const [url] of vi.mocked(fetch).mock.calls)
-		expect(String(url)).not.toContain(config.proposalApiBaseUrl);
+		expect(String(url)).not.toContain('//api.voirewards.com/');
 	expect(data).not.toHaveProperty('current');
 	expect(data.primary.expectedBlocksPerDay).toBeCloseTo(daily(1e6), 10);
 });

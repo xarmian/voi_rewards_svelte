@@ -3,7 +3,6 @@ import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { readable } from 'svelte/store';
 import type { ChainStatus } from '$lib/stores/chainStatus';
-import { config } from '$lib/config';
 import { loadHome, type HomeData } from '$lib/server/home';
 import { ALGOD_SERVER } from '$lib/utils/algodServer';
 import Layout from '../../routes/(site)/+layout.svelte';
@@ -71,7 +70,7 @@ test('the home load skips every epoch read and returns no epoch fields', async (
 		new Date('2026-10-25T02:38:00Z')
 	);
 	const urls = fetcher.mock.calls.map(([url]) => String(url));
-	expect(urls).not.toContain(config.proposalApiBaseUrl);
+	expect(urls.some((url) => url.includes('//api.voirewards.com/'))).toBe(false);
 	expect(urls).toEqual([
 		`${ALGOD_SERVER}/v2/ledger/supply`,
 		'/api/markets?token=VOI',

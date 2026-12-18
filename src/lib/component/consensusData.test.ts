@@ -17,7 +17,6 @@ function componentScript(name: string, dependencies: Record<string, unknown>) {
 		browser: false,
 		onMount() {},
 		onDestroy() {},
-		config: { proposalApiBaseUrl: '/proposals' },
 		AbortSignal,
 		...dependencies
 	});
