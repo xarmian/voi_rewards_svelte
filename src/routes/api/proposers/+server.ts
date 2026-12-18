@@ -1,13 +1,14 @@
 import { json } from '@sveltejs/kit';
 import { mimirClient } from '$lib/mimir';
-import { UPSTREAM_TIMEOUT_MS, withDeadline } from '$lib/server/fetchWithTimeout';
+import { fetchWithTimeout, UPSTREAM_TIMEOUT_MS, withDeadline } from '$lib/server/fetchWithTimeout';
 import { CACHE_TTL, publicCache } from '$lib/server/httpCache';
 import { parseAddress } from '$lib/server/validate';
 import { INDEXER_SERVER } from '$lib/utils/algodServer';
 import type { RequestEvent } from './$types';
 
 const PAGE_SIZE = 1000;
-const MAX_PAGES = 20;
+const MAX_PAGES = 10;
+const PROPOSALS_DEADLINE_MS = 15_000;
 const cors = { 'Access-Control-Allow-Origin': '*' };
 const uncached = { ...cors, 'Cache-Control': 'no-store' };
 const cached = {
@@ -74,7 +75,7 @@ async function proposals(wallet: string, start: string, signal: AbortSignal) {
 
 	for (let page = 1; page <= MAX_PAGES; page++) {
 		signal.throwIfAborted();
-		const response = await fetch(url.href, { signal });
+		const response = await fetchWithTimeout(url.href, { signal, timeoutMs: UPSTREAM_TIMEOUT_MS });
 		if (!response.ok) throw new Error('Indexer request failed');
 		const data = await response.json();
 		signal.throwIfAborted();
@@ -87,13 +88,13 @@ async function proposals(wallet: string, start: string, signal: AbortSignal) {
 			(days[day] ??= []).push(round);
 		}
 
-		// The indexer can send a continuation token even on the last page.
-		if (data.blocks.length < PAGE_SIZE) break;
+		// Follow the continuation token on every nonempty page, even a short one.
+		const next = data['next-token'];
+		if (data.blocks.length === 0 || !next) break;
 		if (page === MAX_PAGES) {
 			return failure(422, 'Too many blocks since start; choose a later start date');
 		}
-		if (!data['next-token']) break;
-		url.searchParams.set('next', data['next-token']);
+		url.searchParams.set('next', next);
 	}
 
 	const result: Record<string, number[]> = {};
@@ -128,7 +129,7 @@ export async function GET({ url, request }: RequestEvent) {
 	try {
 		return await withDeadline(
 			(deadline) => proposals(wallet, start, AbortSignal.any([request.signal, deadline])),
-			UPSTREAM_TIMEOUT_MS
+			PROPOSALS_DEADLINE_MS
 		);
 	} catch {
 		return failure(502, 'Upstream indexer unavailable');
