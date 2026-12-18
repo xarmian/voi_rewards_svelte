@@ -48,7 +48,6 @@ it('returns the dashboard shape for the quests host without a special case', asy
 });
 describe('the home streams', () => {
 	it('reads online stake once from algod supply, in VOI, and never from the follower', async () => {
-		const legacyHost = 'api.voirewards.com';
 		const result = page(await run());
 		expect(await result.onlineStake).toEqual({ state: 'ready', value: 725_200_000 });
 		const urls = fetcher.mock.calls.map(([url]) => String(url));
@@ -56,7 +55,7 @@ describe('the home streams', () => {
 		expect(urls.filter((url) => url.includes('/v2/ledger/supply'))).toHaveLength(1);
 		for (const url of urls) {
 			expect(url).not.toContain('online-stake');
-			expect(url).not.toContain(`//${legacyHost}/`);
+			expect(url).not.toContain('//api.voirewards.com/');
 		}
 	});
 	it.each([
