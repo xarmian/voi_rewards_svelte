@@ -17,6 +17,7 @@ describe('TASK-29 public HTTP cache policy', () => {
 				'voi-price',
 				'eligibility-count',
 				'mimir',
+				'proposers',
 				'token-analytics',
 				'pool-analytics',
 				'tokens',
