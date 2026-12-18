@@ -3,6 +3,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 import { createRecentBlocks, latest, type RecentState } from './recent';
 
 const INDEXER = 'https://mainnet-idx.voi.nodely.dev';
+const LEGACY_HOST = 'api.voirewards.com';
 
 class Visibility extends EventTarget {
 	visibilityState: DocumentVisibilityState = 'visible';
@@ -60,7 +61,7 @@ test('polls indexer health then five header-only rounds', async () => {
 		...[100, 99, 98, 97, 96].map((round) => `${INDEXER}/v2/blocks/${round}?header-only=true`)
 	]);
 	assert.equal(
-		urls.some((url) => url.includes('//api.voirewards.com/')),
+		urls.some((url) => url.includes(`//${LEGACY_HOST}/`)),
 		false
 	);
 	const signals = fetch.mock.calls.map(([, init]) => init?.signal);

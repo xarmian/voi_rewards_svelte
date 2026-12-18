@@ -75,10 +75,11 @@ it.each([undefined, null, NaN, Infinity])(
 );
 
 it('makes no proposals API request and takes the share from algod online stake', async () => {
+	const legacyHost = 'api.voirewards.com';
 	const daily = (stake: number) => (86400 / 2.8) * (1000 / stake);
 	const data = await loadWallet('OWNER', 'OWNER');
 	for (const [url] of vi.mocked(fetch).mock.calls)
-		expect(String(url)).not.toContain('//api.voirewards.com/');
+		expect(String(url)).not.toContain(`//${legacyHost}/`);
 	expect(data).not.toHaveProperty('current');
 	expect(data.primary.expectedBlocksPerDay).toBeCloseTo(daily(1e6), 10);
 });

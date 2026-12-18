@@ -53,6 +53,7 @@ test('the home layout passes no epoch to the header badge', () => {
 });
 
 test('the home load skips every epoch read and returns no epoch fields', async () => {
+	const legacyHost = 'api.voirewards.com';
 	const fetcher = vi.fn<typeof fetch>(async (input) => {
 		const url = String(input);
 		if (url.includes('/api/markets'))
@@ -70,7 +71,7 @@ test('the home load skips every epoch read and returns no epoch fields', async (
 		new Date('2026-10-25T02:38:00Z')
 	);
 	const urls = fetcher.mock.calls.map(([url]) => String(url));
-	expect(urls.some((url) => url.includes('//api.voirewards.com/'))).toBe(false);
+	expect(urls.some((url) => url.includes(`//${legacyHost}/`))).toBe(false);
 	expect(urls).toEqual([
 		`${ALGOD_SERVER}/v2/ledger/supply`,
 		'/api/markets?token=VOI',
