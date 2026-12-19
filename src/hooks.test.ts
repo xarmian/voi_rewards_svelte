@@ -12,6 +12,11 @@ test('reroutes the legacy wallet details URL to the proposers handler', async ()
 	expect(url.search).toBe('?action=walletDetails&wallet=X');
 });
 
+test('reroutes a trailing slash on the legacy API host to the gone path', async () => {
+	const url = new URL('https://api.voirewards.com/calculator/');
+	expect(await reroute({ url, fetch: vi.fn() })).toBe('/__legacy-api-gone');
+});
+
 test('leaves the main site home page unchanged', async () => {
 	const url = new URL('https://voirewards.com/');
 	expect(await reroute({ url, fetch: vi.fn() })).toBeUndefined();
