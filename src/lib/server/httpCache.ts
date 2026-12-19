@@ -13,6 +13,7 @@ export const CACHE_TTL = Object.freeze({
 	// Labels individual accounts, so it must not lag far behind the chain.
 	'eligibility-count': Object.freeze({ sMaxAge: 600, staleWhileRevalidate: 600 }),
 	mimir: Object.freeze({ sMaxAge: 60, staleWhileRevalidate: 300 }),
+	proposers: Object.freeze({ sMaxAge: 60, staleWhileRevalidate: 300 }),
 	'token-analytics': Object.freeze({ sMaxAge: 120, staleWhileRevalidate: 600 }),
 	'pool-analytics': Object.freeze({ sMaxAge: 120, staleWhileRevalidate: 600 }),
 	tokens: Object.freeze({ sMaxAge: 300, staleWhileRevalidate: 3600 }),

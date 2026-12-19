@@ -25,7 +25,7 @@ export function validatePhase2Pagination(
 	return { page, pageSize };
 }
 
-function parseAddress(value: string): string | null {
+export function parseAddress(value: string): string | null {
 	return value.length === 58 && /^[A-Z2-7]{58}$/.test(value) ? value : null;
 }
 

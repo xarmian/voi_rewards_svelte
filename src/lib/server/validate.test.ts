@@ -1,11 +1,19 @@
 import { expect, it } from 'vitest';
 import {
+	parseAddress,
 	validateMimirParams,
 	validateTokenIdList,
 	validateTokenInfoTokenId,
 	validateTradingPairId
 } from './validate';
 const A = 'A'.repeat(58);
+it('accepts only uppercase 58-character addresses in the Voi alphabet', () => {
+	expect(parseAddress(A)).toBe(A);
+	expect(parseAddress(A.toLowerCase())).toBeNull();
+	expect(parseAddress(A.slice(1))).toBeNull();
+	expect(parseAddress('0'.repeat(58))).toBeNull();
+});
+
 const base = `action=get_arc200_transfers&p_user=${A}&p_limit=100&p_offset=0`;
 const validate = (query: string) => validateMimirParams(new URLSearchParams(query));
 it('accepts user-only transfers only within positive bounded safe round windows', () => {
