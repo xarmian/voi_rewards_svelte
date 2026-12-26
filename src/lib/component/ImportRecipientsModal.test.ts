@@ -504,7 +504,10 @@ test('an invalid token ID drops the lookup before it', async () => {
 
 // --- Holders of an NFT collection ---
 
-const tokensOf = (...owners: string[]) => ({ tokens: owners.map((owner) => ({ owner })) });
+const tokensOf = (...owners: string[]) => ({
+	tokens: owners.map((owner, tokenId) => ({ owner, tokenId })),
+	'total-count': owners.length
+});
 
 async function openCollection(owners: string[], id = '398078') {
 	const modal = await openModal();
@@ -544,6 +547,46 @@ test('NFT holders are not imported after the collection or round was edited', as
 	}
 	await modal.act('handleNFTCollectionImport()');
 	expect(modal.imports[0].map((r) => r.address)).toEqual([A]);
+});
+
+/** Three tokens on two pages: A on the first, B twice on the second. */
+async function openTwoPages() {
+	const modal = await openModal();
+	await modal.type('CollectionId', '398078');
+	await modal.leave('CollectionId');
+	request('contractId=398078').answer({
+		tokens: [{ owner: A, tokenId: '1' }],
+		'next-token': '1',
+		'total-count': 3
+	});
+	await modal.settle();
+	return modal;
+}
+
+test('a total pool is divided over the holders on every page', async () => {
+	const modal = await openTwoPages();
+	request('next-token=1').answer({
+		tokens: [
+			{ owner: B, tokenId: '2' },
+			{ owner: B, tokenId: '3' }
+		],
+		'next-token': null,
+		'total-count': 3
+	});
+	await modal.settle();
+	await modal.act(`amountType = 'total-pool'; amountValue = '3'; handleNFTCollectionImport()`);
+	expect(modal.imports[0].map(({ address, amount }) => [address, Number(amount)])).toEqual([
+		[A, 1],
+		[B, 2]
+	]);
+});
+
+test('NFT holders are not imported when a later page fails', async () => {
+	const modal = await openTwoPages();
+	request('next-token=1').answer({}, false);
+	await modal.settle();
+	await modal.act('handleNFTCollectionImport()');
+	expect(modal.imports).toEqual([]);
 });
 
 test('a collection link imports the holders that were shown', async () => {

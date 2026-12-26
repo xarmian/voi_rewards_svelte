@@ -347,47 +347,93 @@
 		return text.match(/nftnavigator\.xyz\/collection\/(\d+)/)?.[1] ?? text.trim();
 	}
 
-	async function fetchCollectionInfo(id: string, round: string) {
-		const lookup = ++latestCollectionLookup;
-		isLoadingCollectionInfo = true;
-		clearCollectionInfo();
+	/**
+	 * Every token of a collection, or an error: part of the list would leave holders out and pay the
+	 * others too much. Null once `isCurrent` says that a newer lookup has started.
+	 */
+	async function fetchCollectionTokens(id: string, round: string, isCurrent: () => boolean) {
+		const tokens = new Map<string, NFTToken>();
+		let nextToken: string | null = null;
+		let pageCount = 0;
 
-		try {
-			const url = new URL('https://arc72-voi-mainnet.nftnavigator.xyz/nft-indexer/v1/tokens');
+		for (;;) {
+			const url = new URL('https://voi-mainnet-mimirapi.nftnavigator.xyz/nft-indexer/v1/tokens');
 			url.searchParams.set('contractId', id);
+			url.searchParams.set('limit', '1000');
 			if (round && !isNaN(Number(round))) {
 				url.searchParams.set('round', round);
+			}
+			if (nextToken) {
+				url.searchParams.set('next-token', nextToken);
 			}
 
 			const response = await fetch(url.toString());
 			if (!response.ok) {
 				throw new Error('Failed to fetch collection info');
 			}
-
 			const data = await response.json();
-			if (lookup !== latestCollectionLookup) return;
-			if (!data.tokens || !Array.isArray(data.tokens) || data.tokens.length === 0) {
+			if (!isCurrent()) return null;
+			if (!Array.isArray(data.tokens)) {
+				throw new Error('Invalid response from API');
+			}
+
+			data.tokens.forEach((token: NFTToken) => tokens.set(String(token.tokenId), token));
+			nextToken = data['next-token'] ?? null;
+			pageCount++;
+
+			if (!nextToken || data.tokens.length === 0) {
+				if (tokens.size !== data['total-count']) {
+					throw new Error('The list of holders is incomplete. Please try again.');
+				}
+				return { tokens: [...tokens.values()], currentRound: data['current-round'] || 0 };
+			}
+			if (pageCount >= 100) {
+				throw new Error('This collection has too many tokens to import');
+			}
+		}
+	}
+
+	function readMetadata(metadata: unknown): { name?: unknown; image?: unknown } | null {
+		if (typeof metadata !== 'string') return metadata as { name?: unknown; image?: unknown } | null;
+		try {
+			return JSON.parse(metadata);
+		} catch {
+			return null;
+		}
+	}
+
+	async function fetchCollectionInfo(id: string, round: string) {
+		const lookup = ++latestCollectionLookup;
+		isLoadingCollectionInfo = true;
+		clearCollectionInfo();
+
+		try {
+			const collection = await fetchCollectionTokens(
+				id,
+				round,
+				() => lookup === latestCollectionLookup
+			);
+			if (!collection) return;
+			const { tokens } = collection;
+			if (tokens.length === 0) {
 				throw new Error('No tokens found for this collection');
 			}
 
-			currentRound = data.currentRound || 0;
+			currentRound = collection.currentRound;
 
-			// Get first token for collection info
-			const firstToken = data.tokens[0];
-			if (firstToken.metadataURI && firstToken.metadata) {
-				const metadata = JSON.parse(firstToken.metadata);
-				if (metadata.name) {
-					// Extract base name by removing number/index
-					collectionName = metadata.name.replace(/[#\d]+$/, '').trim();
-				}
-				if (metadata.image) {
-					// Handle IPFS URLs
-					collectionImageUrl = metadata.image.replace('ipfs://', 'https://ipfs.io/ipfs/');
-				}
+			// Name and picture come from the first token. Without them the holders are still right.
+			const metadata = readMetadata(tokens[0].metadata);
+			if (typeof metadata?.name === 'string') {
+				// Extract base name by removing number/index
+				collectionName = metadata.name.replace(/[#\d]+$/, '').trim();
+			}
+			if (typeof metadata?.image === 'string') {
+				// Handle IPFS URLs
+				collectionImageUrl = metadata.image.replace('ipfs://', 'https://ipfs.io/ipfs/');
 			}
 
 			// Calculate collection stats
-			const validTokens = data.tokens.filter(
+			const validTokens = tokens.filter(
 				(token: NFTToken) => !token.isBurned && token.owner !== zeroAddress
 			);
 			totalTokens = validTokens.length;
@@ -398,7 +444,7 @@
 
 			// Mark collection as valid if it has tokens and owners
 			isCollectionValid = totalTokens > 0 && uniqueOwners > 0;
-			collectionTokens = { id, round, tokens: data.tokens };
+			collectionTokens = { id, round, tokens };
 		} catch (err) {
 			if (lookup !== latestCollectionLookup) return;
 			console.error('Failed to fetch collection info:', err);
