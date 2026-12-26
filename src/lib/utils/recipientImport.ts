@@ -284,8 +284,11 @@ export function guessColumns(table: ImportTable): {
 	// Only a column titled amount is surely what to pay: a balance or an ID is a number too.
 	const titled = columns.filter((i) => i !== address && !isNote(i) && hasWord(i, ['amount']));
 	const [candidate, ...others] = titles.length > 0 ? titled : numbers;
+	// More cells than titles: an amount such as 1,000 without quotes may be cut in two.
+	const isCut = titles.length > 0 && rows.some((cells) => cells.slice(titles.length).some(Boolean));
 	const isAmount =
 		others.length === 0 &&
+		!isCut &&
 		numbers.includes(candidate) &&
 		(titles.length > 0
 			? titles[candidate].toLowerCase() === 'amount'

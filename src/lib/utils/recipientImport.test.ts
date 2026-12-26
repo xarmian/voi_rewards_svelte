@@ -214,7 +214,8 @@ describe('guessing the columns', () => {
 		`address,amount,amount (VOI)\n${A},20,5000`,
 		`address,prize place\n${A},1`,
 		`address,balance,airdrop\n${A},100000,5 VOI`,
-		`address,balance\n${A},100000`
+		`address,balance\n${A},100000`,
+		`address,amount\n${A},1,000\n${B},500`
 	])('leaves the choice open for an unclear number: %s', (text) => {
 		expect(guess(text).amount).toBe(-1);
 	});
