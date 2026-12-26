@@ -390,6 +390,13 @@ describe.each([
 		expect(await field.paid()).toBeNull();
 	});
 
+	test('a pasted address may have spaces around it', async () => {
+		const field = open();
+		field.type(` ${ALICE}\n`);
+		expect(field.text()).toBe(ALICE);
+		expect(await field.paid()).toBe(ALICE);
+	});
+
 	test('a click into a filled field changes and starts nothing', async () => {
 		const byAddress = open(ALICE);
 		byAddress.click();

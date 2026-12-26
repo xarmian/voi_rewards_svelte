@@ -117,7 +117,9 @@
 	}
 
 	// Every edit ends the last choice at once, before anything new is looked up.
-	function handleInput(text: string) {
+	function handleInput(value: string) {
+		// An address is often pasted with a space or a line break around it.
+		const text = algosdk.isValidAddress(value.trim()) ? value.trim() : value;
 		if (text === searchText) return;
 		setText(text, 'typed');
 		pickedResult = null;
