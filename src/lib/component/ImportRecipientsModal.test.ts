@@ -447,6 +447,23 @@ test('holders are not imported after the token ID was edited, also before the fi
 	expect(modal.imports[0].map((r) => r.address)).toEqual([A]);
 });
 
+test('a token is only imported with its complete list of holders', async () => {
+	for (const pages of [15, Infinity]) {
+		const modal = await openModal();
+		await modal.type('Arc200TokenId', '111');
+		await modal.leave('Arc200TokenId');
+		let page = 0;
+		for (; requests.length > 0 && page < 1000; page++) {
+			const next = page + 1 < pages ? { 'next-token': String(page + 1) } : {};
+			request('contractId=111').answer({ ...holders(page % 2 ? A : B), ...next });
+			await modal.settle();
+		}
+		expect(modal.get('arc200Ready')).toBe(pages === 15);
+		if (pages === 15) expect(page).toBe(15);
+		else expect(modal.get('arc200TokenError')).toMatch(/too many holders/);
+	}
+});
+
 test('an invalid token ID drops the lookup before it', async () => {
 	const modal = await openModal();
 	await modal.type('Arc200TokenId', '111');

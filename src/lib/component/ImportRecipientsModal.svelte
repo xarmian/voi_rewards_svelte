@@ -526,10 +526,9 @@
 				nextToken = data['next-token'];
 				pageCount++;
 
-				// Safety check to prevent infinite loops
-				if (pageCount > 10) {
-					console.warn('Stopped pagination after 10 pages to prevent infinite loop');
-					break;
+				// Part of the list would pay the wrong shares, so stop with an error instead.
+				if (nextToken && pageCount >= 100) {
+					throw new Error('This token has too many holders to import');
 				}
 			} while (nextToken);
 

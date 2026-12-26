@@ -72,10 +72,14 @@ export async function fetchNameAddresses(names: string[]): Promise<Map<string, s
 
 // --- Reading a file ---
 
-/** A header has no recipient, no number and nothing that looks like a mistyped address. */
+/** A header has no recipient, no number and nothing that looks like a mistyped or broken address. */
 function isHeader(cells: string[]): boolean {
 	return cells.every(
-		(cell) => !isRecipientCell(cell) && !isNumericCell(cell) && !/^\S{40,}$|\.algo$/i.test(cell)
+		(cell) =>
+			!isRecipientCell(cell) &&
+			!looksNumeric(cell) &&
+			!/^\S{40,}$|\.algo$/i.test(cell) &&
+			!/[A-Z2-7]{20,}/.test(cell)
 	);
 }
 
@@ -174,9 +178,25 @@ function delimiterOf(record: string): string | undefined {
 }
 
 function readText(content: string): ImportTable {
-	const text = content.replace(/\r\n?/g, '\n').trim();
-	const isMarkdown = text.split('\n').some((line) => line.trim().startsWith('|'));
-	const records = (isMarkdown ? text.split('\n') : cut(text, '\t,;\n', '\n')).filter(
+	// Only blank lines go from the start: a tab there is an empty first cell.
+	const text = content
+		.replace(/^\uFEFF/, '')
+		.replace(/\r\n?/g, '\n')
+		.replace(/^\s*\n/, '')
+		.trimEnd();
+	const lines = text.split('\n');
+	const isMarkdown = lines.some((line) => line.trim().startsWith('|'));
+	const quoted = cut(text, '\t,;\n', '\n');
+	// Two stray quotes, such as ditto marks, must not hide the rows between them in one cell.
+	const hidesRows = quoted.some(
+		(record) =>
+			record.includes('\n') &&
+			record
+				.split('\n')
+				.slice(1)
+				.some((line) => line.split(/[\t,;]/).some((cell) => isRecipientCell(cell.trim())))
+	);
+	const records = (isMarkdown || hidesRows ? lines : quoted).filter(
 		(record) => record.trim() && !/^[-=+|:\s]*[-=][-=+|:\s]*$/.test(record)
 	);
 
@@ -224,8 +244,12 @@ export function columnLabels(table: ImportTable): string[] {
 }
 
 // In order of preference: a file with "from address" and "to address" pays the second.
-const ADDRESS_TITLES = ['recipient', 'to', 'address', 'wallet', 'account', 'accountid'];
-const AMOUNT_TITLES = ['amount', 'value', 'balance'];
+const ADDRESS_TITLES = [
+	...['recipient', 'to', 'destination', 'receiver', 'payee', 'winner', 'holder'],
+	...['address', 'wallet', 'account', 'accountid']
+];
+// An address under one of these is not who gets paid, unless the file has no other.
+const OTHER_PARTY = ['from', 'sender', 'source', 'payer', 'contract', 'token'];
 const NOTE_TITLES = ['note', 'memo', 'message'];
 
 function titleWords(title = ''): string[] {
@@ -260,19 +284,22 @@ export function guessColumns(table: ImportTable): {
 		}
 	};
 
+	const isPayee = (i: number) => !titleWords(titles[i]).some((word) => OTHER_PARTY.includes(word));
 	const address =
-		byTitle(ADDRESS_TITLES, (i) => holds(i, isRecipientCell)) ??
-		columns.find((i) => holds(i, (cell = '') => isPlainAddress(cell))) ??
+		byTitle(ADDRESS_TITLES, (i) => isPayee(i) && holds(i, isRecipientCell)) ??
+		columns.find((i) => isPayee(i) && holds(i, (cell = '') => isPlainAddress(cell))) ??
+		columns.find((i) => isPayee(i) && holds(i, isRecipientCell)) ??
 		columns.find((i) => holds(i, isRecipientCell)) ??
 		0;
 	const isNote = (i: number) => NOTE_TITLES.includes(titles[i]?.toLowerCase());
 	const free = (i: number) => i !== address && !isNote(i);
-	// A file that names its amounts but leaves them empty must not pay some other number instead.
+	const numbers = columns.filter((i) => free(i) && holds(i, looksNumeric));
+	// A file that names its amounts but leaves them empty must not pay some other number instead,
+	// and between several other titles only the person knows which number to pay.
 	const named = columns.some((i) => free(i) && titleWords(titles[i]).includes('amount'));
+	const guessed = titles.length > 0 ? (numbers.length === 1 ? numbers[0] : undefined) : numbers[0];
 	const amount =
-		byTitle(AMOUNT_TITLES, (i) => free(i) && holds(i, looksNumeric)) ??
-		(named ? undefined : columns.find((i) => free(i) && holds(i, (c = '') => isNumericCell(c)))) ??
-		-1;
+		byTitle(['amount'], (i) => numbers.includes(i)) ?? (named ? undefined : guessed) ?? -1;
 	const note = columns.find((i) => i !== address && isNote(i)) ?? -1;
 	return { address, amount, note };
 }
