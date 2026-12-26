@@ -6,6 +6,8 @@ import { zeroAddress } from './arc200Holders';
 export interface ImportTable {
 	titles: string[];
 	rows: string[][];
+	/** A quoted cell over several lines has an address in it, so it may have swallowed other rows. */
+	mayHideRows?: boolean;
 }
 
 /** Answers for the .voi names of one column of one set of rows. */
@@ -204,14 +206,13 @@ function readText(content: string): ImportTable {
 		const ownDelimiter = cells.length === 1 ? delimiterOf(record) : undefined;
 		return ownDelimiter ? splitCells(record, ownDelimiter) : cells;
 	});
-	return withHeader(rows.filter((cells) => cells.some((cell) => cell !== '')));
-}
-
-/** Two stray quotes read as one long cell, which can swallow the rows between them. */
-export function mayHideRows(rows: string[][]): boolean {
-	return rows.some((cells) =>
-		cells.some((cell) => /[\n\t,;]/.test(cell) && cell.split(/[\s,;|"]+/).some(isRecipientCell))
+	// Two stray quotes, such as ditto marks, read as one long cell.
+	const mayHideRows = records.some((record) =>
+		cut(record, '\t,;', '\t,;').some(
+			(cell) => cell.includes('\n') && cell.split(/[\s,;"]+/).some(isRecipientCell)
+		)
 	);
+	return { ...withHeader(rows.filter((cells) => cells.some((cell) => cell !== ''))), mayHideRows };
 }
 
 export function readRecipientData(content: string): ImportTable {
@@ -240,16 +241,6 @@ export function columnLabels(table: ImportTable): string[] {
 	});
 }
 
-const AMOUNT_TITLES = [
-	'amount',
-	'value',
-	'balance',
-	'reward',
-	'payout',
-	'prize',
-	'quantity',
-	'voi'
-];
 // An address under one of these is not the one that gets paid.
 const OTHER_PARTY = ['from', 'sender', 'source', 'payer', 'contract', 'token'];
 const NOTE_TITLES = ['note', 'memo', 'message'];
@@ -290,15 +281,14 @@ export function guessColumns(table: ImportTable): {
 	const address = unclear ? -1 : (recipients[0] ?? 0);
 
 	const numbers = holding(looksNumeric).filter((i) => i !== address);
-	// Every title that speaks of an amount counts, also above cells like "5 VOI" or empty ones.
-	const titled = columns.filter((i) => i !== address && !isNote(i) && hasWord(i, AMOUNT_TITLES));
+	// Only a column titled amount is surely what to pay: a balance or an ID is a number too.
+	const titled = columns.filter((i) => i !== address && !isNote(i) && hasWord(i, ['amount']));
 	const [candidate, ...others] = titles.length > 0 ? titled : numbers;
-	const title = titles[candidate]?.toLowerCase();
 	const isAmount =
 		others.length === 0 &&
 		numbers.includes(candidate) &&
 		(titles.length > 0
-			? title === 'amount' || (numbers.length === 1 && AMOUNT_TITLES.includes(title))
+			? titles[candidate].toLowerCase() === 'amount'
 			: // A number before the address is more likely the number of the row.
 				candidate === recipients.at(-1)! + 1);
 	const amount = isAmount ? candidate : -1;

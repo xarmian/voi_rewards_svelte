@@ -15,7 +15,6 @@
 		fetchNameAddresses,
 		guessColumns,
 		isRecipientCell,
-		mayHideRows,
 		namesInColumn,
 		payeesOf,
 		readRecipientData,
@@ -32,6 +31,7 @@
 	let error: string | null = null;
 	let parsedData: string[][] = [];
 	let columnTitles: string[] = [];
+	let mayHideRows = false;
 	let nameLookup: NameLookup = { rows: [], column: 0, addresses: new Map(), pending: false };
 	// Goes up with every file read, so a slow one can't replace a newer source.
 	let latestRead = 0;
@@ -224,6 +224,7 @@
 		const columns = guessColumns(table);
 		parsedData = table.rows;
 		columnTitles = columnLabels(table);
+		mayHideRows = table.mayHideRows ?? false;
 		addressColumnIndex = columns.address;
 		amountColumnIndex = columns.amount;
 		noteColumnIndex = columns.note;
@@ -822,7 +823,7 @@
 						{/if}
 					</div>
 				</div>
-				{#if mayHideRows(parsedData)}
+				{#if mayHideRows}
 					<p class="mb-3 text-sm text-amber-700 dark:text-amber-400" role="status">
 						One cell has an address inside longer text. If that should be a separate row, remove the
 						quote marks (") from your data and import it again.

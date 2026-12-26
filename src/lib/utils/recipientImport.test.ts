@@ -4,7 +4,6 @@ import {
 	columnLabels,
 	countColumns,
 	guessColumns,
-	mayHideRows,
 	payeesOf,
 	readRecipientData
 } from './recipientImport';
@@ -99,9 +98,12 @@ describe('text formats', () => {
 		[`${A},5,"\n${B},6,"`, true],
 		[`team,address\nRed,${A}\n",${B}\n",${A}`, true],
 		[`"Smith, Bob",${A},5,"\nAnn,${B},6,"`, true],
-		[`${A},5,"two\nlines"\n${B},6,x`, false]
+		[`address\tteam\n${A}\t"\n${B}\t"`, true],
+		[`team\taddress\nRed\t${A}\n"\t${B}\n"\t${A}`, true],
+		[`${A},5,"two\nlines"\n${B},6,x`, false],
+		[`"Smith\nBob",${A},"Thanks, bob.voi"`, false]
 	])('knows when a quoted cell may hide a row: %j', (text, hidden) => {
-		expect(mayHideRows(readRecipientData(text).rows)).toBe(hidden);
+		expect(readRecipientData(text).mayHideRows).toBe(hidden);
 	});
 
 	it('splits at the mark that sets the recipient apart', () => {
@@ -113,7 +115,7 @@ describe('text formats', () => {
 		const table = readRecipientData(
 			`| Address | Amount | Ref |\n| :-- | --- | --: |\n| ${A} | | 7 |\n| ${B} | 5 | a \\| b |`
 		);
-		expect(table).toEqual({
+		expect(table).toMatchObject({
 			titles: ['Address', 'Amount', 'Ref'],
 			rows: [
 				[A, '', '7'],
@@ -169,7 +171,7 @@ describe('JSON', () => {
 			[B, ''],
 			['', '3']
 		]);
-		expect(guessColumns(table)).toEqual({ address: 0, amount: 1, note: -1 });
+		expect(guessColumns(table)).toEqual({ address: 0, amount: -1, note: -1 });
 	});
 });
 
@@ -195,11 +197,8 @@ describe('guessing the columns', () => {
 		expect(guess(`Recipient,${title},Amount\nalice.algo,${A},5`).address).toBe(-1);
 	});
 
-	it('takes the one column titled as an amount, or the number right of the address', () => {
+	it('takes the one column titled amount, or the number right of the address', () => {
 		expect(guess(`address,id,Amount,email\n${A},7,5,x`).amount).toBe(2);
-		for (const title of ['value', 'BALANCE', 'Reward']) {
-			expect(guess(`address,${title},email\n${A},5,x`).amount).toBe(1);
-		}
 		expect(guess(`${A},"1,000",fee refund`)).toEqual({ address: 0, amount: 1, note: -1 });
 	});
 
@@ -214,7 +213,8 @@ describe('guessing the columns', () => {
 		`address,balance,reward\n${A},100000,`,
 		`address,amount,amount (VOI)\n${A},20,5000`,
 		`address,prize place\n${A},1`,
-		`address,balance,airdrop\n${A},100000,5`
+		`address,balance,airdrop\n${A},100000,5 VOI`,
+		`address,balance\n${A},100000`
 	])('leaves the choice open for an unclear number: %s', (text) => {
 		expect(guess(text).amount).toBe(-1);
 	});
