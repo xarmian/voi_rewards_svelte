@@ -4,6 +4,7 @@ import {
 	columnLabels,
 	countColumns,
 	guessColumns,
+	mayHideRows,
 	payeesOf,
 	readRecipientData
 } from './recipientImport';
@@ -94,17 +95,13 @@ describe('text formats', () => {
 		expect(readRecipientData(`address,note\n${A},"${note}"`).rows).toEqual([[A, note]]);
 	});
 
-	it('never hides rows between two stray quotes', () => {
-		expect(readRecipientData(`${A},",5\n${B},",6`).rows).toEqual([
-			[A, '"', '5'],
-			[B, '"', '6']
-		]);
-		const table = readRecipientData(`address,amount,note\n${A},5,"\n${B},6,"\n${A},7,x`);
-		expect(table.rows).toEqual([
-			[A, '5', '"'],
-			[B, '6', '"'],
-			[A, '7', 'x']
-		]);
+	it.each([
+		[`${A},5,"\n${B},6,"`, true],
+		[`team,address\nRed,${A}\n",${B}\n",${A}`, true],
+		[`"Smith, Bob",${A},5,"\nAnn,${B},6,"`, true],
+		[`${A},5,"two\nlines"\n${B},6,x`, false]
+	])('knows when a quoted cell may hide a row: %j', (text, hidden) => {
+		expect(mayHideRows(readRecipientData(text).rows)).toBe(hidden);
 	});
 
 	it('splits at the mark that sets the recipient apart', () => {
@@ -199,8 +196,9 @@ describe('guessing the columns', () => {
 	});
 
 	it('takes the one column titled as an amount, or the number right of the address', () => {
-		for (const title of ['Amount', 'value', 'BALANCE', 'Reward']) {
-			expect(guess(`address,id,${title},email\n${A},7,5,x`).amount).toBe(2);
+		expect(guess(`address,id,Amount,email\n${A},7,5,x`).amount).toBe(2);
+		for (const title of ['value', 'BALANCE', 'Reward']) {
+			expect(guess(`address,${title},email\n${A},5,x`).amount).toBe(1);
 		}
 		expect(guess(`${A},"1,000",fee refund`)).toEqual({ address: 0, amount: 1, note: -1 });
 	});
@@ -215,7 +213,8 @@ describe('guessing the columns', () => {
 		`address,balance,reward\n${A},100000,5 VOI`,
 		`address,balance,reward\n${A},100000,`,
 		`address,amount,amount (VOI)\n${A},20,5000`,
-		`address,prize place\n${A},1`
+		`address,prize place\n${A},1`,
+		`address,balance,airdrop\n${A},100000,5`
 	])('leaves the choice open for an unclear number: %s', (text) => {
 		expect(guess(text).amount).toBe(-1);
 	});

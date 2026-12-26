@@ -186,13 +186,7 @@ function readText(content: string): ImportTable {
 		.trimEnd();
 	const lines = text.split('\n');
 	const isMarkdown = lines.some((line) => line.trim().startsWith('|'));
-	const quoted = cut(text, '\t,;\n', '\n');
-	// Two stray quotes, such as ditto marks, must not hide the rows between them in one cell. What
-	// stands between them starts and ends at the edge of a cell, unlike a note with line breaks.
-	const hidesRows = quoted.some((record) =>
-		record.match(/"[^\S\n]*[\t,;\n][^"]*[\t,;][^\S\n]*"/g)?.some((cell) => cell.includes('\n'))
-	);
-	const records = (isMarkdown || hidesRows ? lines : quoted).filter(
+	const records = (isMarkdown ? lines : cut(text, '\t,;\n', '\n')).filter(
 		(record) => record.trim() && !/^[-=+|:\s]*[-=][-=+|:\s]*$/.test(record)
 	);
 
@@ -211,6 +205,13 @@ function readText(content: string): ImportTable {
 		return ownDelimiter ? splitCells(record, ownDelimiter) : cells;
 	});
 	return withHeader(rows.filter((cells) => cells.some((cell) => cell !== '')));
+}
+
+/** Two stray quotes read as one long cell, which can swallow the rows between them. */
+export function mayHideRows(rows: string[][]): boolean {
+	return rows.some((cells) =>
+		cells.some((cell) => /[\n\t,;]/.test(cell) && cell.split(/[\s,;|"]+/).some(isRecipientCell))
+	);
 }
 
 export function readRecipientData(content: string): ImportTable {
@@ -292,11 +293,12 @@ export function guessColumns(table: ImportTable): {
 	// Every title that speaks of an amount counts, also above cells like "5 VOI" or empty ones.
 	const titled = columns.filter((i) => i !== address && !isNote(i) && hasWord(i, AMOUNT_TITLES));
 	const [candidate, ...others] = titles.length > 0 ? titled : numbers;
+	const title = titles[candidate]?.toLowerCase();
 	const isAmount =
 		others.length === 0 &&
 		numbers.includes(candidate) &&
 		(titles.length > 0
-			? AMOUNT_TITLES.includes(titles[candidate].toLowerCase())
+			? title === 'amount' || (numbers.length === 1 && AMOUNT_TITLES.includes(title))
 			: // A number before the address is more likely the number of the row.
 				candidate === recipients.at(-1)! + 1);
 	const amount = isAmount ? candidate : -1;

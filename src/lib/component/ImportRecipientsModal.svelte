@@ -15,6 +15,7 @@
 		fetchNameAddresses,
 		guessColumns,
 		isRecipientCell,
+		mayHideRows,
 		namesInColumn,
 		payeesOf,
 		readRecipientData,
@@ -821,6 +822,12 @@
 						{/if}
 					</div>
 				</div>
+				{#if mayHideRows(parsedData)}
+					<p class="mb-3 text-sm text-amber-700 dark:text-amber-400" role="status">
+						One cell has an address inside longer text. If that should be a separate row, remove the
+						quote marks (") from your data and import it again.
+					</p>
+				{/if}
 				{#if addressColumnIndex < 0}
 					<p class="mb-3 text-sm text-red-700 dark:text-red-400" role="status">
 						Choose the column with the addresses to pay.
