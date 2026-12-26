@@ -419,7 +419,8 @@
 				throw new Error('No tokens found for this collection');
 			}
 
-			currentRound = collection.currentRound;
+			// With a chosen round the answer names that round, not the current one.
+			currentRound = round ? 0 : collection.currentRound;
 
 			// Name and picture come from the first token. Without them the holders are still right.
 			const metadata = readMetadata(tokens[0].metadata);
