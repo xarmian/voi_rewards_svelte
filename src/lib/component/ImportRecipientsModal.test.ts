@@ -228,6 +228,23 @@ test('closing drops a name lookup that is still running', async () => {
 	expect(modal.imports).toEqual([]);
 });
 
+test('nothing is imported while names are still being looked up', async () => {
+	const modal = await openModal();
+	await modal.paste(`${A},5\nalice.voi,6`);
+	await modal.importAll();
+	await modal.act('toggleAllRows()');
+	await modal.importSelected();
+	expect(modal.imports).toEqual([]);
+	expect(
+		source.match(/disabled=\{nameLookup\.pending \|\| valid\w*RowsCount === 0\}/g)
+	).toHaveLength(2);
+
+	request('alice.voi').answer(names(['alice.voi', C]));
+	await modal.settle();
+	await modal.importAll();
+	expect(modal.imports[0].map((r) => r.address)).toEqual([A, C]);
+});
+
 test('names are looked up once per source and column', async () => {
 	const modal = await openModal();
 	await modal.paste('alice.voi,5\nALICE.voi,6');

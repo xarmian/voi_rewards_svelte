@@ -277,6 +277,9 @@
 	}
 
 	function handleConfirm(importAll = false) {
+		// A name without an answer yet would be left out without a word.
+		if (nameLookup.pending) return;
+
 		const rowsToProcess = importAll
 			? parsedData.map((_, i) => i)
 			: [...selectedRows].sort((a, b) => a - b);
@@ -1461,7 +1464,7 @@
 						color="light"
 						class="px-3 sm:px-5"
 						on:click={() => handleConfirm(true)}
-						disabled={validRowsCount === 0}
+						disabled={nameLookup.pending || validRowsCount === 0}
 					>
 						Import All ({validRowsCount})
 					</Button>
@@ -1469,7 +1472,7 @@
 						color="blue"
 						class="px-3 sm:px-5"
 						on:click={() => handleConfirm(false)}
-						disabled={validSelectedRowsCount === 0}
+						disabled={nameLookup.pending || validSelectedRowsCount === 0}
 					>
 						Import Selected ({validSelectedRowsCount})
 					</Button>
