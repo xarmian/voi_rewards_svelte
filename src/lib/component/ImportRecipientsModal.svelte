@@ -360,7 +360,7 @@
 			const url = new URL('https://voi-mainnet-mimirapi.nftnavigator.xyz/nft-indexer/v1/tokens');
 			url.searchParams.set('contractId', id);
 			url.searchParams.set('limit', '1000');
-			if (round && !isNaN(Number(round))) {
+			if (round) {
 				url.searchParams.set('round', round);
 			}
 			if (nextToken) {
@@ -408,19 +408,28 @@
 		clearCollectionInfo();
 
 		try {
-			const collection = await fetchCollectionTokens(
-				id,
-				round,
-				() => lookup === latestCollectionLookup
-			);
-			if (!collection) return;
-			const { tokens } = collection;
+			const isCurrent = () => lookup === latestCollectionLookup;
+			const latest = await fetchCollectionTokens(id, '', isCurrent);
+			if (!latest) return;
+			currentRound = latest.currentRound;
+
+			let tokens = latest.tokens;
+			if (round) {
+				// For a round that is still to come the API gives today's owners, and it leaves out
+				// tokens without a known mint round. Neither shows in its answer for that round.
+				if (!(Number(round) <= currentRound)) {
+					throw new Error('This round has not been reached yet');
+				}
+				if (tokens.some((token) => token['mint-round'] == null)) {
+					throw new Error('Past holders of this collection are not fully known');
+				}
+				const past = await fetchCollectionTokens(id, round, isCurrent);
+				if (!past) return;
+				tokens = past.tokens;
+			}
 			if (tokens.length === 0) {
 				throw new Error('No tokens found for this collection');
 			}
-
-			// With a chosen round the answer names that round, not the current one.
-			currentRound = round ? 0 : collection.currentRound;
 
 			// Name and picture come from the first token. Without them the holders are still right.
 			const metadata = readMetadata(tokens[0].metadata);
