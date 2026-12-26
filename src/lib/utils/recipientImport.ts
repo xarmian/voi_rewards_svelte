@@ -243,13 +243,7 @@ export function columnLabels(table: ImportTable): string[] {
 	});
 }
 
-// In order of preference: a file with "from address" and "to address" pays the second.
-const ADDRESS_TITLES = [
-	...['recipient', 'to', 'destination', 'receiver', 'payee', 'winner', 'holder'],
-	...['address', 'wallet', 'account', 'accountid']
-];
-// An address under one of these is not who gets paid, unless the file has no other.
-const OTHER_PARTY = ['from', 'sender', 'source', 'payer', 'contract', 'token'];
+const PAID_TITLES = ['amount', 'value', 'balance', 'reward', 'payout', 'prize', 'quantity', 'voi'];
 const NOTE_TITLES = ['note', 'memo', 'message'];
 
 function titleWords(title = ''): string[] {
@@ -265,41 +259,34 @@ function looksNumeric(cell = ''): boolean {
 	return isNumericCell(cell) || (/^[-+]?[\d.,' ]+$/.test(cell) && /\d/.test(cell));
 }
 
-/** Guess the columns; -1 means none. A note is public, so only its title can select one. */
+/**
+ * Find the columns; -1 means none. A payment can't be undone, so a column is only chosen when no
+ * other could be meant. A note is public, so only its title can select one.
+ */
 export function guessColumns(table: ImportTable): {
 	address: number;
 	amount: number;
 	note: number;
 } {
 	const { titles, rows } = table;
-	const columns = Array.from({ length: countColumns(table) }, (_, i) => i);
-	const holds = (i: number, test: (cell?: string) => boolean) =>
-		rows.some((cells) => test(cells[i]));
-	const byTitle = (wanted: string[], fits: (i: number) => boolean) => {
-		for (const word of wanted) {
-			const found =
-				columns.find((i) => titles[i]?.toLowerCase() === word && fits(i)) ??
-				columns.find((i) => titleWords(titles[i]).includes(word) && fits(i));
-			if (found !== undefined) return found;
-		}
-	};
-
-	const isPayee = (i: number) => !titleWords(titles[i]).some((word) => OTHER_PARTY.includes(word));
-	const address =
-		byTitle(ADDRESS_TITLES, (i) => isPayee(i) && holds(i, isRecipientCell)) ??
-		columns.find((i) => isPayee(i) && holds(i, (cell = '') => isPlainAddress(cell))) ??
-		columns.find((i) => isPayee(i) && holds(i, isRecipientCell)) ??
-		columns.find((i) => holds(i, isRecipientCell)) ??
-		0;
 	const isNote = (i: number) => NOTE_TITLES.includes(titles[i]?.toLowerCase());
-	const free = (i: number) => i !== address && !isNote(i);
-	const numbers = columns.filter((i) => free(i) && holds(i, looksNumeric));
-	// A file that names its amounts but leaves them empty must not pay some other number instead,
-	// and between several other titles only the person knows which number to pay.
-	const named = columns.some((i) => free(i) && titleWords(titles[i]).includes('amount'));
-	const guessed = titles.length > 0 ? (numbers.length === 1 ? numbers[0] : undefined) : numbers[0];
-	const amount =
-		byTitle(['amount'], (i) => numbers.includes(i)) ?? (named ? undefined : guessed) ?? -1;
+	const columns = Array.from({ length: countColumns(table) }, (_, i) => i);
+	const holding = (test: (cell?: string) => boolean) =>
+		columns.filter((i) => !isNote(i) && rows.some((cells) => test(cells[i])));
+
+	const recipients = holding(isRecipientCell);
+	const address = recipients.length > 1 ? -1 : (recipients[0] ?? 0);
+
+	const numbers = holding(looksNumeric).filter((i) => i !== address);
+	const titled = numbers.filter((i) => titles[i]?.toLowerCase() === 'amount');
+	const isPaid = (i: number) =>
+		titles.length === 0 || titleWords(titles[i]).some((word) => PAID_TITLES.includes(word));
+	// A file that names its amounts but leaves them empty must not pay some other number instead.
+	const emptyAmounts = columns.some(
+		(i) => !numbers.includes(i) && titleWords(titles[i]).includes('amount')
+	);
+	const single = numbers.length === 1 && isPaid(numbers[0]) && !emptyAmounts ? numbers[0] : -1;
+	const amount = titled.length === 1 ? titled[0] : single;
 	const note = columns.find((i) => i !== address && isNote(i)) ?? -1;
 	return { address, amount, note };
 }

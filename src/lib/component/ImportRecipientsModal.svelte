@@ -769,6 +769,9 @@
 							placeholder=""
 							bind:value={addressColumnIndex}
 						>
+							{#if addressColumnIndex < 0}
+								<option value={-1}>Choose a column</option>
+							{/if}
 							{#each columnTitles as title, i}
 								<option value={i}>{title}</option>
 							{/each}
@@ -818,7 +821,11 @@
 						{/if}
 					</div>
 				</div>
-				{#if nameLookup.pending}
+				{#if addressColumnIndex < 0}
+					<p class="mb-3 text-sm text-red-700 dark:text-red-400" role="status">
+						More than one column has addresses. Choose the one to pay.
+					</p>
+				{:else if nameLookup.pending}
 					<p class="mb-3 text-sm text-gray-600 dark:text-gray-400" role="status">
 						Looking up .voi names...
 					</p>
@@ -1377,7 +1384,7 @@
 													checked={selectedRows.has(i)}
 													on:change={() => toggleRow(i)}
 												/>
-												{#if !payees[i] && !nameLookup.pending}
+												{#if addressColumnIndex >= 0 && !payees[i] && !nameLookup.pending}
 													<i
 														class="fas fa-ban text-red-500 dark:text-red-400"
 														title="This row will be skipped during import due to invalid address"

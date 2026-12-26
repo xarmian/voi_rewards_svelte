@@ -272,6 +272,7 @@ test('a name whose answer is not an address is no recipient', async () => {
 test('only the chosen address column decides whether a row counts', async () => {
 	const modal = await openModal();
 	await modal.paste(`${A},5,${B}\nnobody,6,${C}`);
+	await modal.act('addressColumnIndex = 0');
 	expect(modal.get('validRowsCount')).toBe(1);
 	await modal.act('toggleAllRows()');
 	expect(modal.get('validSelectedRowsCount')).toBe(1);
@@ -347,6 +348,17 @@ test('a column named note is preselected and its first note is kept', async () =
 			{ address: B, amount: '6', note: 'Fee refund' }
 		]
 	]);
+});
+
+test('with several address columns nothing is paid until one is chosen', async () => {
+	const modal = await openModal();
+	await modal.paste(`from,to,amount\n${A},${B},5`);
+	expect(modal.get('validRowsCount')).toBe(0);
+	await modal.importAll();
+	expect(modal.imports).toEqual([]);
+	await modal.act('addressColumnIndex = 1');
+	await modal.importAll();
+	expect(modal.imports[0].map((r) => [r.address, r.amount])).toEqual([[B, '5']]);
 });
 
 test('one column never serves two purposes', async () => {

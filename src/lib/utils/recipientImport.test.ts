@@ -168,48 +168,38 @@ describe('JSON', () => {
 });
 
 describe('guessing the columns', () => {
-	it.each(['ADDRESS', 'Wallet', 'account', 'accountId', 'Recipient', 'to'])(
-		'prefers the address column titled %s when its cells fit',
-		(title) => {
-			expect(guess(`sender,${title},Amount\n${A},${B},5`).address).toBe(1);
-			expect(guess(`sender,${title},Amount\n${A},nobody,5`).address).toBe(0);
+	it('takes the only column with recipients, whatever its title', () => {
+		for (const title of ['ADDRESS', 'Winner', 'Token holder', 'x']) {
+			expect(guess(`name,${title},Amount\nBob,${A},5\nAnn,alice.voi,6`).address).toBe(1);
 		}
-	);
-
-	it('pays the receiving side of a transfer list', () => {
-		expect(guess(`From address,To address,value\n${A},${B},5`)).toEqual({
-			address: 1,
-			amount: 2,
-			note: -1
-		});
+		expect(guess(`address,amount,note\n${A},5,for alice.voi\n${A},5,alice.voi`).address).toBe(0);
 	});
 
-	it.each(['Destination', 'Payee', 'Winner', 'Holder', 'Prize goes here'])(
-		'pays the column titled %s, not a sender or a contract',
-		(title) => {
-			for (const other of ['Sender address', 'From wallet', 'Contract address']) {
-				expect(guess(`${title},${other},Amount\n${A},${B},5`).address).toBe(0);
-				expect(guess(`${other},${title},Amount\n${B},${A},5`).address).toBe(1);
-			}
-		}
-	);
+	it.each([
+		`Winner,Address,Amount\nalice.voi,${A},5\nBob Smith,${B},6`,
+		`Destination,Sender address,Amount\n${A},${B},5`,
+		`From address,To address,Amount\n${A},${B},5`,
+		`Contract address,Token holder,Amount\n${A},${B},5`,
+		`${A},${B},5`
+	])('leaves the choice open between several columns with recipients: %s', (text) => {
+		expect(guess(text)).toEqual({ address: -1, amount: 2, note: -1 });
+	});
 
-	it('prefers the column titled amount, or else the only one with numbers', () => {
-		expect(guess(`address,id,Amount\n${A},7,5`).amount).toBe(2);
-		for (const title of ['value', 'BALANCE', 'reward']) {
+	it('takes the column titled amount, or the only number when it is one to pay', () => {
+		expect(guess(`address,id,Amount,Staked amount\n${A},7,5,9`).amount).toBe(2);
+		for (const title of ['value', 'BALANCE', 'Reward (VOI)']) {
 			expect(guess(`address,${title},email\n${A},5,x`).amount).toBe(1);
 		}
+		expect(guess(`${A},"1,000",fee refund`)).toEqual({ address: 0, amount: 1, note: -1 });
 	});
 
-	it('leaves the choice open between several titled numbers', () => {
-		expect(guess(`address,reward,balance\n${A},5,100000`).amount).toBe(-1);
-		expect(guess(`address,id,value\n${A},7,5`).amount).toBe(-1);
-	});
-
-	it('takes the first number when nothing is titled, in any notation', () => {
-		expect(guess(`${A},x,1e3,0.5\n${B},y,0x10,.5`).amount).toBe(2);
-		expect(guess(`${A},0,foo\n${B},0,bar`)).toEqual({ address: 0, amount: 1, note: -1 });
-		expect(guess(`${A},-1,fee refund`)).toEqual({ address: 0, amount: 1, note: -1 });
+	it.each([
+		`address,reward,staked amount\n${A},5,100000`,
+		`address,amount (USD),amount (VOI)\n${A},5,100000`,
+		`address,Telegram ID\n${A},123456789`,
+		`1,${A},50\n2,${B},60`
+	])('leaves the choice open for an unclear number: %s', (text) => {
+		expect(guess(text).amount).toBe(-1);
 	});
 
 	it('does not pay another number when the amounts are empty or a memo is numeric', () => {
