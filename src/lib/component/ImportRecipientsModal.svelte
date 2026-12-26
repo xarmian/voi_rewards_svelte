@@ -1,20 +1,26 @@
 <script lang="ts">
-	import {
-		isDecimalAmount,
-		isNumericCell,
-		multiplyDecimal,
-		baseUnitsToDecimal
-	} from '$lib/chain/sendAmounts';
+	import { isDecimalAmount, multiplyDecimal, baseUnitsToDecimal } from '$lib/chain/sendAmounts';
 	import { decimalToBaseUnits } from '$lib/chain/baseUnits';
 	import { Modal, Button, Select, Input, Label } from 'flowbite-svelte';
 	import type { Recipient } from '$lib/types/recipients';
-	import algosdk from 'algosdk';
 	import {
 		buildHolderRecipients,
 		countValidHolders,
 		filterHolders
 	} from '$lib/utils/arc200Holders';
 	import type { HolderBalance } from '$lib/utils/arc200Holders';
+	import {
+		amountOf,
+		columnLabels,
+		fetchNameAddresses,
+		guessColumns,
+		isRecipientCell,
+		namesInColumn,
+		payeesOf,
+		readRecipientData,
+		voiName,
+		type NameLookup
+	} from '$lib/utils/recipientImport';
 
 	export let open = false;
 	export let onClose = () => {};
@@ -23,24 +29,21 @@
 	const zeroAddress = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ';
 
 	let error: string | null = null;
-	let parsedData: {
-		cells: string[];
-		isValid: boolean;
-		resolvedAddress?: string;
-	}[] = [];
+	let parsedData: string[][] = [];
+	let columnTitles: string[] = [];
+	let nameLookup: NameLookup = { rows: [], column: 0, addresses: new Map(), pending: false };
+	// Goes up with every file read, so a slow one can't replace a newer source.
+	let latestRead = 0;
 	let addressColumnIndex = 0;
 	let amountColumnIndex = -1;
 	let noteColumnIndex = -1;
-	let columnCount = 0;
 	let selectedRows = new Set<number>();
 	let allRowsSelected = false;
 	let isDragging = false;
 	let importStep: 'initial' | 'nft-collection' | 'arc200-token' | 'preview' = 'initial';
-	let rawContent = '';
 	let showPasteArea = false;
 	let collectionId = '';
 	let tempCollectionId = '';
-	let isLoadingNFTHolders = false;
 	let amountType: 'none' | 'per-holder' | 'per-nft' | 'total-pool' = 'none';
 	let amountValue = '';
 	let roundNumber = '';
@@ -53,12 +56,13 @@
 	let currentRound = 0;
 	let isCollectionValid = false;
 	let collectionError: string | null = null;
+	let collectionTokens: { id: string; round: string; tokens: NFTToken[] } | null = null;
+	let latestCollectionLookup = 0;
 
 	// ARC200 token import variables
 	let arc200TokenId = '';
 	let tempArc200TokenId = '';
 	let isLoadingArc200TokenInfo = false;
-	let isLoadingArc200Holders = false;
 	let arc200TokenName = '';
 	let arc200TokenSymbol = '';
 	let arc200TokenDecimals = 0;
@@ -71,7 +75,8 @@
 	let arc200MinimumBalance = '';
 
 	// Track qualified holders when minimum balance changes
-	let arc200TokenData: { balances: HolderBalance[] } | null = null;
+	let arc200TokenData: { id: string; balances: HolderBalance[] } | null = null;
+	let latestArc200Lookup = 0;
 
 	function calculateQualifiedHolders() {
 		if (!arc200TokenData || !arc200TokenData.balances) {
@@ -91,7 +96,7 @@
 			// Count holders with balance above minimum
 			const qualified = filterHolders(
 				arc200TokenData.balances,
-				arc200TokenId,
+				arc200TokenData.id,
 				minimumBalance
 			).length;
 
@@ -107,13 +112,6 @@
 		calculateQualifiedHolders();
 	}
 
-	// A row of an imported JSON holder file: { balances: [{ accountId | address, balance }] }.
-	interface JsonBalanceRow {
-		accountId?: unknown;
-		address?: unknown;
-		balance?: unknown;
-	}
-
 	interface NFTToken {
 		contractId: number;
 		tokenId: string;
@@ -125,23 +123,26 @@
 		'mint-round': number;
 	}
 
-	$: validRowsCount = parsedData.filter((row) => {
-		const address = row.cells[addressColumnIndex];
-		if (!address) return false;
-		if (address.endsWith('.voi')) {
-			return row.isValid && row.resolvedAddress;
-		}
-		return row.isValid && isValidAddressContent(address);
-	}).length;
-	$: validSelectedRowsCount = [...selectedRows].filter((i) => {
-		const row = parsedData[i];
-		const address = row?.cells[addressColumnIndex];
-		if (!address) return false;
-		if (address.endsWith('.voi')) {
-			return row.isValid && row.resolvedAddress;
-		}
-		return row.isValid && isValidAddressContent(address);
-	}).length;
+	// Holders can only be imported for what the fields say now, also before a field is left.
+	$: arc200Ready =
+		isArc200TokenValid &&
+		arc200TokenData !== null &&
+		arc200TokenData.id === tempArc200TokenId.trim();
+	$: collectionReady =
+		isCollectionValid &&
+		collectionTokens !== null &&
+		collectionTokens.id === collectionIdOf(tempCollectionId) &&
+		collectionTokens.round === tempRoundNumber;
+
+	// One column can't serve two purposes; the address column wins.
+	$: if (amountColumnIndex === addressColumnIndex) amountColumnIndex = -1;
+	$: if (noteColumnIndex === addressColumnIndex) noteColumnIndex = -1;
+
+	$: lookUpNames(parsedData, addressColumnIndex);
+	// Who each row pays. The counts, the preview and the import all read this list.
+	$: payees = payeesOf(parsedData, addressColumnIndex, nameLookup);
+	$: validRowsCount = payees.filter((payee) => payee !== null).length;
+	$: validSelectedRowsCount = [...selectedRows].filter((i) => payees[i]).length;
 
 	function handleDragOver(event: DragEvent) {
 		event.preventDefault();
@@ -174,255 +175,70 @@
 			error = 'Excel files are not supported. Save the sheet as CSV and import that instead.';
 			return;
 		}
+		const read = ++latestRead;
 		try {
-			rawContent = await file.text();
-			parseContent();
-			importStep = 'preview';
-		} catch (err) {
-			error = 'Failed to read file. Please try again.';
+			const content = await file.text();
+			if (read !== latestRead) return;
+			showSource(content);
+		} catch {
+			if (read === latestRead) error = 'Failed to read file. Please try again.';
 		}
 	}
 
 	async function handlePasteFromClipboard() {
+		const read = ++latestRead;
 		try {
 			const clipboardText = await navigator.clipboard.readText();
+			if (read !== latestRead) return;
 			if (!clipboardText) {
 				showPasteArea = true;
 				return;
 			}
 
-			// Try parsing the content first
-			rawContent = clipboardText;
-			const prevParsedData = parsedData;
-			parseContent();
-
-			// If no valid addresses found or parsing failed, show paste area
-			if (parsedData.length === 0 || !parsedData.some((row) => row.isValid)) {
-				parsedData = prevParsedData; // Restore previous state
+			// Without a single recipient, show the paste area instead
+			if (!readRecipientData(clipboardText).rows.some((cells) => cells.some(isRecipientCell))) {
 				showPasteArea = true;
 				error = 'No valid addresses found in clipboard. Please paste your data manually.';
 				return;
 			}
-
-			// Content is valid, proceed with import
-			importStep = 'preview';
-			error = null;
-		} catch (err) {
+			showSource(clipboardText);
+		} catch {
+			if (read !== latestRead) return;
 			showPasteArea = true;
 			error = 'Failed to read clipboard. Please paste your data manually.';
 		}
 	}
 
 	function handlePasteContent(event: ClipboardEvent | { currentTarget: HTMLTextAreaElement }) {
-		try {
-			let text;
-			if (event instanceof ClipboardEvent) {
-				text = event.clipboardData?.getData('text');
-			} else {
-				text = event.currentTarget.value;
-			}
-
-			if (!text) return;
-
-			rawContent = text;
-			parseContent();
-			importStep = 'preview';
-			showPasteArea = false;
-			error = null;
-		} catch (err) {
-			error = err instanceof Error ? err.message : 'Failed to parse content';
-		}
+		const text =
+			event instanceof ClipboardEvent
+				? event.clipboardData?.getData('text')
+				: event.currentTarget.value;
+		if (text) showSource(text);
 	}
 
-	function parseContent() {
-		try {
-			parsedData = parseContentData(rawContent);
-			columnCount = Math.max(...parsedData.map((row) => row.cells.length), 0);
-			autoDetectColumns();
-			error = null;
-		} catch (err) {
-			error = err instanceof Error ? err.message : 'Failed to parse content';
-			parsedData = [];
-		}
+	function showSource(content: string) {
+		clearSource();
+		const table = readRecipientData(content);
+		const columns = guessColumns(table);
+		parsedData = table.rows;
+		columnTitles = columnLabels(table);
+		addressColumnIndex = columns.address;
+		amountColumnIndex = columns.amount;
+		noteColumnIndex = columns.note;
+		importStep = 'preview';
+		showPasteArea = false;
+		error = null;
 	}
 
-	function parseContentData(content: string) {
-		// Try parsing as JSON first
-		try {
-			const jsonData = JSON.parse(content);
-			if (Array.isArray(jsonData)) {
-				// Convert JSON array to our expected format
-				return jsonData.map((row) => {
-					const cells = Object.values(row).map((value) => String(value));
-					const isValid = cells.some((cell) => isValidAddressContent(cell));
-					return { cells, isValid };
-				});
-			}
-
-			// Support JSON object with balances: [{ accountId, contractId, balance }]
-			if (jsonData && typeof jsonData === 'object' && Array.isArray(jsonData.balances)) {
-				return jsonData.balances
-					.filter((b: JsonBalanceRow | null) => b && (b.accountId || b.address))
-					.map((b: JsonBalanceRow) => {
-						const address = String(b.accountId || b.address);
-						const balance = b.balance !== undefined && b.balance !== null ? String(b.balance) : '';
-						const cells = [address, balance];
-						const isValid = isValidAddressContent(address);
-						return { cells, isValid };
-					});
-			}
-		} catch {
-			// If JSON parsing fails, continue with other formats
-		}
-
-		const lines = content.trim().split('\n');
-		const result: { cells: string[]; isValid: boolean }[] = [];
-
-		// Detect format
-		const isMarkdown = lines.some((line) => line.trim().startsWith('|'));
-
-		for (const line of lines) {
-			const trimmedLine = line.trim();
-			if (!trimmedLine) continue;
-
-			// Skip markdown table formatting
-			if (trimmedLine.startsWith('|-') || trimmedLine.startsWith('+-')) continue;
-
-			let cells: string[];
-			if (isMarkdown) {
-				cells = trimmedLine
-					.split('|')
-					.map((cell) => cell.trim())
-					.filter((cell) => cell.length > 0);
-			} else {
-				// Try different delimiters
-				if (trimmedLine.includes('\t')) {
-					cells = trimmedLine.split('\t');
-				} else if (trimmedLine.includes(',')) {
-					cells = trimmedLine.split(',');
-				} else if (trimmedLine.includes(';')) {
-					cells = trimmedLine.split(';');
-				} else {
-					cells = [trimmedLine]; // Single column
-				}
-			}
-
-			// Clean cells
-			cells = cells.map((cell) => cell.trim());
-
-			// Skip header-like rows
-			if (
-				cells.some(
-					(cell) =>
-						cell.toLowerCase().includes('address') ||
-						cell.toLowerCase().includes('wallet') ||
-						cell.toLowerCase().includes('amount')
-				)
-			) {
-				continue;
-			}
-
-			// Validate potential address
-			const isValid = cells.some((cell) => isValidAddressContent(cell));
-
-			result.push({ cells, isValid });
-		}
-
-		return result;
-	}
-
-	function isValidAddressContent(content: string): boolean {
-		// Skip obviously invalid content
-		if (!content || typeof content !== 'string') return false;
-
-		const trimmed = content.trim();
-
-		// Skip if it's just repeated characters
-		if (/^(.)\1+$/.test(trimmed)) return false;
-
-		// Skip if it's just hyphens, equals signs, or other common separators
-		if (/^[-=_|]+$/.test(trimmed)) return false;
-
-		// Skip if it contains obvious non-address characters, but accept .voi addresses
-		if (/[^A-Z0-9]/.test(trimmed) && !trimmed.endsWith('.voi')) return false;
-
-		// if address is a .voi address, return true only if it has been resolved
-		if (trimmed.endsWith('.voi')) {
-			const row = parsedData.find((r) => r.cells[addressColumnIndex] === trimmed);
-			return !!(row?.isValid && row?.resolvedAddress);
-		}
-
-		// Try validating as Algorand address
-		try {
-			return algosdk.isValidAddress(trimmed);
-		} catch {
-			return false;
-		}
-	}
-
-	function autoDetectColumns() {
-		// Reset indices
-		addressColumnIndex = 0;
-		amountColumnIndex = -1;
-		noteColumnIndex = -1;
-
-		if (parsedData.length === 0) return;
-
-		// Try to find address column
-		for (let i = 0; i < columnCount; i++) {
-			const hasValidAddress = parsedData.some((row) => {
-				try {
-					return row.cells[i] && algosdk.isValidAddress(row.cells[i]);
-				} catch {
-					return false;
-				}
-			});
-			if (hasValidAddress) {
-				addressColumnIndex = i;
-				break;
-			}
-		}
-
-		// Try to find amount column (looking for numeric values)
-		for (let i = 0; i < columnCount; i++) {
-			if (i === addressColumnIndex) continue;
-			const hasNumericValue = parsedData.some((row) => {
-				const value = row.cells[i];
-				return value && isNumericCell(value);
-			});
-			if (hasNumericValue) {
-				amountColumnIndex = i;
-				break;
-			}
-		}
-
-		// Try to find note column (looking for text that contains "note" in column header)
-		for (let i = 0; i < columnCount; i++) {
-			if (i === addressColumnIndex || i === amountColumnIndex) continue;
-
-			// First check the first row for a header with "note"
-			const firstRow = parsedData[0]?.cells[i]?.toLowerCase();
-			if (
-				firstRow &&
-				(firstRow.includes('note') || firstRow.includes('message') || firstRow.includes('memo'))
-			) {
-				noteColumnIndex = i;
-				// Skip first row for notes since it's a header
-				break;
-			}
-
-			// If no header found, look for a column with string values
-			const hasStringValue = parsedData.some((row, index) => {
-				if (index === 0) return false; // Skip potential header row
-				const value = row.cells[i];
-				return value && typeof value === 'string' && value.length > 0 && !isNumericCell(value);
-			});
-
-			if (hasStringValue) {
-				noteColumnIndex = i;
-				break;
-			}
-		}
+	/** Forget the imported rows, and with them any file read or name lookup still on its way. */
+	function clearSource() {
+		latestRead++;
+		parsedData = [];
+		columnTitles = [];
+		nameLookup = { rows: [], column: 0, addresses: new Map(), pending: false };
+		selectedRows = new Set();
+		allRowsSelected = false;
 	}
 
 	function toggleAllRows() {
@@ -442,162 +258,76 @@
 		allRowsSelected = selectedRows.size === parsedData.length;
 	}
 
-	async function resolveVoiNames() {
-		if (addressColumnIndex < 0) return;
+	// Each lookup belongs to one set of rows and one column. A newer one replaces it, and then its
+	// answer is dropped.
+	async function lookUpNames(rows: string[][], column: number) {
+		const names = namesInColumn(rows, column);
+		const lookup: NameLookup = { rows, column, addresses: new Map(), pending: names.length > 0 };
+		nameLookup = lookup;
+		if (names.length === 0) return;
 
-		// Reset resolved addresses
-		parsedData = parsedData.map((row) => ({
-			...row,
-			resolvedAddress: undefined,
-			isValid: !row.cells[addressColumnIndex]?.endsWith('.voi') && row.isValid // Keep existing validity for non-.voi addresses
-		}));
-
-		// Find all .voi names that need resolution
-		const voiRows = parsedData
-			.map((row, index) => ({
-				index,
-				name: row.cells[addressColumnIndex]
-			}))
-			.filter((row) => row.name?.endsWith('.voi'));
-
-		if (voiRows.length === 0) return;
-
+		let addresses = lookup.addresses;
 		try {
-			// Batch resolve all .voi names in a single API call
-			const names = voiRows.map((row) => row.name);
-
-			// Make the API call directly to get the full response data
-			const url = `https://api.envoi.sh/api/address/${names.join(',')}`;
-			const response = await fetch(url);
-			if (!response.ok) {
-				throw new Error('Failed to resolve .voi names');
-			}
-
-			const data: { results: { address: string; name: string }[] } = await response.json();
-
-			// Create a map of normalized name to result for efficient lookup
-			const resultMap = new Map(data.results.map((result) => [result.name.toLowerCase(), result]));
-
-			// Update each row with its matching result
-			voiRows.forEach(({ index, name }) => {
-				const result = resultMap.get(name.toLowerCase());
-				if (result) {
-					parsedData[index].resolvedAddress = result.address;
-					parsedData[index].isValid = true;
-				} else {
-					parsedData[index].isValid = false;
-				}
-			});
+			addresses = await fetchNameAddresses(names);
 		} catch (err) {
 			console.error('Failed to resolve .voi names:', err);
-			// Mark all .voi rows as invalid on error
-			voiRows.forEach(({ index }) => {
-				parsedData[index].isValid = false;
-			});
 		}
-
-		// Force reactivity update
-		parsedData = [...parsedData];
+		if (nameLookup !== lookup) return;
+		nameLookup = { ...lookup, addresses, pending: false };
 	}
 
-	// Watch for address column changes
-	$: if (importStep === 'preview') {
-		resolveVoiNames();
-	}
-
-	$: if (addressColumnIndex >= 0) {
-		resolveVoiNames();
-	}
-
-	async function handleConfirm(importAll = false) {
-		const recipients: Recipient[] = [];
+	function handleConfirm(importAll = false) {
 		const rowsToProcess = importAll
-			? parsedData
-					.map((row, i) => ({ row, i }))
-					.filter(({ row }) => {
-						const address = row.cells[addressColumnIndex];
-						if (!address) return false;
-						if (address.endsWith('.voi')) {
-							return row.isValid && row.resolvedAddress;
-						}
-						return row.isValid && isValidAddressContent(address);
-					})
-					.map(({ i }) => i)
+			? parsedData.map((_, i) => i)
 			: [...selectedRows].sort((a, b) => a - b);
 
-		if (!importAll && rowsToProcess.length === 0) {
+		if (rowsToProcess.length === 0) {
 			error = 'Please select at least one row to import';
 			return;
 		}
 
-		try {
-			for (const i of rowsToProcess) {
-				const row = parsedData[i];
-				if (!row || !row.cells[addressColumnIndex]) continue;
-
-				const addressOrName = row.cells[addressColumnIndex];
-				const amountCell = amountColumnIndex >= 0 ? row.cells[amountColumnIndex] || '' : '';
-				const amount = isDecimalAmount(amountCell) ? amountCell : '';
-				const note = noteColumnIndex >= 0 ? row.cells[noteColumnIndex] || '' : '';
-
-				// Skip invalid rows
-				if (addressOrName.endsWith('.voi') && (!row.isValid || !row.resolvedAddress)) {
-					continue;
-				}
-
-				if (row.resolvedAddress) {
-					// Use already resolved .voi address
-					recipients.push({
-						address: row.resolvedAddress,
-						amount,
-						note,
-						info: null,
-						isLoading: false,
-						isValid: true
-					});
-				} else if (isValidAddressContent(addressOrName)) {
-					recipients.push({
-						address: addressOrName,
-						amount,
-						note,
-						info: null,
-						isLoading: false,
-						isValid: true
-					});
-				}
-			}
-
-			if (recipients.length === 0) {
-				error = 'No valid recipients found';
-				return;
-			}
-
-			onConfirm(recipients);
-			handleClose();
-		} catch (err) {
-			error = err instanceof Error ? err.message : 'Failed to process recipients';
+		const recipients: Recipient[] = [];
+		for (const i of rowsToProcess) {
+			const address = payees[i];
+			if (!address) continue;
+			recipients.push({
+				address,
+				amount: amountColumnIndex >= 0 ? amountOf(parsedData[i][amountColumnIndex]) : '',
+				note: noteColumnIndex >= 0 ? (parsedData[i][noteColumnIndex] ?? '') : '',
+				info: null,
+				isLoading: false,
+				isValid: true
+			});
 		}
+
+		if (recipients.length === 0) {
+			error = 'No valid recipients found';
+			return;
+		}
+
+		onConfirm(recipients);
+		handleClose();
 	}
 
 	function handleClose() {
 		error = null;
-		collectionError = null;
-		arc200TokenError = null;
-		selectedRows.clear();
-		allRowsSelected = false;
+		clearSource();
+		resetCollection();
+		resetArc200Token();
 		importStep = 'initial';
-		rawContent = '';
-		collectionId = '';
-		arc200TokenId = '';
-		arc200MinimumBalance = '';
-		arc200TokenData = null;
-		isCollectionValid = false;
-		isArc200TokenValid = false;
 		onClose();
 	}
 
-	async function fetchCollectionInfo(id: string, round?: string) {
-		isLoadingCollectionInfo = true;
+	function resetCollection() {
+		latestCollectionLookup++;
+		isLoadingCollectionInfo = false;
+		collectionId = tempCollectionId = '';
+		roundNumber = tempRoundNumber = '';
+		clearCollectionInfo();
+	}
+
+	function clearCollectionInfo() {
+		collectionTokens = null;
 		collectionName = '';
 		collectionImageUrl = '';
 		totalTokens = 0;
@@ -605,6 +335,17 @@
 		currentRound = 0;
 		isCollectionValid = false;
 		collectionError = null;
+	}
+
+	/** The collection a field means: a plain ID, or the one in an NFT Navigator link. */
+	function collectionIdOf(text: string): string {
+		return text.match(/nftnavigator\.xyz\/collection\/(\d+)/)?.[1] ?? text.trim();
+	}
+
+	async function fetchCollectionInfo(id: string, round: string) {
+		const lookup = ++latestCollectionLookup;
+		isLoadingCollectionInfo = true;
+		clearCollectionInfo();
 
 		try {
 			const url = new URL('https://arc72-voi-mainnet.nftnavigator.xyz/nft-indexer/v1/tokens');
@@ -619,6 +360,7 @@
 			}
 
 			const data = await response.json();
+			if (lookup !== latestCollectionLookup) return;
 			if (!data.tokens || !Array.isArray(data.tokens) || data.tokens.length === 0) {
 				throw new Error('No tokens found for this collection');
 			}
@@ -651,12 +393,14 @@
 
 			// Mark collection as valid if it has tokens and owners
 			isCollectionValid = totalTokens > 0 && uniqueOwners > 0;
+			collectionTokens = { id, round, tokens: data.tokens };
 		} catch (err) {
+			if (lookup !== latestCollectionLookup) return;
 			console.error('Failed to fetch collection info:', err);
 			collectionError = err instanceof Error ? err.message : 'Failed to fetch collection info';
 			isCollectionValid = false;
 		} finally {
-			isLoadingCollectionInfo = false;
+			if (lookup === latestCollectionLookup) isLoadingCollectionInfo = false;
 		}
 	}
 
@@ -670,23 +414,7 @@
 	function handleCollectionIdBlur() {
 		if (tempCollectionId !== collectionId) {
 			collectionId = tempCollectionId;
-			const id = collectionId.includes('nftnavigator.xyz/collection/')
-				? collectionId.split('collection/')[1].split(/[^0-9]/)[0]
-				: collectionId;
-
-			if (id && !isNaN(Number(id)) && id.length >= 6) {
-				fetchCollectionInfo(id, roundNumber);
-			} else {
-				collectionName = '';
-				collectionImageUrl = '';
-				isCollectionValid = false;
-
-				if (collectionId.trim()) {
-					collectionError = 'Invalid collection ID format';
-				} else {
-					collectionError = null;
-				}
-			}
+			lookUpCollection();
 		}
 	}
 
@@ -698,16 +426,20 @@
 	function handleRoundNumberBlur() {
 		if (tempRoundNumber !== roundNumber) {
 			roundNumber = tempRoundNumber;
-			if (collectionId) {
-				const id = collectionId.includes('nftnavigator.xyz/collection/')
-					? collectionId.split('collection/')[1].split(/[^0-9]/)[0]
-					: collectionId;
-
-				if (id && !isNaN(Number(id)) && id.length >= 6) {
-					fetchCollectionInfo(id, roundNumber);
-				}
-			}
+			lookUpCollection();
 		}
+	}
+
+	function lookUpCollection() {
+		const id = collectionIdOf(collectionId);
+		if (/^\d{6,}$/.test(id)) {
+			fetchCollectionInfo(id, roundNumber);
+			return;
+		}
+		latestCollectionLookup++;
+		isLoadingCollectionInfo = false;
+		clearCollectionInfo();
+		if (id) collectionError = 'Invalid collection ID format';
 	}
 
 	// ARC200 Token Holder functions
@@ -720,26 +452,21 @@
 	function handleArc200TokenIdBlur() {
 		if (tempArc200TokenId !== arc200TokenId) {
 			arc200TokenId = tempArc200TokenId;
+			const id = arc200TokenId.trim();
 
-			if (arc200TokenId && !isNaN(Number(arc200TokenId))) {
-				fetchArc200TokenInfo(arc200TokenId);
+			if (/^[1-9]\d*$/.test(id)) {
+				fetchArc200TokenInfo(id);
 			} else {
-				arc200TokenName = '';
-				arc200TokenSymbol = '';
-				arc200TokenImageUrl = '';
-				isArc200TokenValid = false;
-
-				if (arc200TokenId.trim()) {
-					arc200TokenError = 'Invalid token ID format';
-				} else {
-					arc200TokenError = null;
-				}
+				clearArc200TokenInfo();
+				if (id) arc200TokenError = 'Invalid token ID format';
 			}
 		}
 	}
 
-	async function fetchArc200TokenInfo(id: string) {
-		isLoadingArc200TokenInfo = true;
+	/** Forget the holders that were found, and drop the answer of a lookup still on its way. */
+	function clearArc200TokenInfo() {
+		latestArc200Lookup++;
+		isLoadingArc200TokenInfo = false;
 		arc200TokenName = '';
 		arc200TokenSymbol = '';
 		arc200TokenDecimals = 0;
@@ -749,6 +476,18 @@
 		isArc200TokenValid = false;
 		arc200TokenError = null;
 		arc200TokenData = null;
+	}
+
+	function resetArc200Token() {
+		clearArc200TokenInfo();
+		arc200TokenId = tempArc200TokenId = '';
+		arc200MinimumBalance = '';
+	}
+
+	async function fetchArc200TokenInfo(id: string) {
+		clearArc200TokenInfo();
+		const lookup = latestArc200Lookup;
+		isLoadingArc200TokenInfo = true;
 
 		try {
 			// Create a complete holders list with pagination support
@@ -772,6 +511,7 @@
 				}
 
 				const data = await response.json();
+				if (lookup !== latestArc200Lookup) return;
 				if (!data.balances || !Array.isArray(data.balances)) {
 					throw new Error('Invalid response from API');
 				}
@@ -791,9 +531,7 @@
 			} while (nextToken);
 
 			// Create a complete data object with all balances
-			const completeData = {
-				balances: allBalances
-			};
+			const completeData = { id, balances: allBalances };
 
 			if (allBalances.length === 0) {
 				throw new Error('No token holders found');
@@ -821,22 +559,23 @@
 			// Calculate qualified holders based on current minimum balance
 			calculateQualifiedHolders();
 		} catch (err) {
+			if (lookup !== latestArc200Lookup) return;
 			console.error('Failed to fetch token info:', err);
 			arc200TokenError = err instanceof Error ? err.message : 'Failed to fetch token info';
 			isArc200TokenValid = false;
 			arc200TokenData = null;
 		} finally {
-			isLoadingArc200TokenInfo = false;
+			if (lookup === latestArc200Lookup) isLoadingArc200TokenInfo = false;
 		}
 	}
 
-	async function handleArc200TokenImport() {
-		if (!arc200TokenId) {
+	function handleArc200TokenImport() {
+		if (!tempArc200TokenId.trim()) {
 			error = 'Please enter a token ID';
 			return;
 		}
 
-		if (!isArc200TokenValid) {
+		if (!arc200Ready || !arc200TokenData) {
 			error = 'Invalid token ID or no holders found';
 			return;
 		}
@@ -858,76 +597,23 @@
 			return;
 		}
 
-		isLoadingArc200Holders = true;
 		error = null;
 
 		try {
-			// If we already have the token data, use it instead of fetching again
-			let validHolders = [];
-
-			if (arc200TokenData && arc200TokenData.balances) {
-				// Filter out zero address, creator address, negative balances, and balances below minimum
-				validHolders = filterHolders(arc200TokenData.balances, arc200TokenId, minimumBalance);
-			} else {
-				// We need to fetch the data with pagination
-				const allBalances = [];
-				let nextToken = null;
-				let pageCount = 0;
-				const limit = 1000;
-
-				do {
-					// Build URL with pagination parameters
-					const url = new URL(`https://voi-mainnet-mimirapi.nftnavigator.xyz/arc200/balances`);
-					url.searchParams.set('contractId', arc200TokenId);
-					url.searchParams.set('limit', limit.toString());
-					if (nextToken) {
-						url.searchParams.set('next-token', nextToken);
-					}
-
-					const response = await fetch(url.toString());
-					if (!response.ok) {
-						throw new Error('Failed to fetch token holders');
-					}
-
-					const data = await response.json();
-					if (!data.balances || !Array.isArray(data.balances)) {
-						throw new Error('Invalid response from API');
-					}
-
-					// Add balances from this page to our collection
-					allBalances.push(...data.balances);
-
-					// Get next token for pagination
-					nextToken = data['next-token'];
-					pageCount++;
-
-					// Safety check to prevent infinite loops
-					if (pageCount > 10) {
-						console.warn('Stopped pagination after 10 pages to prevent infinite loop');
-						break;
-					}
-				} while (nextToken);
-
-				// Filter out zero address, creator address, negative balances, and balances below minimum
-				validHolders = filterHolders(allBalances, arc200TokenId, minimumBalance);
-			}
-
+			// Leaves out the zero address, the contract, negative balances and those below the minimum
+			const validHolders = filterHolders(
+				arc200TokenData.balances,
+				arc200TokenData.id,
+				minimumBalance
+			);
 			if (validHolders.length === 0) {
 				throw new Error('No valid holders found for this token');
 			}
 
-			const recipients: Recipient[] = buildHolderRecipients(
-				validHolders,
-				arc200DistributionType,
-				amountValue
-			);
-
-			onConfirm(recipients);
+			onConfirm(buildHolderRecipients(validHolders, arc200DistributionType, amountValue));
 			handleClose();
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Failed to fetch token holders';
-		} finally {
-			isLoadingArc200Holders = false;
+			error = err instanceof Error ? err.message : 'Failed to import token holders';
 		}
 	}
 
@@ -935,19 +621,14 @@
 		return value.trim().split('.')[1]?.length ?? 0;
 	}
 
-	async function handleNFTCollectionImport() {
-		if (!collectionId) {
+	function handleNFTCollectionImport() {
+		if (!tempCollectionId.trim()) {
 			error = 'Please enter a collection ID';
 			return;
 		}
 
-		// Extract collection ID from URL if needed
-		const id = collectionId.includes('nftnavigator.xyz/collection/')
-			? collectionId.split('collection/')[1].split(/[^0-9]/)[0]
-			: collectionId;
-
-		if (!id || isNaN(Number(id))) {
-			error = 'Invalid collection ID';
+		if (!collectionReady || !collectionTokens) {
+			error = 'Invalid collection ID or no holders found';
 			return;
 		}
 
@@ -961,29 +642,12 @@
 			return;
 		}
 
-		isLoadingNFTHolders = true;
 		error = null;
 
 		try {
-			const url = new URL('https://arc72-voi-mainnet.nftnavigator.xyz/nft-indexer/v1/tokens');
-			url.searchParams.set('contractId', id);
-			if (roundNumber) {
-				url.searchParams.set('round', roundNumber);
-			}
-
-			const response = await fetch(url.toString());
-			if (!response.ok) {
-				throw new Error('Failed to fetch NFT holders');
-			}
-
-			const data = await response.json();
-			if (!data.tokens || !Array.isArray(data.tokens)) {
-				throw new Error('Invalid response from NFT indexer');
-			}
-
 			// Create a map to count NFTs per holder
 			const holdersMap = new Map<string, number>();
-			data.tokens.forEach((token: NFTToken) => {
+			collectionTokens.tokens.forEach((token) => {
 				if (!token.isBurned && token.owner && token.owner !== zeroAddress) {
 					holdersMap.set(token.owner, (holdersMap.get(token.owner) || 0) + 1);
 				}
@@ -1037,9 +701,7 @@
 			onConfirm(recipients);
 			handleClose();
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Failed to fetch NFT holders';
-		} finally {
-			isLoadingNFTHolders = false;
+			error = err instanceof Error ? err.message : 'Failed to import NFT holders';
 		}
 	}
 </script>
@@ -1049,27 +711,27 @@
 	size="xl"
 	on:close={handleClose}
 	class="w-full h-full flex items-center"
+	classBody="w-full"
 	data-modal-import
 >
 	<div class="w-full flex flex-col max-h-[calc(100vh-4rem)]">
 		<div class="flex-none">
-			<div class="flex items-center justify-between mb-6">
-				<h3 class="text-xl font-bold text-gray-900 dark:text-white">Import Recipients</h3>
+			<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-4 sm:mb-6 sm:pr-8">
+				<h3 class="pr-8 text-xl font-bold text-gray-900 dark:text-white">Import Recipients</h3>
 				{#if importStep === 'preview'}
-					<div class="flex items-center gap-4">
-						<div class="text-sm text-gray-500">
-							{parsedData.length} rows found
+					<div class="flex items-center gap-2 sm:gap-4">
+						<div class="text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
+							{parsedData.length}
+							{parsedData.length === 1 ? 'row' : 'rows'} found
 						</div>
 						<Button
 							color="light"
 							size="sm"
+							class="whitespace-nowrap px-3"
 							on:click={() => {
+								clearSource();
 								importStep = 'initial';
-								parsedData = [];
-								selectedRows.clear();
-								allRowsSelected = false;
 								error = null;
-								rawContent = '';
 							}}
 						>
 							<i class="fas fa-redo-alt mr-2"></i>
@@ -1091,7 +753,7 @@
 			{/if}
 
 			{#if importStep === 'preview'}
-				<div class="mb-6 grid grid-cols-2 gap-4">
+				<div class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
 					<div>
 						<label
 							for="address-column"
@@ -1099,9 +761,14 @@
 						>
 							Address Column
 						</label>
-						<Select class="w-full" bind:value={addressColumnIndex}>
-							{#each Array(columnCount), i}
-								<option value={i}>Column {i + 1}</option>
+						<Select
+							id="address-column"
+							class="w-full"
+							placeholder=""
+							bind:value={addressColumnIndex}
+						>
+							{#each columnTitles as title, i}
+								<option value={i}>{title}</option>
 							{/each}
 						</Select>
 					</div>
@@ -1112,20 +779,58 @@
 						>
 							Amount Column (Optional)
 						</label>
-						<Select class="w-full" bind:value={amountColumnIndex}>
+						<Select id="amount-column" class="w-full" placeholder="" bind:value={amountColumnIndex}>
 							<option value={-1}>None</option>
-							{#each Array(columnCount), i}
-								{#if i !== addressColumnIndex}
-									<option value={i}>Column {i + 1}</option>
+							{#each columnTitles as title, i}
+								{#if i !== addressColumnIndex && i !== noteColumnIndex}
+									<option value={i}>{title}</option>
 								{/if}
 							{/each}
 						</Select>
 					</div>
+					<div>
+						<label
+							for="note-column"
+							class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+						>
+							Note Column (Optional)
+						</label>
+						<Select
+							id="note-column"
+							placeholder=""
+							class="w-full"
+							aria-describedby={noteColumnIndex >= 0 ? 'note-column-warning' : undefined}
+							bind:value={noteColumnIndex}
+						>
+							<option value={-1}>None</option>
+							{#each columnTitles as title, i}
+								{#if i !== addressColumnIndex && i !== amountColumnIndex}
+									<option value={i}>{title}</option>
+								{/if}
+							{/each}
+						</Select>
+						{#if noteColumnIndex >= 0}
+							<p id="note-column-warning" class="mt-1 text-xs text-amber-700 dark:text-amber-400">
+								Notes are public. Anyone can read them on the blockchain.
+							</p>
+						{/if}
+					</div>
 				</div>
+				{#if nameLookup.pending}
+					<p class="mb-3 text-sm text-gray-600 dark:text-gray-400" role="status">
+						Looking up .voi names...
+					</p>
+				{:else if validRowsCount < parsedData.length}
+					<p class="mb-3 text-sm text-red-700 dark:text-red-400" role="status">
+						{parsedData.length - validRowsCount}
+						{parsedData.length - validRowsCount === 1 ? 'row has' : 'rows have'} no valid recipient and
+						will be skipped.
+					</p>
+				{/if}
 			{/if}
 		</div>
 
-		<div class="flex-1 min-h-0 overflow-auto">
+		<div class="flex-1 min-h-[16rem] sm:min-h-0 overflow-auto">
 			{#if importStep === 'initial'}
 				<div
 					class="h-96 border-2 border-dashed rounded-lg p-8 text-center flex items-center justify-center {isDragging
@@ -1223,7 +928,7 @@
 				</div>
 			{:else if importStep === 'nft-collection'}
 				<div
-					class="flex items-center justify-center place-self-center border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-lg px-8 py-8 sm:px-28 text-center"
+					class="flex items-center justify-center place-self-center border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-lg px-4 py-8 sm:px-28 text-center"
 				>
 					<div class="w-full max-w-lg mx-auto space-y-6">
 						<div class="text-gray-500 dark:text-gray-400">
@@ -1269,12 +974,12 @@
 								</div>
 							{/if}
 
-							{#if collectionName || collectionImageUrl}
+							{#if collectionReady && (collectionName || collectionImageUrl)}
 								<div
 									class="p-4 bg-gray-50 dark:bg-gray-900/50 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900/40 hover:outline hover:outline-gray-300 dark:hover:outline-gray-700"
 								>
 									<a
-										href={`https://nftnavigator.xyz/collection/${collectionId.includes('collection/') ? collectionId.split('collection/')[1].split(/[^0-9]/)[0] : collectionId}`}
+										href={`https://nftnavigator.xyz/collection/${collectionIdOf(collectionId)}`}
 										target="_blank"
 										class="flex items-start gap-4"
 									>
@@ -1292,9 +997,7 @@
 														{collectionName}
 													</h4>
 													<p class="text-sm text-gray-500 dark:text-gray-400">
-														Collection #{collectionId.includes('collection/')
-															? collectionId.split('collection/')[1].split(/[^0-9]/)[0]
-															: collectionId}
+														Collection #{collectionIdOf(collectionId)}
 													</p>
 													<div class="flex gap-4 mt-2 text-sm justify-center">
 														<div>
@@ -1338,7 +1041,7 @@
 
 							<div class="space-y-2">
 								<Label>Distribution Amount (Optional)</Label>
-								<div class="flex gap-2">
+								<div class="flex flex-wrap justify-center gap-2">
 									<Button
 										color={amountType === 'none' ? 'blue' : 'light'}
 										size="sm"
@@ -1401,8 +1104,7 @@
 									color="alternative"
 									on:click={() => {
 										importStep = 'initial';
-										collectionId = '';
-										collectionError = null;
+										resetCollection();
 										error = null;
 									}}
 								>
@@ -1410,18 +1112,13 @@
 								</Button>
 								<Button
 									color="blue"
-									disabled={isLoadingNFTHolders || !isCollectionValid}
+									disabled={!collectionReady}
 									on:click={handleNFTCollectionImport}
-									class={!isCollectionValid && !isLoadingNFTHolders ? 'relative group' : ''}
+									class={!collectionReady ? 'relative group' : ''}
 								>
-									{#if isLoadingNFTHolders}
-										<i class="fas fa-spinner fa-spin mr-2"></i>
-										Loading...
-									{:else}
-										Import Holders
-									{/if}
+									Import Holders
 
-									{#if !isCollectionValid && !isLoadingNFTHolders && collectionId.trim()}
+									{#if !collectionReady && collectionId.trim()}
 										<div
 											class="hidden group-hover:block absolute -top-10 left-1/2 transform -translate-x-1/2 w-48 p-2 bg-gray-900 text-white text-xs rounded-lg"
 										>
@@ -1435,7 +1132,7 @@
 				</div>
 			{:else if importStep === 'arc200-token'}
 				<div
-					class="flex items-center justify-center place-self-center border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-lg px-8 py-8 sm:px-28 text-center"
+					class="flex items-center justify-center place-self-center border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-lg px-4 py-8 sm:px-28 text-center"
 				>
 					<div class="w-full max-w-lg mx-auto space-y-6">
 						<div class="text-gray-500 dark:text-gray-400">
@@ -1475,7 +1172,7 @@
 								</div>
 							{/if}
 
-							{#if arc200TokenName || arc200TokenSymbol}
+							{#if arc200Ready && (arc200TokenName || arc200TokenSymbol)}
 								<div
 									class="p-4 bg-gray-50 dark:bg-gray-900/50 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900/40 hover:outline hover:outline-gray-300 dark:hover:outline-gray-700"
 								>
@@ -1516,7 +1213,7 @@
 
 							<div class="space-y-2">
 								<Label>Distribution Amount (Optional)</Label>
-								<div class="flex gap-2">
+								<div class="flex flex-wrap justify-center gap-2">
 									<Button
 										color={arc200DistributionType === 'equal' ? 'blue' : 'light'}
 										size="sm"
@@ -1582,7 +1279,7 @@
 								/>
 								<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
 									Only include holders with at least this many tokens
-									{#if arc200TokenData && arc200TokenHolders > 0}
+									{#if arc200Ready && arc200TokenHolders > 0}
 										{#if arc200MinimumBalance && parseFloat(arc200MinimumBalance) > 0}
 											<span class="ml-1 font-medium">
 												({arc200QualifiedHolders} of {arc200TokenHolders} holders qualify)
@@ -1601,8 +1298,7 @@
 									color="alternative"
 									on:click={() => {
 										importStep = 'initial';
-										arc200TokenId = '';
-										arc200TokenError = null;
+										resetArc200Token();
 										error = null;
 									}}
 								>
@@ -1610,18 +1306,13 @@
 								</Button>
 								<Button
 									color="blue"
-									disabled={isLoadingArc200Holders || !isArc200TokenValid}
+									disabled={!arc200Ready}
 									on:click={handleArc200TokenImport}
-									class={!isArc200TokenValid && !isLoadingArc200Holders ? 'relative group' : ''}
+									class={!arc200Ready ? 'relative group' : ''}
 								>
-									{#if isLoadingArc200Holders}
-										<i class="fas fa-spinner fa-spin mr-2"></i>
-										Loading...
-									{:else}
-										Import Holders
-									{/if}
+									Import Holders
 
-									{#if !isArc200TokenValid && !isLoadingArc200Holders && arc200TokenId.trim()}
+									{#if !arc200Ready && arc200TokenId.trim()}
 										<div
 											class="hidden group-hover:block absolute -top-10 left-1/2 transform -translate-x-1/2 w-48 p-2 bg-gray-900 text-white text-xs rounded-lg"
 										>
@@ -1637,28 +1328,35 @@
 				<div class="h-full border dark:border-gray-700 rounded-lg overflow-hidden">
 					<div class="h-full overflow-auto">
 						<table class="w-full text-sm text-left">
-							<thead class="text-xs uppercase bg-gray-50 dark:bg-gray-900/50 sticky top-0">
+							<thead class="text-xs bg-gray-50 dark:bg-gray-900/50 sticky top-0">
 								<tr>
-									<th class="p-4 bg-gray-50 dark:bg-gray-900/50">
+									<th class="px-3 py-4 sm:p-4 bg-gray-50 dark:bg-gray-900/50">
 										<div class="flex items-center">
 											<input
 												type="checkbox"
 												class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500 dark:border-gray-600 dark:focus:ring-blue-600"
+												aria-label="Select all rows"
 												checked={allRowsSelected}
 												on:change={toggleAllRows}
 											/>
 										</div>
 									</th>
-									{#each Array(columnCount), i}
-										<th class="px-4 py-3 font-medium bg-gray-50 dark:bg-gray-900/50">
-											<div class="flex items-center gap-2">
-												<span>Column {i + 1}</span>
+									{#each columnTitles as title, i}
+										<th class="px-3 sm:px-4 py-3 font-medium bg-gray-50 dark:bg-gray-900/50">
+											<div class="flex flex-wrap items-center gap-x-2">
+												<span class="break-words">{title}</span>
 												{#if i === addressColumnIndex}
-													<span class="text-xs font-normal text-gray-500">(Address)</span>
+													<span class="text-xs font-normal text-gray-600 dark:text-gray-400"
+														>(Address)</span
+													>
 												{:else if i === amountColumnIndex}
-													<span class="text-xs font-normal text-gray-500">(Amount)</span>
+													<span class="text-xs font-normal text-gray-600 dark:text-gray-400"
+														>(Amount)</span
+													>
 												{:else if i === noteColumnIndex}
-													<span class="text-xs font-normal text-gray-500">(Note)</span>
+													<span class="text-xs font-normal text-gray-600 dark:text-gray-400"
+														>(Note)</span
+													>
 												{/if}
 											</div>
 										</th>
@@ -1668,15 +1366,16 @@
 							<tbody class="divide-y dark:divide-gray-700">
 								{#each parsedData as row, i}
 									<tr class="bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">
-										<td class="p-4">
+										<td class="px-3 py-4 sm:p-4">
 											<div class="flex items-center gap-2">
 												<input
 													type="checkbox"
 													class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500 dark:border-gray-600 dark:focus:ring-blue-600"
+													aria-label={`Select row ${i + 1}`}
 													checked={selectedRows.has(i)}
 													on:change={() => toggleRow(i)}
 												/>
-												{#if !isValidAddressContent(row.cells[addressColumnIndex])}
+												{#if !payees[i] && !nameLookup.pending}
 													<i
 														class="fas fa-ban text-red-500 dark:text-red-400"
 														title="This row will be skipped during import due to invalid address"
@@ -1684,47 +1383,62 @@
 												{/if}
 											</div>
 										</td>
-										{#each Array(columnCount), j}
-											<td class="px-4 py-3 font-mono">
-												{#if j === addressColumnIndex && row.cells[j]}
+										{#each columnTitles.keys() as j}
+											{@const cell = row[j] ?? ''}
+											<td
+												class="px-3 sm:px-4 py-3 font-mono {j === addressColumnIndex
+													? 'min-w-[11rem] sm:min-w-[14rem]'
+													: ''}"
+											>
+												{#if j === addressColumnIndex}
+													{@const name = voiName(cell)}
+													{@const waiting = name !== null && nameLookup.pending}
 													<div class="flex flex-col gap-1">
 														<div class="flex items-center gap-2">
 															<span
-																class={!row.isValid
+																class:break-all={isRecipientCell(cell) && name === null}
+																class={!payees[i] && !waiting
 																	? 'text-red-600 dark:text-red-400 line-through'
 																	: 'text-gray-900 dark:text-white'}
 															>
-																{row.cells[j]}
+																{cell}
 															</span>
-															{#if !row.isValid}
+															{#if !payees[i] && !waiting}
 																<i
 																	class="fas fa-exclamation-circle text-red-600 dark:text-red-400"
-																	title={/\.algo$/i.test(row.cells[j])
+																	title={/\.algo$/i.test(cell)
 																		? 'This import takes Voi addresses and .voi names.'
-																		: /\.voi$/i.test(row.cells[j])
+																		: name !== null
 																			? 'This name did not resolve to an address.'
 																			: 'Invalid address format'}
 																></i>
 															{/if}
 														</div>
-														{#if row.cells[j].endsWith('.voi')}
-															{#if row.resolvedAddress}
+														{#if name !== null}
+															{#if payees[i]}
 																<div
-																	class="text-xs font-mono break-all text-gray-500 dark:text-gray-400"
+																	class="text-xs font-mono break-all text-gray-600 dark:text-gray-400"
 																>
-																	{row.resolvedAddress}
+																	{payees[i]}
+																</div>
+															{:else if waiting}
+																<div class="text-xs text-gray-600 dark:text-gray-400 font-normal">
+																	Resolving...
 																</div>
 															{:else}
-																<div class="text-xs text-gray-500 dark:text-gray-400 font-normal">
-																	Resolving...
+																<div class="text-xs text-red-600 dark:text-red-400 font-sans">
+																	Name not found
 																</div>
 															{/if}
 														{/if}
 													</div>
+												{:else if j === amountColumnIndex && payees[i] && cell && !amountOf(cell)}
+													<span class="text-red-600 dark:text-red-400 line-through">{cell}</span>
+													<div class="text-xs text-red-600 dark:text-red-400 font-sans">
+														Imported without an amount
+													</div>
 												{:else}
-													<span class="text-gray-600 dark:text-gray-400">
-														{row.cells[j] || ''}
-													</span>
+													<span class="text-gray-600 dark:text-gray-400">{cell}</span>
 												{/if}
 											</td>
 										{/each}
@@ -1738,11 +1452,14 @@
 		</div>
 
 		<div class="flex-none mt-6 pt-4 border-t dark:border-gray-700">
-			<div class="flex justify-end gap-3">
-				<Button color="alternative" on:click={handleClose}>Cancel Import</Button>
+			<div class="flex justify-end gap-2 sm:gap-3">
+				<Button color="alternative" class="px-3 sm:px-5" on:click={handleClose}
+					>Cancel Import</Button
+				>
 				{#if importStep === 'preview'}
 					<Button
 						color="light"
+						class="px-3 sm:px-5"
 						on:click={() => handleConfirm(true)}
 						disabled={validRowsCount === 0}
 					>
@@ -1750,6 +1467,7 @@
 					</Button>
 					<Button
 						color="blue"
+						class="px-3 sm:px-5"
 						on:click={() => handleConfirm(false)}
 						disabled={validSelectedRowsCount === 0}
 					>
