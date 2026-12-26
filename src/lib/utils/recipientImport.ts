@@ -243,7 +243,18 @@ export function columnLabels(table: ImportTable): string[] {
 	});
 }
 
-const PAID_TITLES = ['amount', 'value', 'balance', 'reward', 'payout', 'prize', 'quantity', 'voi'];
+const AMOUNT_TITLES = [
+	'amount',
+	'value',
+	'balance',
+	'reward',
+	'payout',
+	'prize',
+	'quantity',
+	'voi'
+];
+// An address under one of these is not the one that gets paid.
+const OTHER_PARTY = ['from', 'sender', 'source', 'payer', 'contract', 'token'];
 const NOTE_TITLES = ['note', 'memo', 'message'];
 
 function titleWords(title = ''): string[] {
@@ -274,19 +285,25 @@ export function guessColumns(table: ImportTable): {
 	const holding = (test: (cell?: string) => boolean) =>
 		columns.filter((i) => !isNote(i) && rows.some((cells) => test(cells[i])));
 
+	const hasWord = (i: number, words: string[]) =>
+		titleWords(titles[i]).some((word) => words.includes(word));
+
 	const recipients = holding(isRecipientCell);
-	const address = recipients.length > 1 ? -1 : (recipients[0] ?? 0);
+	const unclear = recipients.length > 1 || recipients.some((i) => hasWord(i, OTHER_PARTY));
+	const address = unclear ? -1 : (recipients[0] ?? 0);
 
 	const numbers = holding(looksNumeric).filter((i) => i !== address);
-	const titled = numbers.filter((i) => titles[i]?.toLowerCase() === 'amount');
-	const isPaid = (i: number) =>
-		titles.length === 0 || titleWords(titles[i]).some((word) => PAID_TITLES.includes(word));
-	// A file that names its amounts but leaves them empty must not pay some other number instead.
-	const emptyAmounts = columns.some(
-		(i) => !numbers.includes(i) && titleWords(titles[i]).includes('amount')
-	);
-	const single = numbers.length === 1 && isPaid(numbers[0]) && !emptyAmounts ? numbers[0] : -1;
-	const amount = titled.length === 1 ? titled[0] : single;
+	// Every title that speaks of an amount counts, also above cells like "5 VOI" or empty ones.
+	const titled = columns.filter((i) => i !== address && !isNote(i) && hasWord(i, AMOUNT_TITLES));
+	const [candidate, ...others] = titles.length > 0 ? titled : numbers;
+	const isAmount =
+		others.length === 0 &&
+		numbers.includes(candidate) &&
+		(titles.length > 0
+			? AMOUNT_TITLES.includes(titles[candidate].toLowerCase())
+			: // A number before the address is more likely the number of the row.
+				candidate === recipients.at(-1)! + 1);
+	const amount = isAmount ? candidate : -1;
 	const note = columns.find((i) => i !== address && isNote(i)) ?? -1;
 	return { address, amount, note };
 }

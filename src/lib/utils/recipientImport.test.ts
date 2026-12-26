@@ -169,7 +169,7 @@ describe('JSON', () => {
 
 describe('guessing the columns', () => {
 	it('takes the only column with recipients, whatever its title', () => {
-		for (const title of ['ADDRESS', 'Winner', 'Token holder', 'x']) {
+		for (const title of ['ADDRESS', 'Winner', 'wallet address', 'x']) {
 			expect(guess(`name,${title},Amount\nBob,${A},5\nAnn,alice.voi,6`).address).toBe(1);
 		}
 		expect(guess(`address,amount,note\n${A},5,for alice.voi\n${A},5,alice.voi`).address).toBe(0);
@@ -185,10 +185,13 @@ describe('guessing the columns', () => {
 		expect(guess(text)).toEqual({ address: -1, amount: 2, note: -1 });
 	});
 
-	it('takes the column titled amount, or the only number when it is one to pay', () => {
-		expect(guess(`address,id,Amount,Staked amount\n${A},7,5,9`).amount).toBe(2);
-		for (const title of ['value', 'BALANCE', 'Reward (VOI)']) {
-			expect(guess(`address,${title},email\n${A},5,x`).amount).toBe(1);
+	it.each(['Sender', 'From address', 'Contract'])('never picks the column titled %s', (title) => {
+		expect(guess(`Recipient,${title},Amount\nalice.algo,${A},5`).address).toBe(-1);
+	});
+
+	it('takes the one column titled as an amount, or the number right of the address', () => {
+		for (const title of ['Amount', 'value', 'BALANCE', 'Reward']) {
+			expect(guess(`address,id,${title},email\n${A},7,5,x`).amount).toBe(2);
 		}
 		expect(guess(`${A},"1,000",fee refund`)).toEqual({ address: 0, amount: 1, note: -1 });
 	});
@@ -197,7 +200,13 @@ describe('guessing the columns', () => {
 		`address,reward,staked amount\n${A},5,100000`,
 		`address,amount (USD),amount (VOI)\n${A},5,100000`,
 		`address,Telegram ID\n${A},123456789`,
-		`1,${A},50\n2,${B},60`
+		`1,${A},50\n2,${B},60`,
+		`1,${A}\n2,${B}`,
+		`1,${A},50 VOI\n2,${B},60 VOI`,
+		`address,balance,reward\n${A},100000,5 VOI`,
+		`address,balance,reward\n${A},100000,`,
+		`address,amount,amount (VOI)\n${A},20,5000`,
+		`address,prize place\n${A},1`
 	])('leaves the choice open for an unclear number: %s', (text) => {
 		expect(guess(text).amount).toBe(-1);
 	});
