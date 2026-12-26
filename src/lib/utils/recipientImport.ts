@@ -187,14 +187,10 @@ function readText(content: string): ImportTable {
 	const lines = text.split('\n');
 	const isMarkdown = lines.some((line) => line.trim().startsWith('|'));
 	const quoted = cut(text, '\t,;\n', '\n');
-	// Two stray quotes, such as ditto marks, must not hide the rows between them in one cell.
-	const hidesRows = quoted.some(
-		(record) =>
-			record.includes('\n') &&
-			record
-				.split('\n')
-				.slice(1)
-				.some((line) => line.split(/[\t,;]/).some((cell) => isRecipientCell(cell.trim())))
+	// Two stray quotes, such as ditto marks, must not hide the rows between them in one cell. What
+	// stands between them starts and ends at the edge of a cell, unlike a note with line breaks.
+	const hidesRows = quoted.some((record) =>
+		record.match(/"[^\S\n]*[\t,;\n][^"]*[\t,;][^\S\n]*"/g)?.some((cell) => cell.includes('\n'))
 	);
 	const records = (isMarkdown || hidesRows ? lines : quoted).filter(
 		(record) => record.trim() && !/^[-=+|:\s]*[-=][-=+|:\s]*$/.test(record)

@@ -308,6 +308,19 @@ test('a slow file never replaces the source that was chosen after it', async () 
 	expect(modal.imports[0].map((r) => [r.address, r.amount])).toEqual([[A, '5']]);
 });
 
+test('a slow file is dropped when an unsupported one is chosen after it', async () => {
+	const modal = await openModal();
+	let finish: (text: string) => void = () => {};
+	const slow = { name: 'slow.csv', text: () => new Promise<string>((r) => (finish = r)) };
+	(globalThis as unknown as { slowFile: unknown }).slowFile = slow;
+	await modal.act('importFile(globalThis.slowFile)');
+	await modal.act(`importFile({ name: 'new.xlsx' })`);
+	finish(`${B},9`);
+	await modal.settle();
+	expect(modal.get('importStep')).toBe('initial');
+	expect(modal.get('error')).toMatch(/Excel files are not supported/);
+});
+
 // --- Amounts and notes ---
 
 test('CSV imports leave invalid amount cells blank', async () => {

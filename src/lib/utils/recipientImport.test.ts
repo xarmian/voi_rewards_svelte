@@ -89,7 +89,16 @@ describe('text formats', () => {
 		]);
 	});
 
-	it('never hides a recipient inside a quoted cell', () => {
+	it('reads an address inside a quoted note as part of the note', () => {
+		const note = `For invoice\n${B}\n${B}, thanks`;
+		expect(readRecipientData(`address,note\n${A},"${note}"`).rows).toEqual([[A, note]]);
+	});
+
+	it('never hides rows between two stray quotes', () => {
+		expect(readRecipientData(`${A},",5\n${B},",6`).rows).toEqual([
+			[A, '"', '5'],
+			[B, '"', '6']
+		]);
 		const table = readRecipientData(`address,amount,note\n${A},5,"\n${B},6,"\n${A},7,x`);
 		expect(table.rows).toEqual([
 			[A, '5', '"'],

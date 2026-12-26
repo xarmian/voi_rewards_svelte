@@ -171,11 +171,11 @@
 
 	// Excel import is disabled (TASK-45, SEC-09); drag-and-drop ignores the input's accept list.
 	async function importFile(file: File) {
+		const read = ++latestRead;
 		if (/\.(xlsx|xls)$/i.test(file.name)) {
 			error = 'Excel files are not supported. Save the sheet as CSV and import that instead.';
 			return;
 		}
-		const read = ++latestRead;
 		try {
 			const content = await file.text();
 			if (read !== latestRead) return;
