@@ -8,18 +8,28 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { SearchOutline } from 'flowbite-svelte-icons';
 	import { debounce } from 'lodash-es';
+	import algosdk from 'algosdk';
 	import { connectedWallets } from '$lib/chain/wallet.svelte';
 	import NameAvatar from './NameAvatar.svelte';
 
 	export let searchText = '';
+	// Called for every edit of the text, whoever filled the field: the wallet it stood for is gone.
 	export let onEdit: (() => void) | undefined = undefined;
-	let selectedText: string | null = null;
+	// The last text this component handled. A different searchText was set from outside.
+	let knownText = searchText;
+	// Where the text came from: typed by the person, a wallet they chose, or set from outside.
+	let textSource: 'typed' | 'chosen' | 'outside' = 'outside';
 	// Set only when the text came from picking a name, so the avatar sits with the name in the input.
 	let pickedResult: { name: string; avatar: string | null } | null = null;
 	// Shown only while the input still holds that name, so a change made outside this component
 	// (a reset after submit, an import overwriting the text) cannot leave a stale avatar behind.
 	$: pickedShown = pickedResult && searchText === pickedResult.name ? pickedResult : null;
 	let addressList: EnvoiSearchResult[] = [];
+	// The text the suggestions were asked for.
+	let listText = '';
+	let searchState: 'idle' | 'waiting' | 'empty' = 'idle';
+	// Moves on whenever an answer still on its way must no longer be used.
+	let lookupId = 0;
 	let selectedAddressIndex = -1;
 	let windowDefined = false;
 	let componentElement: HTMLDivElement;
@@ -33,6 +43,15 @@
 	export let label = 'Wallet address or enVoi name';
 	export let inputId: string | undefined = undefined;
 	let uid: number | undefined;
+	$: if (searchText !== knownText) handleOutsideChange();
+	$: statusText =
+		searchState === 'waiting'
+			? 'Searching…'
+			: searchState === 'empty'
+				? searchText.length === 58
+					? "That isn't a valid address. Check it for a typo."
+					: 'No wallet found. Check the name or paste a full address.'
+				: '';
 	$: listboxId = uid === undefined ? undefined : `wallet-search-${uid}`;
 
 	onMount(() => {
@@ -52,96 +71,132 @@
 	});
 
 	onDestroy(() => {
+		closeSuggestions();
 		if (windowDefined) {
 			document.removeEventListener('click', handleClickOutside);
 		}
 	});
 
-	// Create debounced search function
-	const debouncedSearch = debounce(async (query: string) => {
-		if (query.length === 0) {
-			addressList = [];
-			return;
-		}
+	const debouncedSearch = debounce(async (query: string, id: number) => {
 		const results = await searchEnvoi(query);
+		if (!isCurrent(id, query)) return;
 		addressList = results;
+		listText = query;
+		searchState = results.length > 0 ? 'idle' : 'empty';
 	}, 300);
 
-	// Function to handle text input changes
-	function handleInput(event?: Event) {
-		if (event) {
-			searchText = (event.currentTarget as HTMLInputElement).value;
-			// Typing or pasting is a new input: a suggestion highlighted earlier must not replace it.
-			selectedAddressIndex = -1;
-		}
-		if (selectedText !== null && searchText !== selectedText) {
-			selectedText = null;
-			pickedResult = null;
-			onEdit?.();
-		}
-		if (searchText.length === 58) {
-			handleSubmit();
-			return;
-		}
-		if (searchText.length === 0) {
-			onSubmit('');
-
-			if ($connectedWallets.length > 0 && isInputFocused) {
-				populateConnectedWallets();
-			} else {
-				addressList = [];
-			}
-			selectedAddressIndex = -1;
-			return;
-		}
-		debouncedSearch(searchText);
+	function isCurrent(id: number, text: string) {
+		return id === lookupId && text === searchText;
 	}
 
-	// Function to handle address selection or submit
-	function handleSubmit(result?: EnvoiSearchResult) {
-		if (selectedAddressIndex >= 0) {
-			result = addressList[selectedAddressIndex];
-		}
+	function setText(text: string, source: typeof textSource) {
+		searchText = text;
+		knownText = text;
+		textSource = source;
+	}
 
-		const addr = result?.address ?? searchText;
-
-		if (!result && searchText.length != 58) {
-			if (addressList.length == 0) {
-				toast.push('Invalid address');
-			} else {
-				toast.push('Please select an address');
-			}
-			return;
-		} else if (storeAddress) {
-			localStorage.setItem('searchText', addr);
-		}
-
-		if (result) {
-			searchText = result.name;
-		}
-		pickedResult = result ? { name: result.name, avatar: result.metadata?.avatar || null } : null;
-
-		selectedText = searchText;
-		onSubmit(addr, selectedAddressIndex);
+	// Close the suggestions and drop any answer that is still on its way.
+	function closeSuggestions() {
+		lookupId++;
+		debouncedSearch.cancel();
 		addressList = [];
+		selectedAddressIndex = -1;
+		searchState = 'idle';
+	}
+
+	function startSearch() {
+		closeSuggestions();
+		searchState = 'waiting';
+		debouncedSearch(searchText, lookupId);
+	}
+
+	function handleOutsideChange() {
+		setText(searchText, 'outside');
+		pickedResult = null;
+		closeSuggestions();
+	}
+
+	// Every edit ends the last choice at once, before anything new is looked up.
+	function handleInput(text: string) {
+		if (text === searchText) return;
+		setText(text, 'typed');
+		pickedResult = null;
+		closeSuggestions();
+		onEdit?.();
+
+		if (text.length === 0) {
+			onSubmit('');
+			if (isInputFocused) populateConnectedWallets();
+		} else if (algosdk.isValidAddress(text)) {
+			choose();
+		} else {
+			startSearch();
+		}
+	}
+
+	// Take a suggestion, or the address in the field when there is none.
+	function choose(result?: EnvoiSearchResult, index = -1) {
+		const address = result?.address ?? searchText;
+		if (storeAddress) {
+			localStorage.setItem('searchText', address);
+		}
+		if (result) {
+			pickedResult = { name: result.name, avatar: result.metadata?.avatar || null };
+		}
+		closeSuggestions();
+		setText(result?.name ?? searchText, 'chosen');
+		onSubmit(address, index);
 		if (clearOnSubmit) {
-			searchText = '';
+			setText('', 'outside');
+		}
+	}
+
+	// Enter falls back to the first suggestion; the button asks for a choice instead.
+	function handleSubmit(takeFirst = false) {
+		// A wallet already chosen stays as it is, and a waiting search has nothing to take yet.
+		if (textSource === 'chosen' || searchState === 'waiting') return;
+
+		const suggestions = listText === searchText ? addressList : [];
+		const index = selectedAddressIndex >= 0 ? selectedAddressIndex : takeFirst ? 0 : -1;
+		if (suggestions[index]) {
+			choose(suggestions[index], index);
+		} else if (algosdk.isValidAddress(searchText)) {
+			choose();
+		} else if (searchText.length === 0) {
+			toast.push('Enter a wallet address or enVoi name');
+		} else if (searchState === 'empty') {
+			toast.push(searchText.length === 58 ? 'Invalid address' : 'No wallet found');
+		} else {
+			toast.push('Please select an address');
 		}
 	}
 
 	function handleClickOutside(event: MouseEvent) {
 		if (!componentElement.contains(event.target as Node | null)) {
-			addressList = [];
-		} else {
-			handleInput();
+			closeSuggestions();
+		}
+	}
+
+	// A click only brings suggestions back for text that doesn't stand for a wallet yet.
+	function handleInputClick() {
+		isInputFocused = true;
+		if (addressList.length > 0 || searchState !== 'idle') return;
+		if (searchText.length === 0) {
+			populateConnectedWallets();
+		} else if (textSource === 'typed') {
+			startSearch();
 		}
 	}
 
 	function populateConnectedWallets() {
+		closeSuggestions();
+		if ($connectedWallets.length === 0) return;
+		const id = lookupId;
 		// Create a set of unique addresses from connected wallets
 		const wallets = [...new Set($connectedWallets.map((wallet) => wallet.address))];
 
 		// Initialize addressList with truncated addresses as fallback names
+		listText = searchText;
 		addressList = wallets
 			.map((address) => ({
 				address,
@@ -155,6 +210,7 @@
 
 		// Fetch and populate Envoi names and avatars
 		getEnvoiNames(wallets).then((names) => {
+			if (!isCurrent(id, '')) return;
 			addressList = addressList.map((item) => {
 				const envoiData = names.find((name) => name.address === item.address);
 				if (envoiData) {
@@ -198,18 +254,9 @@
 				}
 			}
 		} else if (event.key === 'Enter') {
-			if (selectedAddressIndex >= 0 && addressList.length > 0) {
-				handleSubmit(addressList[selectedAddressIndex]);
-			} else if (addressList.length > 0) {
-				selectedAddressIndex = 0;
-				handleSubmit(addressList[selectedAddressIndex]);
-			} else {
-				handleSubmit();
-			}
+			handleSubmit(true);
 		} else if (event.key === 'Escape') {
-			addressList = [];
-			selectedAddressIndex = -1;
-			event.preventDefault();
+			closeSuggestions();
 			event.stopPropagation();
 		}
 	}
@@ -218,14 +265,28 @@
 		el.focus();
 	}
 
+	// The page around the field can move while the panel is open: an edit removes the details of
+	// the wallet below it, and a centered dialog then shrinks. So the panel follows the field.
+	function placeBelowField(panel: HTMLElement) {
+		let frame = 0;
+		const place = () => {
+			const { bottom, left, width } = componentElement.getBoundingClientRect();
+			panel.style.top = `${bottom + 8}px`;
+			panel.style.left = `${left}px`;
+			panel.style.width = `${width}px`;
+			frame = requestAnimationFrame(place);
+		};
+		place();
+		return { destroy: () => cancelAnimationFrame(frame) };
+	}
+
 	function clearSearchText() {
-		searchText = '';
+		setText('', 'outside');
 		pickedResult = null;
-		addressList = [];
+		closeSuggestions();
 		localStorage.removeItem('searchText');
-		selectedAddressIndex = -1;
+		onEdit?.();
 		onSubmit('');
-		return;
 	}
 
 	$: if (selectedAddressIndex >= 0 && dropdownList) {
@@ -249,15 +310,9 @@
 			aria-label={inputId ? undefined : label}
 			type="text"
 			use:init
-			bind:value={searchText}
-			on:input={handleInput}
+			bind:value={() => searchText, handleInput}
 			on:keydown={handleKeydown}
-			on:click={() => {
-				isInputFocused = true;
-				if (searchText.length === 0 && $connectedWallets.length > 0) {
-					handleInput();
-				}
-			}}
+			on:click={handleInputClick}
 			on:blur={() => {
 				isInputFocused = false;
 			}}
@@ -314,65 +369,67 @@
 		{/if}
 	</div>
 
-	{#if addressList.length > 0}
-		<div
-			class="fixed z-50"
-			style="top: {componentElement?.getBoundingClientRect().bottom +
-				8}px; left: {componentElement?.getBoundingClientRect()
-				.left}px; width: {componentElement?.getBoundingClientRect().width}px;"
-		>
+	<p class="sr-only" role="status">{statusText}</p>
+
+	{#if addressList.length > 0 || statusText}
+		<div class="fixed z-50" use:placeBelowField>
 			<div
 				class="bg-white dark:bg-gray-800 rounded-lg shadow-lg max-h-64 border border-gray-200 dark:border-gray-700 w-full"
 			>
-				<ul
-					id={listboxId}
-					role="listbox"
-					class="overflow-y-auto max-h-64 w-full"
-					bind:this={dropdownList}
-				>
-					{#each addressList as result, index}
-						<li role="presentation">
-							<button
-								id={listboxId ? `${listboxId}-opt-${index}` : undefined}
-								tabindex="-1"
-								class="p-2 border border-solid text-left w-full hover:bg-gray-200 dark:hover:bg-gray-700 hover:border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white {index ===
-								selectedAddressIndex
-									? 'bg-purple-100 dark:bg-purple-900 ring-2 ring-[#6F2AE2] ring-opacity-50'
-									: ''}"
-								on:click={() => handleSubmit(result)}
-								on:mouseenter={() => (selectedAddressIndex = index)}
-								role="option"
-								aria-selected={index === selectedAddressIndex}
-							>
-								<div class="flex items-center gap-3">
-									{#if result.metadata?.avatar}
-										<img
-											src={result.metadata.avatar}
-											alt={`${result.name} avatar`}
-											class="w-8 h-8 rounded-full object-cover object-center flex-shrink-0"
-										/>
-									{:else}
-										<div
-											class="w-8 h-8 rounded-full bg-gray-200 dark:bg-gray-600 flex items-center justify-center"
-										>
-											<span
-												class="text-gray-600 dark:text-gray-300 text-sm w-8 h-8 flex items-center justify-center"
+				{#if statusText}
+					<p class="p-3 text-sm text-gray-700 dark:text-gray-300" aria-hidden="true">
+						{statusText}
+					</p>
+				{/if}
+				{#if addressList.length > 0}<ul
+						id={listboxId}
+						role="listbox"
+						class="overflow-y-auto max-h-64 w-full"
+						bind:this={dropdownList}
+					>
+						{#each addressList as result, index}
+							<li role="presentation">
+								<button
+									id={listboxId ? `${listboxId}-opt-${index}` : undefined}
+									tabindex="-1"
+									class="p-2 border border-solid text-left w-full hover:bg-gray-200 dark:hover:bg-gray-700 hover:border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white {index ===
+									selectedAddressIndex
+										? 'bg-purple-100 dark:bg-purple-900 ring-2 ring-[#6F2AE2] ring-opacity-50'
+										: ''}"
+									on:click={() => choose(result, index)}
+									on:mouseenter={() => (selectedAddressIndex = index)}
+									role="option"
+									aria-selected={index === selectedAddressIndex}
+								>
+									<div class="flex items-center gap-3">
+										{#if result.metadata?.avatar}
+											<img
+												src={result.metadata.avatar}
+												alt={`${result.name} avatar`}
+												class="w-8 h-8 rounded-full object-cover object-center flex-shrink-0"
+											/>
+										{:else}
+											<div
+												class="w-8 h-8 rounded-full bg-gray-200 dark:bg-gray-600 flex items-center justify-center"
 											>
-												{result.name.charAt(0).toUpperCase()}
-											</span>
+												<span
+													class="text-gray-600 dark:text-gray-300 text-sm w-8 h-8 flex items-center justify-center"
+												>
+													{result.name.charAt(0).toUpperCase()}
+												</span>
+											</div>
+										{/if}
+										<div class="flex flex-col">
+											<span class="text-lg font-medium truncate">{result.name}</span>
+											<span class="text-sm text-gray-500 dark:text-gray-400 font-mono truncate"
+												>{result.address}</span
+											>
 										</div>
-									{/if}
-									<div class="flex flex-col">
-										<span class="text-lg font-medium truncate">{result.name}</span>
-										<span class="text-sm text-gray-500 dark:text-gray-400 font-mono truncate"
-											>{result.address}</span
-										>
 									</div>
-								</div>
-							</button>
-						</li>
-					{/each}
-				</ul>
+								</button>
+							</li>
+						{/each}
+					</ul>{/if}
 			</div>
 		</div>
 	{/if}
