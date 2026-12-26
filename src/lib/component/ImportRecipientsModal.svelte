@@ -481,7 +481,7 @@
 
 	function handleRoundNumberChange(event: Event) {
 		const input = event.target as HTMLInputElement;
-		tempRoundNumber = input.value;
+		tempRoundNumber = input.value.trim();
 	}
 
 	function handleRoundNumberBlur() {
@@ -493,14 +493,16 @@
 
 	function lookUpCollection() {
 		const id = collectionIdOf(collectionId);
-		if (/^\d{6,}$/.test(id)) {
+		const validRound = roundNumber === '' || /^[1-9]\d*$/.test(roundNumber);
+		if (/^\d{6,}$/.test(id) && validRound) {
 			fetchCollectionInfo(id, roundNumber);
 			return;
 		}
 		latestCollectionLookup++;
 		isLoadingCollectionInfo = false;
 		clearCollectionInfo();
-		if (id) collectionError = 'Invalid collection ID format';
+		if (!validRound) collectionError = 'Please enter a valid round number';
+		else if (id) collectionError = 'Invalid collection ID format';
 	}
 
 	// ARC200 Token Holder functions
@@ -1095,9 +1097,11 @@
 
 							<div>
 								<Label for="round-number">Round Number (Optional)</Label>
+								<!-- Text: a number field reports what it can't read as empty, which means the current round. -->
 								<Input
 									id="round-number"
-									type="number"
+									type="text"
+									inputmode="numeric"
 									placeholder="Leave empty for current round"
 									value={tempRoundNumber}
 									on:input={handleRoundNumberChange}
