@@ -537,6 +537,16 @@ describe('a page that opens a wallet', () => {
 		expect(onSubmit).toHaveBeenCalledTimes(2);
 	});
 
+	test('searches a name that the page filled in', async () => {
+		const onSubmit = vi.fn();
+		const field = searchField({ onSubmit, stored: { searchText: 'bob.voi' } });
+		field.click();
+		await settle(300);
+		await field.requests[0].answer([hit('bob.voi', BOB)]);
+		field.press('Enter');
+		expect(onSubmit.mock.calls.map((call) => call[0])).toEqual([BOB]);
+	});
+
 	test.each(['Enter', 'button'])('opens the stored wallet with %s, not with a click', (way) => {
 		const onSubmit = vi.fn();
 		const field = searchField({ onSubmit, stored: { searchText: ALICE } });

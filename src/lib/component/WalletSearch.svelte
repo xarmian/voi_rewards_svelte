@@ -185,7 +185,7 @@
 		if (addressList.length > 0 || searchState !== 'idle') return;
 		if (searchText.length === 0) {
 			populateConnectedWallets();
-		} else if (textSource === 'typed') {
+		} else if (textSource !== 'chosen' && !algosdk.isValidAddress(searchText)) {
 			startSearch();
 		}
 	}
