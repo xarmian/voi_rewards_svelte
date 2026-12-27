@@ -3,27 +3,31 @@ import { describe, expect, it, vi } from 'vitest';
 import { retryRecipients, sendGroups } from './groupSend';
 import { groupInfo, retryable, trackPending, type TrackedOutcome } from './sendAndConfirm';
 
+function signedGroups() {
+	const account = algosdk.generateAccount();
+	return [1, 2].map((amount) => [
+		algosdk
+			.makePaymentTxnWithSuggestedParamsFromObject({
+				sender: account.addr,
+				receiver: account.addr,
+				amount,
+				suggestedParams: {
+					fee: 1000,
+					minFee: 1000,
+					flatFee: true,
+					firstValid: 1,
+					lastValid: 100,
+					genesisID: 'voimain-v1.0',
+					genesisHash: new Uint8Array(32)
+				}
+			})
+			.signTxn(account.sk)
+	]);
+}
+
 describe('group retry safety', () => {
 	it('never re-sends a pending group; only rejection or tracked expiry permits retry', async () => {
-		const account = algosdk.generateAccount();
-		const groups = [1, 2].map((amount) => [
-			algosdk
-				.makePaymentTxnWithSuggestedParamsFromObject({
-					sender: account.addr,
-					receiver: account.addr,
-					amount,
-					suggestedParams: {
-						fee: 1000,
-						minFee: 1000,
-						flatFee: true,
-						firstValid: 1,
-						lastValid: 100,
-						genesisID: 'voimain-v1.0',
-						genesisHash: new Uint8Array(32)
-					}
-				})
-				.signTxn(account.sk)
-		]);
+		const groups = signedGroups();
 		const recipientsByGroup = [
 			[{ address: 'A1' }, { address: 'A2' }],
 			[{ address: 'B1' }, { address: 'B2' }]
@@ -62,29 +66,25 @@ describe('group retry safety', () => {
 		expect(outcomes[0].status).toBe('expired');
 		expect(retryRecipients(outcomes, recipientsByGroup)).toEqual(recipientsByGroup.flat());
 	});
+
+	it('retries only the overspend group when the other transaction is already in the ledger', async () => {
+		const groups = signedGroups();
+		const recipientsByGroup = [[{ address: 'A1' }, { address: 'A2' }], [{ address: 'B1' }]];
+		const outcomes = await sendGroups(groups, {
+			send: async (group) => {
+				const message = group === groups[0] ? 'transaction already in ledger' : 'overspend';
+				throw Object.assign(new Error(message), { response: { status: 400 } });
+			},
+			waitForConfirmation: vi.fn()
+		});
+		expect(outcomes.map((outcome) => outcome.status)).toEqual(['pending', 'rejected']);
+		expect(retryRecipients(outcomes, recipientsByGroup)).toEqual(recipientsByGroup[1]);
+	});
 });
 
 describe('sendGroups beforeSend', () => {
 	it('calls beforeSend with each group and index before its send', async () => {
-		const account = algosdk.generateAccount();
-		const groups = [1, 2].map((amount) => [
-			algosdk
-				.makePaymentTxnWithSuggestedParamsFromObject({
-					sender: account.addr,
-					receiver: account.addr,
-					amount,
-					suggestedParams: {
-						fee: 1000,
-						minFee: 1000,
-						flatFee: true,
-						firstValid: 1,
-						lastValid: 100,
-						genesisID: 'voimain-v1.0',
-						genesisHash: new Uint8Array(32)
-					}
-				})
-				.signTxn(account.sk)
-		]);
+		const groups = signedGroups();
 		const beforeSend = vi.fn();
 		const send = vi.fn(async (group: Uint8Array[]) => {
 			const index = groups.indexOf(group);
