@@ -13,6 +13,7 @@
 		selectedQuote?: string | null;
 		onBack?: () => void;
 		showTokenChart: boolean;
+		showFallbackChart: boolean;
 		selectedToken: UniqueToken | null;
 		tokenChartLoading: boolean;
 		tokenChartError: string;
@@ -41,6 +42,7 @@
 		selectedQuote = null,
 		onBack,
 		showTokenChart,
+		showFallbackChart,
 		selectedToken,
 		tokenChartLoading,
 		tokenChartError,
@@ -128,9 +130,9 @@
 		{:else if !tokenChartError}
 			<p class="py-4 text-ink-muted">No chart data available.</p>
 		{/if}
-	{:else if tokenChartLoading && selectedToken}
+	{:else if showFallbackChart ? tokenChartLoading && selectedToken : !tokenChartError}
 		<p role="status" class="py-4 text-ink-muted">Loading chart...</p>
-	{:else}
+	{:else if showFallbackChart}
 		<p class="mb-3 text-label text-ink-muted">Fallback price chart</p>
 		<div class="min-w-0">
 			{@render children()}
