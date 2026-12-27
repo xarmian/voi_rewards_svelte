@@ -7,6 +7,7 @@ function panel(props: Partial<ComponentProps<typeof ChartPanel>> = {}) {
 	return render(ChartPanel, {
 		props: {
 			showTokenChart: false,
+			showFallbackChart: true,
 			selectedToken: { id: 0, symbol: 'VOI', decimals: 6 } as ComponentProps<
 				typeof ChartPanel
 			>['selectedToken'],

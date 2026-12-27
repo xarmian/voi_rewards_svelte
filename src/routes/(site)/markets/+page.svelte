@@ -25,7 +25,7 @@
 		convertsPairToUsd,
 		type ChartMarket
 	} from '$lib/markets/chartSelection';
-	import { readPriceHistory } from '$lib/markets/priceHistory';
+	import { hasVoiPriceHistory, readPriceHistory } from '$lib/markets/priceHistory';
 	import { InlineAlert } from '$lib/ds/InlineAlert';
 	import { Tabs } from '$lib/ds/Tabs';
 	import { onMount } from 'svelte';
@@ -345,7 +345,7 @@
 		selectedPool = null; // Reset pool selection when token changes
 
 		// If switching to VOI, do exactly what the Reset button was doing
-		if (selectedToken.symbol.toUpperCase() === 'VOI') {
+		if (hasVoiPriceHistory(selectedToken.id)) {
 			_userClearedToken = true; // Prevent URL re-initialization
 			selectedToken = {
 				id: 0,
@@ -391,8 +391,8 @@
 	// Calculate volume-weighted average price
 	$: weightedAveragePrice = getWeightedAveragePrice(realMarketData, selectedToken);
 
-	// Fallback display price from priceHistory when markets have no price
-	$: displayPrice = getDisplayPrice(weightedAveragePrice, aggregates, priceHistory);
+	$: shownPriceHistory = hasVoiPriceHistory(selectedToken?.id) ? priceHistory : [];
+	$: displayPrice = getDisplayPrice(weightedAveragePrice, aggregates, shownPriceHistory);
 
 	// Calculate market caps
 	// VOI: use circulating supply from server; Others: use totalSupply from tokenInfo (FDV)
@@ -425,14 +425,24 @@
 
 	let selectedPeriod: '24h' | '7d' = '24h';
 	let priceHistory = data.priceHistory;
-	let tokenPriceHistory = priceHistory;
+	let historyPeriod: '24h' | '7d' | null = hasVoiPriceHistory(data.resolvedToken?.id)
+		? '24h'
+		: null;
+	const historyGate = createRequestGate();
 
-	async function handlePeriodChange(period: '24h' | '7d') {
+	$: if (browser && hasVoiPriceHistory(selectedToken?.id) && historyPeriod !== selectedPeriod) {
+		historyPeriod = selectedPeriod;
+		const request = historyGate.begin();
+		fetch(`/api/price-history?period=${selectedPeriod}`)
+			.then(readPriceHistory)
+			.catch(() => [])
+			.then((points) => {
+				if (historyGate.isCurrent(request)) priceHistory = points;
+			});
+	}
+
+	function handlePeriodChange(period: '24h' | '7d') {
 		selectedPeriod = period;
-		const response = await fetch(
-			`/api/price-history?period=${period}${selectedTradingPairId ? `&trading_pair_id=${selectedTradingPairId}` : ''}&token=${selectedToken?.symbol || 'VOI'}`
-		);
-		priceHistory = await readPriceHistory(response);
 	}
 
 	// Read through a function: at the top level of a reactive block TypeScript narrows selectedToken.
@@ -440,10 +450,14 @@
 	let pairChart = resetChartSelection(currentTokenId());
 	let pairRequest = 0;
 	$: {
+		void selectedToken; // Track token changes directly because currentTokenId reads it indirectly.
 		const next = selectionForToken(pairChart, currentTokenId());
 		if (next !== pairChart) {
 			pairChart = next;
-			priceHistory = tokenPriceHistory;
+			tokenChartData = [];
+			tokenChartVolumes = [];
+			tokenChartError = '';
+			showTokenChart = false;
 		}
 	}
 	$: chartView = visibleChart(pairChart, {
@@ -458,13 +472,11 @@
 
 	function handleChartBack() {
 		pairRequest++;
-		priceHistory = tokenPriceHistory;
 		pairChart = resetChartSelection(selectedToken?.id ?? null);
 	}
 
 	// Click market row: load pool chart normalized to USD when possible
 	async function handleMarketRowClick(market: ChartMarket) {
-		if (!pairChart.market) tokenPriceHistory = priceHistory;
 		pairChart = pickMarket(pairChart, market);
 		await fetchPairChartData(market, chartSettings.resolution);
 	}
@@ -505,9 +517,7 @@
 					console.warn('USD normalization failed; showing VOI quote');
 				}
 			}
-			// Map to line data for PriceChart
 			if (isCurrent()) {
-				priceHistory = (candles || []).map((c: OHLCVData) => ({ time: c.time, value: c.close }));
 				pairChart = applyPairResult(pairChart, candles, converted);
 			}
 		} catch (e) {
@@ -869,6 +879,7 @@
 		<section class="grid grid-cols-1 gap-bento">
 			<ChartPanel
 				showTokenChart={chartView.show}
+				showFallbackChart={hasVoiPriceHistory(selectedToken?.id)}
 				{selectedToken}
 				tokenChartLoading={chartView.loading}
 				tokenChartError={chartView.error}
@@ -887,7 +898,7 @@
 				onBack={handleChartBack}
 			>
 				<PriceChart
-					data={priceHistory}
+					data={shownPriceHistory}
 					{selectedPeriod}
 					onPeriodChange={handlePeriodChange}
 					{selectedMarket}

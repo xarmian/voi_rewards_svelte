@@ -45,13 +45,9 @@ it('handles the forwarded chart refresh with the visible selection helper', () =
 	expect(source).toContain('selectionForToken(pairChart, currentTokenId())');
 });
 
-it('restores retained fallback history on Back and clears the selected chart through the helper', () => {
-	expect(source).toMatch(
-		/function handleChartBack\(\)[\s\S]*?priceHistory = tokenPriceHistory;[\s\S]*?pairChart = resetChartSelection/
-	);
-	expect(source).toMatch(
-		/function handleMarketRowClick[\s\S]*?if \(!pairChart.market\) tokenPriceHistory = priceHistory;[\s\S]*?pickMarket\(/
-	);
+it('clears the selected chart on Back and selects a market through the helpers', () => {
+	expect(source).toMatch(/function handleChartBack\(\)[^}]*pairChart = resetChartSelection/);
+	expect(source).toMatch(/function handleMarketRowClick[^}]*pairChart = pickMarket\(/);
 	expect(source).toContain('onBack={handleChartBack}');
 	expect(source).toContain('tokenChartData={chartView.data}');
 });

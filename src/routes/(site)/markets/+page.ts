@@ -1,6 +1,6 @@
 import type { PageLoad } from './$types';
 import type { MarketTokenInfo } from '$lib/markets/derive';
-import { readPriceHistory } from '$lib/markets/priceHistory';
+import { hasVoiPriceHistory, readPriceHistory } from '$lib/markets/priceHistory';
 
 export const load: PageLoad = async ({ fetch, url }) => {
 	// Read token from URL; support numeric ID or symbol. Default to VOI (id=0).
@@ -21,8 +21,7 @@ export const load: PageLoad = async ({ fetch, url }) => {
 		}
 	};
 
-	// TASK-27: markets and token analytics need only the token id, price history only the symbol.
-	// A numeric id starts both id reads at once; a symbol must resolve through token-info first.
+	// A numeric ID starts markets and analytics immediately. Resolve symbols through token-info first.
 	let marketDataPromise: ReturnType<typeof fetchJson>;
 	let tokenAnalyticsPromise: ReturnType<typeof fetchTokenAnalytics>;
 	if (/^\d+$/.test(rawToken)) {
@@ -37,23 +36,23 @@ export const load: PageLoad = async ({ fetch, url }) => {
 			const imgJson = await fetchJson(`/api/token-info?tokenId=${tokenIdResolved}`);
 			tokenInfo = imgJson?.info ?? null;
 			ogImageUrl = imgJson?.info?.imageUrl || null;
-			tokenSymbolResolved = imgJson?.info?.symbol || 'VOI';
 		} catch {
-			// Token info is optional: the page keeps the numeric id and the VOI defaults.
+			// Token info is optional. Keep the requested ID.
 		}
+		tokenSymbolResolved =
+			tokenInfo?.symbol || (tokenIdResolved === 0 ? 'VOI' : `Token ${tokenIdResolved}`);
 	} else {
-		// Symbol provided - resolve to tokenId via token-info
-		tokenSymbolResolved = (rawToken || 'VOI').toUpperCase();
+		const symbol = rawToken.toUpperCase();
 		try {
-			const imgJson = await fetchJson(
-				`/api/token-info?symbol=${encodeURIComponent(tokenSymbolResolved)}`
-			);
-			tokenInfo = imgJson?.info ?? null;
-			ogImageUrl = imgJson?.info?.imageUrl || null;
-			tokenIdResolved = imgJson?.info?.tokenId ?? 0;
-			tokenSymbolResolved = imgJson?.info?.symbol || tokenSymbolResolved;
+			const imgJson = await fetchJson(`/api/token-info?symbol=${encodeURIComponent(symbol)}`);
+			if (imgJson?.info?.tokenId != null) {
+				tokenInfo = imgJson.info;
+				ogImageUrl = imgJson.info.imageUrl || null;
+				tokenIdResolved = imgJson.info.tokenId;
+				tokenSymbolResolved = imgJson.info.symbol || symbol;
+			}
 		} catch {
-			// Token info is optional: an unresolved symbol falls back to token id 0.
+			// An unresolved symbol keeps the VOI defaults.
 		}
 		marketDataPromise = fetchJson(`/api/markets?tokenId=${tokenIdResolved}`);
 		tokenAnalyticsPromise = fetchTokenAnalytics(tokenIdResolved);
@@ -61,11 +60,11 @@ export const load: PageLoad = async ({ fetch, url }) => {
 
 	const [marketData, priceHistory, tokenAnalytics] = await Promise.all([
 		marketDataPromise,
-		// TASK-92: the chart and the price fallback take [], so a failed price history no longer fails the page.
-		// An error response is [] too: the endpoint answers 500 with { error }, which the chart cannot render.
-		fetch(`/api/price-history?period=24h&token=${tokenSymbolResolved}`)
-			.then(readPriceHistory)
-			.catch(() => []),
+		hasVoiPriceHistory(tokenIdResolved)
+			? fetch('/api/price-history?period=24h')
+					.then(readPriceHistory)
+					.catch(() => [])
+			: [],
 		tokenAnalyticsPromise
 	]);
 
@@ -102,7 +101,7 @@ export const load: PageLoad = async ({ fetch, url }) => {
 		priceHistory,
 		tokenPairs,
 		tokenAnalytics,
-		// Seeds the page's token info so hydration does not refetch /api/token-info (TASK-27)
+		// Seed token info so hydration does not refetch /api/token-info.
 		tokenInfo,
 		pageMetaTags,
 		// Return resolved token info for component initialization
