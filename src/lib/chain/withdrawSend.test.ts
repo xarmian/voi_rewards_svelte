@@ -112,29 +112,31 @@ describe('sendWithdrawal', () => {
 
 	it('clears on a 4xx submit refusal', async () => {
 		const d = setup();
-		d.send.mockRejectedValue(Object.assign(new Error('refused'), v3Status(400)));
+		d.send.mockRejectedValue(
+			Object.assign(new Error('TransactionPool.Remember: refused'), v3Status(400))
+		);
 		expect(await sendWithdrawal(d.input, d.deps)).toEqual({
 			status: 'rejected',
 			txId: d.entry.txId,
-			error: 'refused'
+			error: 'TransactionPool.Remember: refused'
 		});
 		expect(d.read()).toBeUndefined();
 		expect(d.waitForConfirmation).not.toHaveBeenCalled();
 	});
 
-	it.each(['overspend', 'transaction rejected'])(
-		'clears a clean algod 400: %s',
-		async (message) => {
-			const d = setup();
-			d.send.mockRejectedValue(Object.assign(new Error(message), v3Status(400)));
-			expect(await sendWithdrawal(d.input, d.deps)).toEqual({
-				status: 'rejected',
-				txId: d.entry.txId,
-				error: message
-			});
-			expect(d.read()).toBeUndefined();
-		}
-	);
+	it.each([
+		'TransactionPool.Remember: overspend',
+		'TransactionPool.Remember: transaction rejected'
+	])('clears a clean algod 400: %s', async (message) => {
+		const d = setup();
+		d.send.mockRejectedValue(Object.assign(new Error(message), v3Status(400)));
+		expect(await sendWithdrawal(d.input, d.deps)).toEqual({
+			status: 'rejected',
+			txId: d.entry.txId,
+			error: message
+		});
+		expect(d.read()).toBeUndefined();
+	});
 
 	it.each([
 		{ response: { status: 400 }, message: 'transaction already in ledger' },
@@ -207,11 +209,16 @@ describe('sendWithdrawal', () => {
 		'application 456 does not exist',
 		'account already opted in to asset 7',
 		'logic eval error: assert failed; already withdrawn this epoch',
-		'TransactionPool.Remember: transaction TXID: account ADDR balance 5 below min 100000'
+		'account ADDR balance 5 below min 100000'
 	])('releases an ordinary algod rejection: %s', async (message) => {
 		const d = setup();
 		d.send.mockRejectedValue(
-			Object.assign(new Error(`${algosdkPrefixFor(400)}: ${message}`), v3Status(400))
+			Object.assign(
+				new Error(
+					`${algosdkPrefixFor(400)}: TransactionPool.Remember: transaction ${'A'.repeat(52)}: ${message}`
+				),
+				v3Status(400)
+			)
 		);
 		expect(await sendWithdrawal(d.input, d.deps)).toMatchObject({ status: 'rejected' });
 		expect(d.read()).toBeUndefined();
@@ -227,7 +234,10 @@ describe('sendWithdrawal', () => {
 	])('keeps the hold when the transaction itself exists: %s', async (message) => {
 		const d = setup();
 		d.send.mockRejectedValue(
-			Object.assign(new Error(`${algosdkPrefixFor(400)}: ${message}`), v3Status(400))
+			Object.assign(
+				new Error(`${algosdkPrefixFor(400)}: TransactionPool.Remember: ${message}`),
+				v3Status(400)
+			)
 		);
 		expect(await sendWithdrawal(d.input, d.deps)).toMatchObject({ status: 'pending' });
 		expect(d.read()).toEqual(d.entry);
@@ -257,7 +267,7 @@ describe('sendWithdrawal', () => {
 
 	it.each([
 		`${algosdkPrefix}: TransactionPool.Remember: transaction TXID: overspend`,
-		`${algosdkPrefix}: transaction rejected by logic`
+		`${algosdkPrefix}: TransactionPool.checkPendingQueueSize: transaction pool has reached capacity`
 	])('clears an algosdk 400 that carries an algod rejection: %j', async (message) => {
 		const d = setup();
 		d.send.mockRejectedValue(Object.assign(new Error(message), v3Status(400)));
@@ -269,13 +279,16 @@ describe('sendWithdrawal', () => {
 	// error.message, the status is on error.response, and the body is the raw bytes.
 	it('clears a real algosdk 3 400 and keeps its error text', async () => {
 		const d = setup();
-		const error = Object.assign(new Error(`${algosdkPrefixFor(400)}: overspend`), {
-			response: {
-				status: 400,
-				body: new TextEncoder().encode('{"message":"overspend"}'),
-				headers: {}
+		const error = Object.assign(
+			new Error(`${algosdkPrefixFor(400)}: TransactionPool.Remember: overspend`),
+			{
+				response: {
+					status: 400,
+					body: new TextEncoder().encode('{"message":"TransactionPool.Remember: overspend"}'),
+					headers: {}
+				}
 			}
-		});
+		);
 		d.send.mockRejectedValue(error);
 		expect(await sendWithdrawal(d.input, d.deps)).toEqual({
 			status: 'rejected',
@@ -287,7 +300,7 @@ describe('sendWithdrawal', () => {
 
 	it('passes the original submit error unchanged to sendAndConfirm', async () => {
 		const d = setup();
-		const error = Object.assign(new Error('overspend'), v3Status(400));
+		const error = Object.assign(new Error('TransactionPool.Remember: overspend'), v3Status(400));
 		d.send.mockRejectedValue(error);
 		const original = sending.sendAndConfirm;
 		vi.spyOn(sending, 'sendAndConfirm').mockImplementation(async (signed, deps) => {
@@ -297,7 +310,7 @@ describe('sendWithdrawal', () => {
 		expect(await sendWithdrawal(d.input, d.deps)).toEqual({
 			status: 'rejected',
 			txId: d.entry.txId,
-			error: 'overspend'
+			error: 'TransactionPool.Remember: overspend'
 		});
 	});
 

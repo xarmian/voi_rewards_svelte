@@ -244,7 +244,9 @@ describe('pending send tracker', () => {
 				send: async () => {
 					expect(loadPending('sender', storage)).toEqual([expected]);
 					if (status === 'rejected')
-						throw Object.assign(new Error('refused'), { response: { status: 400 } });
+						throw Object.assign(new Error('TransactionPool.Remember: refused'), {
+							response: { status: 400 }
+						});
 				},
 				waitForConfirmation: async () => ({ 'confirmed-round': 5 })
 			});
@@ -494,7 +496,9 @@ describe('pending send tracker', () => {
 		const active = tracker();
 		const send = vi.fn(async (group: Uint8Array[]) => {
 			if (group[0] === groups[1][0])
-				throw Object.assign(new Error('refused'), { response: { status: 400 } });
+				throw Object.assign(new Error('TransactionPool.Remember: refused'), {
+					response: { status: 400 }
+				});
 		});
 		const waitForConfirmation = async () => {
 			throw new Error('lost wait');

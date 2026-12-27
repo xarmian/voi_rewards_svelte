@@ -54,11 +54,11 @@ function submitRejectionMessage(error: unknown): string | undefined {
 	const { message } = error;
 	if (typeof message !== 'string') return undefined;
 
-	// algosdk's own message is always non-empty: the status prefix, plus the algod body text only
-	// when the response carried a JSON message. A bare prefix (a proxy 400 with no algod body)
-	// proves nothing, so only the text after it counts.
-	const algosdkPrefix = /^\s*Network request error\. Received status \d+ \([^)]*\)\s*:?\s*/i;
-	const bodyText = message.replace(algosdkPrefix, '').trim();
+	// Only a refusal by the node's transaction pool proves the node doesn't hold the group. The node
+	// pools a group first and broadcasts it after, and answers 400 with a message for a failed
+	// broadcast too ("broadcast queue full"), when the pooled group can still land. A proxy can also
+	// answer 400 with a message of its own.
+	const poolRefusal = /\bTransactionPool\.(Remember|checkPendingQueueSize):/;
 
 	// Wording that says the TRANSACTION exists (ledger, pool, duplicate) keeps the send pending.
 	// It must not match an asset, application or account that does not exist, or an ordinary
@@ -66,7 +66,7 @@ function submitRejectionMessage(error: unknown): string | undefined {
 	// never landed.
 	const alreadyExists =
 		/already\s+in\s+(the\s+)?(transaction\s+)?(ledger|pool)|already\s+(been\s+)?(committed|confirmed|submitted|included|known|seen)|duplicate|\b(transaction|txn|txgroup)\b[^.]{0,40}\bexists?\b|\bexists?\s+in\s+(the\s+)?(transaction\s+)?(ledger|pool)\b/i;
-	return bodyText && !alreadyExists.test(bodyText) ? message : undefined;
+	return poolRefusal.test(message) && !alreadyExists.test(message) ? message : undefined;
 }
 
 export async function sendAndConfirm(

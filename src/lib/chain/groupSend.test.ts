@@ -34,7 +34,9 @@ describe('group retry safety', () => {
 		];
 		const send = vi.fn(async (group: Uint8Array[]) => {
 			if (group === groups[1])
-				throw Object.assign(new Error('refused'), { response: { status: 400 } });
+				throw Object.assign(new Error('TransactionPool.Remember: refused'), {
+					response: { status: 400 }
+				});
 			return {};
 		});
 		const waitForConfirmation = vi.fn(async () => {
@@ -72,7 +74,8 @@ describe('group retry safety', () => {
 		const recipientsByGroup = [[{ address: 'A1' }, { address: 'A2' }], [{ address: 'B1' }]];
 		const outcomes = await sendGroups(groups, {
 			send: async (group) => {
-				const message = group === groups[0] ? 'transaction already in ledger' : 'overspend';
+				const reason = group === groups[0] ? 'transaction already in ledger' : 'overspend';
+				const message = `TransactionPool.Remember: ${reason}`;
 				throw Object.assign(new Error(message), { response: { status: 400 } });
 			},
 			waitForConfirmation: vi.fn()
