@@ -8,7 +8,9 @@ import { signerMatchesAccount, wrongSignerMessage } from '$lib/chain/signerGate'
 import { decimalToBaseUnits, exactBalance, sumBaseUnits } from '$lib/chain/baseUnits';
 import * as sendAmounts from '$lib/chain/sendAmounts';
 import { createFlowPin } from '$lib/chain/flowAccount';
-import { tokenKey } from '$lib/chain/recipientInfo';
+import { nextLookupId, tokenKey } from '$lib/chain/recipientInfo';
+import { retryRecipients } from '$lib/chain/groupSend';
+import { runBounded } from '$lib/chain/boundedPool';
 
 const source = readFileSync(new URL('./SendTokenModal.svelte', import.meta.url), 'utf8');
 
@@ -563,12 +565,71 @@ test('native Max reserves the minimum balance for an account with opt-ins', asyn
 	expect(run('withinBalance(recipients, selectedToken)')).toBe(false);
 });
 
+test('retry restores the rejected recipient and amount with the latest balance of the sent token', () => {
+	const sentToken = { type: 'vsa', id: '1', balance: 10 };
+	const refreshed = { ...sentToken, balance: 8 };
+	const selectedToken = { type: 'vsa', id: '2', balance: 20 };
+	const recipient = { address: 'ADDR', amount: '5' };
+	const run = componentFunctions(
+		[
+			'handleRetryFailedTransactions',
+			'resetState',
+			'handleTokenChange',
+			'recheckRecipients',
+			'invalidateRows'
+		],
+		{
+			tokenKey,
+			retryRecipients,
+			nextLookupId,
+			runBounded,
+			fetchRecipientInfo: vi.fn(),
+			pendingController: undefined,
+			isSending: false,
+			showResults: true,
+			sentToken,
+			selectedToken,
+			availableTokens: [selectedToken, refreshed],
+			groupOutcomes: [{ status: 'rejected' }],
+			recipientsByGroup: [[recipient]]
+		}
+	);
+
+	run('handleRetryFailedTransactions()');
+	expect(run('selectedToken')).toEqual(refreshed);
+	expect(run('recipients')).toMatchObject([{ ...recipient, isLoading: true, isValid: false }]);
+});
+
+test('refreshing the original token preserves a different selection and the selected balance still updates', () => {
+	const tokenA = { type: 'vsa', id: '1', balance: 10 };
+	const tokenB = { type: 'vsa', id: '2', balance: 20 };
+	const run = componentFunctions(['handleTokenChange', 'syncTokenProp'], {
+		tokenKey,
+		tokenA,
+		tokenB,
+		lastTokenPropKey: tokenKey(tokenA),
+		selectedToken: tokenA,
+		isSending: false,
+		showResults: false,
+		recheckRecipients: vi.fn()
+	});
+
+	run('handleTokenChange(tokenB)');
+	run('syncTokenProp({ ...tokenA, balance: 12 })');
+	expect(run('selectedToken')).toEqual(tokenB);
+	run('syncTokenProp(tokenB)');
+	run('syncTokenProp({ ...tokenB, balance: 25 })');
+	expect(run('selectedToken')).toEqual({ ...tokenB, balance: 25 });
+});
+
 test.each(['syncTokenProp', 'handleTokenChange'])(
 	'%s preserves the known native minimum balance',
 	(handler) => {
 		const run = componentFunctions([handler], {
 			tokenKey,
 			isSending: false,
+			showResults: false,
+			lastTokenPropKey: 'vsa:1',
 			selectedToken: { type: 'vsa', id: '1' },
 			nativeVoiToken: { balance: 5000000, balanceRaw: '5000000', minBalanceRaw: '400000' },
 			recheckRecipients: vi.fn()

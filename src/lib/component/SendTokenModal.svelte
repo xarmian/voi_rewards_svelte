@@ -122,6 +122,7 @@
 
 	type SendToken = typeof token & { minBalanceRaw?: string };
 	let selectedToken: SendToken = token;
+	let lastTokenPropKey = tokenKey(token);
 	let sentToken: SendToken | null = null;
 	let missingIconIds = new Set<string>();
 	$: selectedIconId = isNativeToken(selectedToken) ? '0' : String(selectedToken.id ?? '');
@@ -992,6 +993,7 @@
 				onOutcome: hooks.onOutcome
 			});
 			if (controller.signal.aborted) return;
+			showTokenSelect = false;
 			showResults = true;
 			isSending = false;
 			txState = 'idle';
@@ -1164,6 +1166,9 @@
 	function syncTokenProp(nextToken: SendToken) {
 		if (isSending) return;
 		const previousKey = tokenKey(selectedToken);
+		const nextKey = tokenKey(nextToken);
+		if (nextKey === lastTokenPropKey && nextKey !== previousKey) return;
+		lastTokenPropKey = nextKey;
 		selectedToken = isNativeToken(nextToken)
 			? {
 					...nextToken,
@@ -1176,14 +1181,19 @@
 	function handleRetryFailedTransactions() {
 		const toRetry = retryRecipients(groupOutcomes, recipientsByGroup);
 		if (toRetry.length === 0) return;
+		const retryToken = sentToken;
 		resetState();
+		if (retryToken && tokenKey(retryToken) !== tokenKey(selectedToken)) {
+			// Switch while the form is empty so only the restored rows queue lookups.
+			const current = availableTokens.find((t) => tokenKey(t) === tokenKey(retryToken));
+			handleTokenChange(current ?? retryToken);
+		}
 		recipients = toRetry;
 		void recheckRecipients();
 	}
 
-	function handleTokenChange(newToken: FungibleTokenType) {
-		// A list left open when the send started must not switch the token mid-send.
-		if (isSending) return;
+	function handleTokenChange(newToken: SendToken) {
+		if (isSending || showResults) return;
 		const previousKey = tokenKey(selectedToken);
 		// If selecting VOI, ensure we use the latest balance
 		if (isNativeToken(newToken)) {
@@ -1271,9 +1281,9 @@
 						<button
 							type="button"
 							class="w-64 px-3 py-2 text-left bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-							disabled={isSending}
+							disabled={isSending || showResults}
 							on:click={() => {
-								if (!isSending) showTokenSelect = !showTokenSelect;
+								if (!isSending && !showResults) showTokenSelect = !showTokenSelect;
 							}}
 						>
 							{#if selectedIconId && !missingIconIds.has(selectedIconId) && !isIconMissing(selectedIconId)}

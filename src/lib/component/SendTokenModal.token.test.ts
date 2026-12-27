@@ -54,8 +54,10 @@ test('both token selection paths invalidate and recheck addressed rows with four
 		expect(change, `${handler} must run the bounded recipient recheck`).toContain(
 			'recheckRecipients('
 		);
-		expect(change, `${handler} must preserve the token during a send`).toMatch(
-			/if \(isSending\) return;/
+		expect(change, `${handler} must preserve the token during a send`).toContain(
+			handler === 'handleTokenChange'
+				? 'if (isSending || showResults) return;'
+				: 'if (isSending) return;'
 		);
 	}
 	expect(source, 'Prop updates must use the same invalidation path').toMatch(
