@@ -54,24 +54,12 @@ function submitRejectionMessage(error: unknown): string | undefined {
 	const { message } = error;
 	if (typeof message !== 'string') return undefined;
 
-	// Only a refusal by the node's transaction pool proves the node doesn't hold the group. The node
-	// pools a group first and broadcasts it after, and answers 400 with a message for a failed
-	// broadcast too ("broadcast queue full"), when the pooled group can still land. A proxy can also
-	// answer 400 with a message of its own.
-	const poolRefusal = /\bTransactionPool\.Remember:/;
-	// A full pool and a low fee are refused before the node looks the group up in the ledger, so a
-	// group that was delivered twice can get either answer after it landed.
-	const beforeLedgerCheck = /\bTransactionPool\.checkPendingQueueSize:|\bfee \d+ below threshold\b/;
-
-	// Wording that says the TRANSACTION exists (ledger, pool, duplicate) keeps the send pending.
-	// It must not match an asset, application or account that does not exist, or an ordinary
-	// rejection would leave the send pending for a whole validity window for a transaction that
-	// never landed.
-	const alreadyExists =
-		/already\s+in\s+(the\s+)?(transaction\s+)?(ledger|pool)|already\s+(been\s+)?(committed|confirmed|submitted|included|known|seen)|duplicate|\b(transaction|txn|txgroup)\b[^.]{0,40}\bexists?\b|\bexists?\s+in\s+(the\s+)?(transaction\s+)?(ledger|pool)\b/i;
-	return poolRefusal.test(message) &&
-		!beforeLedgerCheck.test(message) &&
-		!alreadyExists.test(message)
+	// The node names the transaction ("transaction <ID>: overspend") only in a refusal that comes after
+	// it looked the group up in its pool and its ledger. Only that proves the group isn't there. Every
+	// other answer can also belong to a group that still lands, or that landed and was delivered twice:
+	// a full pool, a low fee, "txn dead", "already in ledger", a failed broadcast ("broadcast queue
+	// full", sent after the group was pooled) or a proxy's own 400.
+	return /\bTransactionPool\.Remember: transaction [A-Z2-7]{52}: /.test(message)
 		? message
 		: undefined;
 }

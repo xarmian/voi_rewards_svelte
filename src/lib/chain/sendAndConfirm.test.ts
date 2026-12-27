@@ -65,7 +65,9 @@ describe('sendAndConfirm', () => {
 	const algosdkPrefix = 'Network request error. Received status 400 (Bad Request)';
 	it.each([
 		[
-			Object.assign(new Error('TransactionPool.Remember: refused'), { response: { status: 400 } }),
+			Object.assign(new Error(`TransactionPool.Remember: transaction ${'A'.repeat(52)}: refused`), {
+				response: { status: 400 }
+			}),
 			'rejected'
 		],
 		[
@@ -89,9 +91,14 @@ describe('sendAndConfirm', () => {
 		[Object.assign(new Error(algosdkPrefix), { response: { status: 400 } }), 'pending'],
 		[Object.assign(new Error('too many requests'), { response: { status: 429 } }), 'pending'],
 		[
-			Object.assign(new Error(`${algosdkPrefix}: TransactionPool.Remember: overspend`), {
-				response: { status: 400 }
-			}),
+			Object.assign(
+				new Error(
+					`${algosdkPrefix}: TransactionPool.Remember: transaction ${'A'.repeat(52)}: overspend`
+				),
+				{
+					response: { status: 400 }
+				}
+			),
 			'rejected'
 		],
 		[new Error('network disconnected'), 'pending'],
