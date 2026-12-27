@@ -1,5 +1,4 @@
 import type algosdk from 'algosdk';
-import { httpStatus } from './algodShapes';
 import {
 	clearPendingWithdrawal,
 	getPendingWithdrawal,
@@ -125,43 +124,7 @@ export async function sendWithdrawal(
 	}
 
 	try {
-		let submitError: unknown;
-		const outcome = await sendAndConfirm(signed, {
-			...deps.send,
-			send: async (group) => {
-				try {
-					return await deps.send.send(group);
-				} catch (error) {
-					submitError = error;
-					throw error;
-				}
-			}
-		});
-		if (outcome.status === 'rejected') {
-			const error = submitError as { message?: unknown } | undefined;
-			// algosdk's own message is always non-empty: the status prefix, plus the algod body text only
-			// when the response carried a JSON message. A bare prefix (a proxy 400 with no algod body)
-			// proves nothing, so only the text after it counts.
-			const algosdkPrefix = /^\s*Network request error\. Received status \d+ \([^)]*\)\s*:?\s*/i;
-			const bodyText = (message: unknown) =>
-				typeof message === 'string' ? message.replace(algosdkPrefix, '').trim() : '';
-			// error.response.body is the raw body bytes and is NOT evidence: a proxy can answer 400 with
-			// JSON that has no `message` key. algosdk copies the algod text into error.message only when
-			// the body had one.
-			const messages = [bodyText(error?.message)].filter((message) => message.length > 0);
-			// Wording that says the TRANSACTION exists (ledger, pool, duplicate) keeps the hold. It must
-			// not match an asset, application or account that does not exist, or an ordinary rejection
-			// would hold the contract for a whole validity window for a transaction that never landed.
-			const alreadyExists =
-				/already\s+in\s+(the\s+)?(transaction\s+)?(ledger|pool)|already\s+(been\s+)?(committed|confirmed|submitted|included|known|seen)|duplicate|\b(transaction|txn|txgroup)\b[^.]{0,40}\bexists?\b|\bexists?\s+in\s+(the\s+)?(transaction\s+)?(ledger|pool)\b/i;
-			if (
-				httpStatus(submitError) !== 400 ||
-				messages.length === 0 ||
-				messages.some((message) => alreadyExists.test(message))
-			) {
-				return pending;
-			}
-		}
+		const outcome = await sendAndConfirm(signed, deps.send);
 		if (outcome.status === 'rejected' || outcome.status === 'confirmed') {
 			clearPendingWithdrawal(input.wallet, input.contractId, info.firstTxId, deps.storage);
 			return outcome.status === 'rejected'

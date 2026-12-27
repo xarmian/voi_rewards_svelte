@@ -44,6 +44,26 @@ export function groupInfo(signedGroup: Uint8Array[]) {
 	};
 }
 
+function submitRejectionMessage(error: unknown): string | undefined {
+	if (httpStatus(error) !== 400) return undefined;
+
+	// error.response.body is the raw body bytes and is NOT evidence: a proxy can answer 400 with
+	// JSON that has no `message` key. algosdk copies the algod text into error.message only when
+	// the body had one.
+	if (typeof error !== 'object' || error === null || !('message' in error)) return undefined;
+	const { message } = error;
+	if (typeof message !== 'string') return undefined;
+
+	// The node names the transaction ("transaction <ID>: overspend") only in a refusal that comes after
+	// it looked the group up in its pool and its ledger. Only that proves the group isn't there. Every
+	// other answer can also belong to a group that still lands, or that landed and was delivered twice:
+	// a full pool, a low fee, "txn dead", "already in ledger", a failed broadcast ("broadcast queue
+	// full", sent after the group was pooled) or a proxy's own 400.
+	return /\bTransactionPool\.Remember: transaction [A-Z2-7]{52}: /.test(message)
+		? message
+		: undefined;
+}
+
 export async function sendAndConfirm(
 	signedGroup: Uint8Array[],
 	deps: SendDependencies,
@@ -56,15 +76,8 @@ export async function sendAndConfirm(
 	try {
 		await deps.send(signedGroup);
 	} catch (error) {
-		const status = httpStatus(error);
-		if (status !== undefined && status >= 400 && status < 500) {
-			return {
-				status: 'rejected',
-				txIds: pending.txIds,
-				error: error instanceof Error ? error.message : String(error)
-			};
-		}
-		return pending;
+		const message = submitRejectionMessage(error);
+		return message ? { status: 'rejected', txIds: pending.txIds, error: message } : pending;
 	}
 
 	try {
@@ -116,8 +129,8 @@ export async function trackPending(
 			if (confirmedRound !== undefined && confirmedRound > 0) {
 				return { status: 'confirmed', txIds: outcome.txIds, confirmedRound };
 			}
-			// A pool error from one node is not proof the transaction is dead (TASK-81 review P1):
-			// only a 4xx on submit is, so this stays pending until it confirms or expires.
+			// A pool error from one node cannot prove the transaction was refused.
+			// Keep tracking it until it confirms or expires.
 
 			const probeResult = await caughtUp;
 			if (signal?.aborted) break;

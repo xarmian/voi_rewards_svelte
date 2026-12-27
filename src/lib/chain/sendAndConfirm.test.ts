@@ -62,8 +62,45 @@ describe('sendAndConfirm', () => {
 		).toEqual({ status: 'pending', txIds, firstTxId: txIds[0], lastValid: 95 });
 	});
 
+	const algosdkPrefix = 'Network request error. Received status 400 (Bad Request)';
 	it.each([
-		[Object.assign(new Error('refused'), { response: { status: 400 } }), 'rejected'],
+		[
+			Object.assign(new Error(`TransactionPool.Remember: transaction ${'A'.repeat(52)}: refused`), {
+				response: { status: 400 }
+			}),
+			'rejected'
+		],
+		[
+			Object.assign(new Error(`${algosdkPrefix}: broadcast queue full`), {
+				response: { status: 400 }
+			}),
+			'pending'
+		],
+		[
+			Object.assign(new Error(`${algosdkPrefix}: upstream request failed`), {
+				response: { status: 400 }
+			}),
+			'pending'
+		],
+		[
+			Object.assign(new Error('TransactionPool.Remember: transaction already in ledger'), {
+				response: { status: 400 }
+			}),
+			'pending'
+		],
+		[Object.assign(new Error(algosdkPrefix), { response: { status: 400 } }), 'pending'],
+		[Object.assign(new Error('too many requests'), { response: { status: 429 } }), 'pending'],
+		[
+			Object.assign(
+				new Error(
+					`${algosdkPrefix}: TransactionPool.Remember: transaction ${'A'.repeat(52)}: overspend`
+				),
+				{
+					response: { status: 400 }
+				}
+			),
+			'rejected'
+		],
 		[new Error('network disconnected'), 'pending'],
 		[Object.assign(new Error('server error'), { response: { status: 500 } }), 'pending']
 	])('classifies a send error: %s as %s', async (error, status) => {
