@@ -58,7 +58,10 @@ function submitRejectionMessage(error: unknown): string | undefined {
 	// pools a group first and broadcasts it after, and answers 400 with a message for a failed
 	// broadcast too ("broadcast queue full"), when the pooled group can still land. A proxy can also
 	// answer 400 with a message of its own.
-	const poolRefusal = /\bTransactionPool\.(Remember|checkPendingQueueSize):/;
+	const poolRefusal = /\bTransactionPool\.Remember:/;
+	// A full pool and a low fee are refused before the node looks the group up in the ledger, so a
+	// group that was delivered twice can get either answer after it landed.
+	const beforeLedgerCheck = /\bTransactionPool\.checkPendingQueueSize:|\bfee \d+ below threshold\b/;
 
 	// Wording that says the TRANSACTION exists (ledger, pool, duplicate) keeps the send pending.
 	// It must not match an asset, application or account that does not exist, or an ordinary
@@ -66,7 +69,11 @@ function submitRejectionMessage(error: unknown): string | undefined {
 	// never landed.
 	const alreadyExists =
 		/already\s+in\s+(the\s+)?(transaction\s+)?(ledger|pool)|already\s+(been\s+)?(committed|confirmed|submitted|included|known|seen)|duplicate|\b(transaction|txn|txgroup)\b[^.]{0,40}\bexists?\b|\bexists?\s+in\s+(the\s+)?(transaction\s+)?(ledger|pool)\b/i;
-	return poolRefusal.test(message) && !alreadyExists.test(message) ? message : undefined;
+	return poolRefusal.test(message) &&
+		!beforeLedgerCheck.test(message) &&
+		!alreadyExists.test(message)
+		? message
+		: undefined;
 }
 
 export async function sendAndConfirm(

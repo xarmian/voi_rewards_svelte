@@ -253,7 +253,10 @@ describe('sendWithdrawal', () => {
 		`${algosdkPrefix}: transaction already in ledger: TXID`,
 		`${algosdkPrefix}: txgroup already in transaction pool`,
 		`${algosdkPrefix}: transaction exists in the pool`,
-		`${algosdkPrefix}: already included`
+		`${algosdkPrefix}: already included`,
+		`${algosdkPrefix}: TransactionPool.checkPendingQueueSize: transaction pool has reached capacity`,
+		`${algosdkPrefix}: TransactionPool.Remember: TransactionPool.checkPendingQueueSize: transaction pool has reached capacity`,
+		`${algosdkPrefix}: TransactionPool.Remember: fee 1000 below threshold 2500 (10 per byte * 250 bytes)`
 	])('keeps the hold for the algosdk error %j (a bare prefix proves nothing)', async (message) => {
 		const d = setup();
 		d.send.mockRejectedValue(Object.assign(new Error(message), v3Status(400)));
@@ -265,15 +268,15 @@ describe('sendWithdrawal', () => {
 		expect(d.read()).toEqual(d.entry);
 	});
 
-	it.each([
-		`${algosdkPrefix}: TransactionPool.Remember: transaction TXID: overspend`,
-		`${algosdkPrefix}: TransactionPool.checkPendingQueueSize: transaction pool has reached capacity`
-	])('clears an algosdk 400 that carries an algod rejection: %j', async (message) => {
-		const d = setup();
-		d.send.mockRejectedValue(Object.assign(new Error(message), v3Status(400)));
-		expect(await sendWithdrawal(d.input, d.deps)).toMatchObject({ status: 'rejected' });
-		expect(d.read()).toBeUndefined();
-	});
+	it.each([`${algosdkPrefix}: TransactionPool.Remember: transaction TXID: overspend`])(
+		'clears an algosdk 400 that carries an algod rejection: %j',
+		async (message) => {
+			const d = setup();
+			d.send.mockRejectedValue(Object.assign(new Error(message), v3Status(400)));
+			expect(await sendWithdrawal(d.input, d.deps)).toMatchObject({ status: 'rejected' });
+			expect(d.read()).toBeUndefined();
+		}
+	);
 
 	// The shape algosdk 3 really throws for an algod 400 with a JSON message: the text is in
 	// error.message, the status is on error.response, and the body is the raw bytes.
