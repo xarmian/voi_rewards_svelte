@@ -1,6 +1,5 @@
 import { UPSTREAM_TIMEOUT_MS } from '$lib/server/fetchWithTimeout';
 import { supabasePrivateClient } from '$lib/server/supabase';
-import type { MimirClient } from '$lib/tokens/equivalents';
 
 // A cross-chain market row, from the latest market_snapshots row of a trading pair.
 export interface CrossChainMarketRow {
@@ -105,27 +104,5 @@ export async function fetchCrossChainSnapshots(
 		console.warn('Failed to fetch cross-chain snapshots:', e);
 		onFailure();
 		return [];
-	}
-}
-
-// The token's Algorand asset id, if it has one (gates the Vestige markets). Never throws.
-export async function fetchAlgoAssetId(
-	tokenId: number,
-	supabaseMimirClient: MimirClient,
-	onFailure: () => void
-): Promise<number | null> {
-	try {
-		const { data: tokenData, error: tokenError } = await supabaseMimirClient
-			.from('arc200_contracts')
-			.select('algo_asset_id')
-			.abortSignal(AbortSignal.timeout(UPSTREAM_TIMEOUT_MS))
-			.eq('contract_id', tokenId)
-			.single();
-		if (tokenError && tokenError.code !== 'PGRST116') onFailure();
-		return !tokenError && tokenData?.algo_asset_id ? Number(tokenData.algo_asset_id) : null;
-	} catch (error) {
-		console.error('Error fetching Vestige markets:', error);
-		onFailure();
-		return null;
 	}
 }

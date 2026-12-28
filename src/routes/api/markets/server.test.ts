@@ -7,11 +7,9 @@ vi.mock('$lib/tokens/equivalents', () => ({
 	getTokenEquivalents: async () => ({ ids: equivalents.ids, failed: false })
 }));
 vi.mock('$lib/server/markets/sources', () => ({
-	fetchCrossChainSnapshots: async () => [],
-	fetchAlgoAssetId: async () => null
+	fetchCrossChainSnapshots: async () => []
 }));
 vi.mock('$lib/utils/voi', () => ({ fetchCirculatingSupply: async () => null }));
-vi.mock('$lib/utils/vestige', () => ({ fetchVestigeMarketsForAsset: async () => [] }));
 import { GET } from './+server';
 
 it('replaces aVOI-level history using the Humble pool already fetched for markets', async () => {

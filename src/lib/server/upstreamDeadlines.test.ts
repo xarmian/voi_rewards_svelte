@@ -33,13 +33,7 @@ const signals: Array<{ site: string; signal: AbortSignal }> = [];
 function query(site: string, data: unknown) {
 	let signal: AbortSignal | undefined;
 	const builder = {
-		select: (columns: string) => {
-			if (site === 'arc200_contracts' && columns === 'algo_asset_id') {
-				site = 'algo_asset_id';
-				data = { algo_asset_id: 456 };
-			}
-			return builder;
-		},
+		select: () => builder,
 		or: () => builder,
 		eq: () => builder,
 		in: () => builder,
@@ -114,7 +108,6 @@ it.each([
 	['markets aggregates', markets, '/api/markets', 'get_pool_aggregates', 500],
 	['markets equivalents', markets, '/api/markets', 'arc200_contracts', 200],
 	['markets snapshots', markets, '/api/markets', 'market_snapshots', 200],
-	['markets algo id', markets, '/api/markets', 'algo_asset_id', 200],
 	['mimir', mimir, '/api/mimir', 'get_online_account_count', 500],
 	['token supply', supply, '/api/token-supply?tokenIds=123', 'arc200_contracts', 500],
 	['token info', info, '/api/token-info?tokenId=0', 'arc200_contracts', 200],
@@ -208,57 +201,3 @@ it('markets bounds a stalled price-history self-fetch and keeps its unavailable 
 	expect(response!.headers.has('cache-control')).toBe(false);
 	expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true);
 });
-
-it.each(['pools', 'assets', 'protocols'])(
-	'markets gives the entire Vestige chain one 4000ms budget when %s stalls',
-	async (stage) => {
-		const calls: AbortSignal[] = [];
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(async (input: string, init?: RequestInit) => {
-				calls.push(init?.signal as AbortSignal);
-				if (input.includes(`/${stage}?`)) {
-					const response = Response.json({});
-					vi.spyOn(response, 'json').mockImplementation(() => new Promise(() => {}));
-					return response;
-				}
-				// Spend some of the same budget at each preceding stage.
-				await new Promise((resolve) => setTimeout(resolve, 1200));
-				if (input.includes('/pools?'))
-					return Response.json({
-						results: [
-							{
-								id: 99,
-								asset_1_id: 456,
-								asset_2_id: 789,
-								asset_1_supply: 10,
-								asset_2_supply: 10,
-								protocol_id: 0
-							}
-						]
-					});
-				return Response.json([
-					{ id: 456, ticker: 'USDC', decimals: 0 },
-					{ id: 789, ticker: 'USDT', decimals: 0 }
-				]);
-			})
-		);
-		let response: Response | undefined;
-		const reference = vi
-			.fn()
-			.mockResolvedValue(Response.json([{ time: new Date().toISOString(), value: 0.01 }]));
-		Promise.resolve(markets(event('/api/markets', reference))).then((value) => {
-			response = value;
-		});
-		await vi.advanceTimersByTimeAsync(4100);
-		expect(response, 'the chain shares a single deadline').toBeDefined();
-		expect(response!.status).toBe(200);
-		expect(await response!.json()).toMatchObject({
-			marketData: [expect.objectContaining({ trading_pair_id: 1 })]
-		});
-		expect(response!.headers.has('cache-control')).toBe(false);
-		expect(calls.length).toBeGreaterThan(0);
-		expect(new Set(calls).size).toBe(1);
-		for (const signal of calls) expect(signal?.aborted).toBe(true);
-	}
-);

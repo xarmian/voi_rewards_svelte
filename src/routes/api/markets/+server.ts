@@ -5,17 +5,15 @@ import type { RequestHandler } from './$types';
 import { fetchCirculatingSupply } from '$lib/utils/voi';
 import { mimirClient as supabaseMimirClient } from '$lib/mimir';
 import { getTokenEquivalents } from '$lib/tokens/equivalents';
-import { fetchVestigeMarketsForAsset } from '$lib/utils/vestige';
-import type { VestigeMarket } from '$lib/utils/vestige';
 import { fetchPoolAggregates } from '$lib/server/poolAggregates';
 import { chooseVoiUsd, humbleVoiUsd, HUMBLE_VOI_POOL_ID } from '$lib/server/markets/humblePrice';
 import { resolveVoiUsd } from '$lib/server/voiUsdReference';
 import type { VoiUsdStatus } from '$lib/server/voiUsdReference';
 
-import { fetchCrossChainSnapshots, fetchAlgoAssetId } from '$lib/server/markets/sources';
+import { fetchCrossChainSnapshots } from '$lib/server/markets/sources';
 import type { CrossChainMarketRow } from '$lib/server/markets/sources';
 import { normalizePairs } from '$lib/server/markets/pairs';
-import { latestSwapsByPool, resolveSymbolUsd, vestigePriceMap } from '$lib/server/markets/priceMap';
+import { latestSwapsByPool, resolveSymbolUsd } from '$lib/server/markets/priceMap';
 import { isRetiredExchange } from '$lib/markets/retired';
 import { composeDexMarketRow, sortByVolume, marketAggregates } from '$lib/server/markets/rows';
 
@@ -60,11 +58,7 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 		const onFailure = () => {
 			degraded = true;
 		};
-		let marketData: (
-			| ReturnType<typeof composeDexMarketRow>
-			| CrossChainMarketRow
-			| VestigeMarket
-		)[] = [];
+		let marketData: (ReturnType<typeof composeDexMarketRow> | CrossChainMarketRow)[] = [];
 		let voiUsd: number | null = null;
 		let voiUsdSource: ReturnType<typeof chooseVoiUsd>['source'] = 'none';
 		// null = no VOI/USD conversion was attempted (no pools), so nothing to flag
@@ -108,8 +102,8 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 		}
 
 		// TASK-27: everything below depends only on the pools (or only on the token), so these
-		// reads run together. Each keeps its own failure handling; Vestige still waits for symbolUsd.
-		const [voiUsdRef, poolAggregates, crossChainSnapshots, algoAssetId] = await Promise.all([
+		// reads run together. Each keeps its own failure handling.
+		const [voiUsdRef, poolAggregates, crossChainSnapshots] = await Promise.all([
 			// VOI USD reference - get from price history which uses proper sources
 			(async () => {
 				try {
@@ -127,8 +121,7 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 				supabaseMimirClient,
 				pairs.map((p) => p.poolId)
 			),
-			fetchCrossChainSnapshots(equivalentIds, onFailure),
-			fetchAlgoAssetId(tokenId, supabaseMimirClient, onFailure)
+			fetchCrossChainSnapshots(equivalentIds, onFailure)
 		]);
 		({ voiUsd, status: voiUsdStatus, asOf: voiUsdAsOf } = voiUsdRef);
 		const humble = humbleVoiUsd(
@@ -161,27 +154,8 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
 			)
 		);
 
-		// 6) Fetch Vestige (Algorand) markets if token has algo_asset_id
-		let vestigeMarkets: VestigeMarket[] = [];
-		try {
-			if (algoAssetId) {
-				const priceMapForVestige = vestigePriceMap(symbolUsd);
-				vestigeMarkets = await withDeadline(
-					(signal) =>
-						fetchVestigeMarketsForAsset(algoAssetId, priceMapForVestige, onFailure, signal),
-					4000
-				);
-			} else {
-				console.log(`Token ${tokenId} has no algo_asset_id, skipping Vestige markets`);
-			}
-		} catch (error) {
-			console.error('Error fetching Vestige markets:', error);
-			onFailure();
-			// Continue without Vestige data
-		}
-
-		// 7) Combine VOI DEX markets with cross-chain snapshots and Vestige markets
-		marketData = [...voiDexMarkets, ...crossChainSnapshots, ...vestigeMarkets].filter(
+		// 6) Combine VOI DEX markets with cross-chain snapshots
+		marketData = [...voiDexMarkets, ...crossChainSnapshots].filter(
 			(market) => !isRetiredExchange(market.exchange)
 		);
 
