@@ -1,6 +1,8 @@
 import algosdk from 'algosdk';
 import { algodClient, algodIndexer } from './algod';
 import { arc200 as Arc200Contract } from 'ulujs';
+import { uniqBy } from 'lodash-es';
+import { readAllPages } from '$lib/services/mimirPages';
 import type { TokenApproval } from '$lib/types/assets';
 /**
  * Executes an ARC-200 transferFrom transaction
@@ -167,24 +169,19 @@ export async function fetchOutgoingApprovals(walletAddress: string): Promise<Tok
 	const url = new URL('https://voi-mainnet-mimirapi.voirewards.com/arc200/approvals');
 	url.searchParams.append('owner', walletAddress);
 
-	const response = await fetch(url.toString());
-	if (!response.ok) {
-		throw new Error('Failed to fetch outgoing approvals');
-	}
-
-	const data = await response.json();
+	const approvals = await readAllPages<TokenApproval>(url.toString(), 'approvals');
 	if (
-		!Array.isArray(data?.approvals) ||
-		data.approvals.some(
-			(approval: { amount?: unknown }) =>
-				typeof approval?.amount !== 'string' || !/^\d+$/.test(approval.amount)
+		approvals.some(
+			(approval) => typeof approval?.amount !== 'string' || !/^\d+$/.test(approval.amount)
 		)
 	) {
 		// A malformed entry fails the whole lookup: dropping it would hide a live approval.
 		throw new Error('Malformed approvals response');
 	}
-	return data.approvals
-		.map((approval: TokenApproval) => ({
+	// An approval can come twice when the list moves between pages. The first is the newer one, and
+	// it counts even when its amount is 0, so this comes before the filter.
+	return uniqBy(approvals, (a) => `${a.contractId}:${a.owner}:${a.spender}`)
+		.map((approval) => ({
 			contractId: approval.contractId,
 			owner: approval.owner,
 			spender: approval.spender,
@@ -193,5 +190,5 @@ export async function fetchOutgoingApprovals(walletAddress: string): Promise<Tok
 			round: approval.round,
 			transactionId: approval.transactionId
 		}))
-		.filter((approval: TokenApproval) => approval.amount !== '0');
+		.filter((approval) => approval.amount !== '0');
 }

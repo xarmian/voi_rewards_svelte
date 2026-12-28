@@ -234,6 +234,20 @@ it('ownership survives malformed metadata and independently failed collection/en
 
 const nftResponse = (tokenId: string) =>
 	new Response(JSON.stringify({ tokens: [{ contractId: 1, tokenId, metadata: {} }] }));
+it('shows every NFT of a two-page answer, and one that is on both pages once', async () => {
+	const nft = (tokenId: string) => ({ contractId: 1, tokenId, metadata: {} });
+	const fetcher = vi.fn().mockImplementation(async (input: string | URL) => {
+		const next = new URL(String(input)).searchParams.get('next-token');
+		return Response.json(
+			next === '2'
+				? { tokens: [nft('2'), nft('3')], 'next-token': null }
+				: { tokens: [nft('1'), nft('2')], 'next-token': '2' }
+		);
+	});
+	vi.stubGlobal('fetch', fetcher);
+	const owned = await loadWalletNfts('NFT_PAGES', true);
+	expect(owned.map((t) => t.tokenId)).toEqual(['1', '2', '3']);
+});
 it('only the newest forced NFT read writes the ownership cache', async () => {
 	let resolveFirst!: (r: Response) => void;
 	let resolveSecond!: (r: Response) => void;
