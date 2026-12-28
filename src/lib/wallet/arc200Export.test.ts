@@ -142,10 +142,13 @@ describe('whole-round cursor', () => {
 		let upper = 101000n,
 			count = 0;
 		while (upper > 0n) {
-			const records = page(
+			// Only A and B occur here; checking their checksums 200,000 times would take seconds.
+			const records = normalizeArc200Page(
 				Array.from({ length: Number(upper > 100n ? 100n : upper) }, (_, i) =>
 					record({ round: Number(upper) - i })
-				)
+				),
+				query,
+				(address) => address === A || address === B
 			);
 			const result = selectArc200Window(records, upper);
 			count += result.accepted.length;

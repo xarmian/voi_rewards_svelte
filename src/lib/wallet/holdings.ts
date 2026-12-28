@@ -1,6 +1,7 @@
-import { isEqual } from 'lodash-es';
+import { isEqual, uniqBy } from 'lodash-es';
 import { browser } from '$app/environment';
 import { fetchFungibleTokens } from '$lib/services/accounts';
+import { readAllPages } from '$lib/services/mimirPages';
 import type { FungibleTokenType, NFTToken } from '$lib/types/assets';
 import type { AccountSnapshot, Part } from '$lib/portfolio/accountDetails';
 import type { DataState } from '$lib/ds/types';
@@ -366,15 +367,10 @@ export async function loadWalletNfts(address: string, force = false): Promise<NF
 			(async () => {
 				const url = new URL('https://voi-mainnet-mimirapi.nftnavigator.xyz/nft-indexer/v1/tokens');
 				url.searchParams.set('owner', address);
-				const response = await fetch(url);
-				if (!response.ok) throw new Error('NFT ownership unavailable');
-				const data = await response.json();
-				if (
-					!Array.isArray(data.tokens) ||
-					data.tokens.some((t: NFTToken) => t.contractId == null || t.tokenId == null)
-				)
+				const rows = await readAllPages<NFTToken>(url.toString(), 'tokens');
+				if (rows.some((t) => t.contractId == null || t.tokenId == null))
 					throw new Error('Invalid NFT ownership response');
-				return data.tokens.map((raw: NFTToken) => {
+				const owned = rows.map((raw) => {
 					let metadata: NFTToken['metadata'];
 					try {
 						metadata = typeof raw.metadata === 'string' ? JSON.parse(raw.metadata) : raw.metadata;
@@ -391,6 +387,8 @@ export async function loadWalletNfts(address: string, force = false): Promise<NF
 						metadata
 					};
 				}) as NFTToken[];
+				// A token can be on two pages when the list moves between reads.
+				return uniqBy(owned, (t) => `${t.contractId}:${t.tokenId}`);
 			})(),
 			'NFT ownership'
 		);

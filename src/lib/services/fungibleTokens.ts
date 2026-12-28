@@ -1,8 +1,10 @@
 import { requireAccountInfo } from '$lib/stores/accounts';
 import type { PoolInfo } from '$lib/services/lp';
+import { readAllPages } from '$lib/services/mimirPages';
 import { nomadexPools, type NomadexAssetType } from '$lib/services/nomadexPools';
 import type { FungibleTokenType, TokenApproval, ARC200Token } from '$lib/types/assets';
 import algosdk from 'algosdk';
+import { uniqBy } from 'lodash-es';
 
 // Type for the unified API response
 interface UnifiedAssetBalance {
@@ -164,21 +166,21 @@ export async function fetchFungibleTokens(
 					: 0;
 	}
 
-	async function fetchApprovals(url: string) {
+	async function fetchApprovals(url: string): Promise<TokenApproval[]> {
 		try {
-			const response = await fetchFn(url);
-			if (!response.ok) throw new Error(`HTTP ${response.status}`);
-			return await response.json();
+			const approvals = await readAllPages<TokenApproval>(url, 'approvals', fetchFn);
+			// An approval can come twice when the list moves between pages. The first is the newer one.
+			return uniqBy(approvals, (a) => `${a.contractId}:${a.owner}:${a.spender}`);
 		} catch (error) {
 			partial = true;
 			console.warn('Failed to fetch optional token approvals:', url, error);
-			return { approvals: [] };
+			return [];
 		}
 	}
 
 	try {
 		// Balances are required; pool and approval details can degrade independently.
-		const [liquidityPools, unifiedAssetsData, approvalsData, outgoingApprovalsData] =
+		const [liquidityPools, unifiedAssetsData, incomingApprovals, outgoingApprovals] =
 			await Promise.all([
 				deps.getLiquidityPools().catch((error) => {
 					partial = true;
@@ -196,38 +198,34 @@ export async function fetchFungibleTokens(
 
 		// Create maps for easy lookup
 		const approvalsMap = new Map<string, TokenApproval[]>();
-		if (approvalsData.approvals) {
-			approvalsData.approvals
-				.filter((approval: TokenApproval) => approval.amount !== '0')
-				.forEach((approval: TokenApproval) => {
-					const contractId = approval.contractId.toString();
-					if (!approvalsMap.has(contractId)) {
-						approvalsMap.set(contractId, []);
-					}
-					approvalsMap.get(contractId)!.push(approval);
-				});
-		}
+		incomingApprovals
+			.filter((approval) => approval.amount !== '0')
+			.forEach((approval) => {
+				const contractId = approval.contractId.toString();
+				if (!approvalsMap.has(contractId)) {
+					approvalsMap.set(contractId, []);
+				}
+				approvalsMap.get(contractId)!.push(approval);
+			});
 
 		const outgoingApprovalsMap = new Map<string, TokenApproval[]>();
-		if (outgoingApprovalsData.approvals) {
-			outgoingApprovalsData.approvals
-				.filter((approval: TokenApproval) => approval.amount !== '0')
-				.forEach((approval: TokenApproval) => {
-					const contractId = approval.contractId.toString();
-					if (!outgoingApprovalsMap.has(contractId)) {
-						outgoingApprovalsMap.set(contractId, []);
-					}
-					outgoingApprovalsMap.get(contractId)!.push({
-						spender: approval.spender,
-						amount: approval.amount,
-						timestamp: approval.timestamp,
-						contractId: approval.contractId,
-						transactionId: approval.transactionId,
-						owner: approval.owner,
-						round: approval.round
-					});
+		outgoingApprovals
+			.filter((approval) => approval.amount !== '0')
+			.forEach((approval) => {
+				const contractId = approval.contractId.toString();
+				if (!outgoingApprovalsMap.has(contractId)) {
+					outgoingApprovalsMap.set(contractId, []);
+				}
+				outgoingApprovalsMap.get(contractId)!.push({
+					spender: approval.spender,
+					amount: approval.amount,
+					timestamp: approval.timestamp,
+					contractId: approval.contractId,
+					transactionId: approval.transactionId,
+					owner: approval.owner,
+					round: approval.round
 				});
-		}
+			});
 
 		// Create a map of pools for easy lookup
 		const poolsMap = new Map<string, PoolInfo>();
