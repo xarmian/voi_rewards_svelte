@@ -8,6 +8,10 @@ export interface ImportTable {
 	rows: string[][];
 	/** A quoted cell over several lines has an address in it, so it may have swallowed other rows. */
 	mayHideRows?: boolean;
+	/** Commas set the cells apart, so a comma inside a value without quotes cuts it in two. */
+	commas?: boolean;
+	/** Two cells side by side read as one number without quotes, such as 1 and 000. */
+	splitNumber?: boolean;
 }
 
 /** Answers for the .voi names of one column of one set of rows. */
@@ -179,6 +183,16 @@ function delimiterOf(record: string): string | undefined {
 	return present.find((mark) => splitCells(record, mark).some(isRecipientCell)) ?? present[0];
 }
 
+/** Looks at the text as written: a number in quotes, or after a comma and a space, was not cut. */
+function hasSplitNumber(record: string): boolean {
+	const pieces = cut(record, ',', ',');
+	return pieces.some(
+		(piece, i) =>
+			/^\s*\$?[1-9]\d{0,2}$/.test(piece) &&
+			/^\d{3}(\.\d+)?(\s*[a-z$]+)?\s*$/i.test(pieces[i + 1] ?? '')
+	);
+}
+
 function readText(content: string): ImportTable {
 	// Only blank lines go from the start: a tab there is an empty first cell.
 	const text = content
@@ -212,7 +226,13 @@ function readText(content: string): ImportTable {
 			(cell) => cell.includes('\n') && cell.split(/[\s,;"]+/).some(isRecipientCell)
 		)
 	);
-	return { ...withHeader(rows.filter((cells) => cells.some((cell) => cell !== ''))), mayHideRows };
+	const commas = !isMarkdown && fileDelimiter === ',';
+	return {
+		...withHeader(rows.filter((cells) => cells.some((cell) => cell !== ''))),
+		mayHideRows,
+		commas,
+		splitNumber: commas && records.some(hasSplitNumber)
+	};
 }
 
 export function readRecipientData(content: string): ImportTable {
@@ -243,7 +263,14 @@ export function columnLabels(table: ImportTable): string[] {
 
 // An address under one of these is not the one that gets paid.
 const OTHER_PARTY = ['from', 'sender', 'source', 'payer', 'contract', 'token'];
+const PAYEE = ['address', 'addr', 'wallet', 'recipient', 'account'];
 const NOTE_TITLES = ['note', 'memo', 'message'];
+// Nor is one under any of these, which is wider than the titles that select the public note.
+const REMARK = [
+	...NOTE_TITLES,
+	...['notes', 'memos', 'messages', 'comment', 'comments', 'remark', 'remarks'],
+	...['description', 'reason']
+];
 
 function titleWords(title = ''): string[] {
 	return title
@@ -256,6 +283,20 @@ function titleWords(title = ''): string[] {
 /** Numbers in any notation, so an amount column with "1,000" is still found and its cells flagged. */
 function looksNumeric(cell = ''): boolean {
 	return isNumericCell(cell) || (/^[-+]?[\d.,' ]+$/.test(cell) && /\d/.test(cell));
+}
+
+/**
+ * A comma without quotes, as in 1,000, may have cut a cell in two, so the cells after it are under
+ * the wrong titles. It shows as more cells than titles, or, when the row left out its last cell, as
+ * two cells that read as one number. Without commas, an empty cell too many is only a mark at the
+ * end of the row.
+ */
+export function mayBeCut({ titles, rows, commas, splitNumber }: ImportTable): boolean {
+	if (titles.length === 0) return false;
+	return (
+		splitNumber === true ||
+		rows.some((cells) => cells.slice(titles.length).some((cell) => commas || cell !== ''))
+	);
 }
 
 /**
@@ -277,15 +318,20 @@ export function guessColumns(table: ImportTable): {
 		titleWords(titles[i]).some((word) => words.includes(word));
 
 	const recipients = holding(isRecipientCell);
-	const unclear = recipients.length > 1 || recipients.some((i) => hasWord(i, OTHER_PARTY));
-	const address = unclear ? -1 : (recipients[0] ?? 0);
+	const isCut = mayBeCut(table);
+	// The column titled address may hold only mistyped ones; another column is not to be paid instead.
+	const isPassedOver = columns.some((i) => hasWord(i, PAYEE)) && !hasWord(recipients[0], PAYEE);
+	const unclear =
+		isCut ||
+		isPassedOver ||
+		recipients.length > 1 ||
+		recipients.some((i) => hasWord(i, [...OTHER_PARTY, ...REMARK]));
+	const address = unclear ? -1 : (recipients[0] ?? -1);
 
 	const numbers = holding(looksNumeric).filter((i) => i !== address);
 	// Only a column titled amount is surely what to pay: a balance or an ID is a number too.
 	const titled = columns.filter((i) => i !== address && !isNote(i) && hasWord(i, ['amount']));
 	const [candidate, ...others] = titles.length > 0 ? titled : numbers;
-	// More cells than titles: an amount such as 1,000 without quotes may be cut in two.
-	const isCut = titles.length > 0 && rows.some((cells) => cells.slice(titles.length).some(Boolean));
 	const isAmount =
 		others.length === 0 &&
 		!isCut &&
@@ -295,6 +341,6 @@ export function guessColumns(table: ImportTable): {
 			: // A number before the address is more likely the number of the row.
 				candidate === recipients.at(-1)! + 1);
 	const amount = isAmount ? candidate : -1;
-	const note = columns.find((i) => i !== address && isNote(i)) ?? -1;
+	const note = isCut ? -1 : (columns.find((i) => i !== address && isNote(i)) ?? -1);
 	return { address, amount, note };
 }
