@@ -240,13 +240,19 @@ describe('guessing the columns', () => {
 		}
 	});
 
+	it('never passes over a column titled address for another one', () => {
+		expect(guess(`address,amount,referrer\nbob.algo,5,${A}`).address).toBe(-1);
+		expect(guess('Wallet,Amount,Details\nbroken,5,bob.voi').address).toBe(-1);
+	});
+
 	it.each([
 		'address,amount,email,note\nalice.voi,1,000,ann@example.com,thanks',
 		'address,amount,note\nalice.voi,1,000,',
 		'address,amount,note\nbroken,5,thanks,bob.voi',
 		'amount,sender,address\n1,000,bob.voi,broken',
 		'address,amount,email,note\nalice.voi,1,000,ann@example.com',
-		'address,amount,note,\nalice.voi,1,000,thanks'
+		'address,amount,note,\nalice.voi,1,000,thanks',
+		'address,amount,note\nalice.voi,1,000 VOI'
 	])('chooses nothing when a comma may have cut a row: %s', (text) => {
 		expect(guess(text)).toEqual({ address: -1, amount: -1, note: -1 });
 	});
@@ -255,6 +261,8 @@ describe('guessing the columns', () => {
 		const chosen = { address: 0, amount: 1, note: -1 };
 		expect(guess(`address\tamount\tid\n${A}\t5\t100`)).toEqual(chosen);
 		expect(guess(`address,amount,id\n${A},5,42`)).toEqual(chosen);
+		expect(guess(`"address","amount","id"\n"${A}","5","100"`)).toEqual(chosen);
+		expect(guess(`address;amount\n${A};5;\n${B};6;`)).toEqual(chosen);
 	});
 
 	it.each(['email', 'Private notes', 'reason'])('leaves the column %s private', (title) => {

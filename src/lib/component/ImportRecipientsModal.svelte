@@ -892,8 +892,8 @@
 				{/if}
 				{#if cutRows}
 					<p class="mb-3 text-sm text-amber-700 dark:text-amber-400" role="status">
-						A comma may have split a value such as 1,000 in some rows, so values may be in the wrong
-						column. Put quote marks around values with a comma, such as "1,000", and import again.
+						Some rows may not line up with the header, so values may be in the wrong column. If a
+						value has a comma in it, put quote marks around it, such as "1,000", and import again.
 						Or check each row and choose the columns yourself.
 					</p>
 				{/if}
