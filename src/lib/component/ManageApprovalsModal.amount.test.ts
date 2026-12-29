@@ -18,7 +18,7 @@ function approve(amount: string, decimals: number) {
 		ts.transpileModule(parser!, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
 		h.context
 	);
-	const arc200Approve = vi.fn().mockResolvedValue({ success: true, txId: 'tx' });
+	const arc200Approve = vi.fn().mockResolvedValue({ status: 'confirmed', txId: 'tx' });
 	Object.assign(h.context, { arc200Approve, approvalAmount: amount, tokenDecimals: decimals });
 	return { h, arc200Approve, done: h.run() as Promise<void> };
 }
