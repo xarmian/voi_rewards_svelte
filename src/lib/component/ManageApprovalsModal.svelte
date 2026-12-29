@@ -181,25 +181,29 @@
 		loadApprovals();
 	}
 
+	let latestLoad = 0;
 	async function loadApprovals() {
 		if (!walletId) return;
 
+		// Only the newest lookup may fill the list: an older one can be for another account.
+		const load = ++latestLoad;
 		isLoading = true;
-		approvalError = null;
 		loadFailed = false;
 
 		try {
 			// Fetch outgoing approvals for this token
 			const allApprovals = await fetchOutgoingApprovals(walletId);
+			if (load !== latestLoad) return;
 			outgoingApprovals = allApprovals.filter(
 				(approval) => approval.contractId.toString() === token.id
 			);
 		} catch (error) {
+			if (load !== latestLoad) return;
 			console.error('Error loading approvals:', error);
 			outgoingApprovals = [];
 			loadFailed = true;
 		} finally {
-			isLoading = false;
+			if (load === latestLoad) isLoading = false;
 		}
 	}
 
@@ -404,6 +408,7 @@
 		if (isRefreshing) return;
 
 		isRefreshing = true;
+		approvalError = null;
 		try {
 			await loadApprovals();
 		} finally {
