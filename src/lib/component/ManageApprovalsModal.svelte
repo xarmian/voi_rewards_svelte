@@ -702,7 +702,7 @@
 													<button
 														on:click={() => handleRevokeApproval(approval)}
 														class="px-2 py-1 text-xs font-medium text-white bg-red-600 hover:bg-red-700 rounded transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
-														disabled={isRevoking !== null}
+														disabled={isApproving || isRevoking !== null}
 													>
 														{#if isRevoking === approval.transactionId}
 															<div

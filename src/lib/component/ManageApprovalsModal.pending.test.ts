@@ -36,6 +36,8 @@ beforeEach(() => {
 		setItem,
 		removeItem: (key: string) => void values.delete(key)
 	});
+	// A revoke that couldn't be saved is kept in memory, also from one test to the next.
+	for (const { txId } of store.loadPendingApprovals('Y')) store.removePendingApproval('Y', txId);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -132,4 +134,92 @@ test('a revoke is still signed and sent while the grant is pending, also when sa
 	expect(
 		unsaved.context.pendingApprovals.map((record: store.PendingApproval) => record.txId).sort()
 	).toEqual(['GRANT', 'REVOKE-1', 'REVOKE-2']);
+});
+
+const GRANT: store.PendingApproval = {
+	wallet: 'Y',
+	tokenId: '1',
+	spender: 'SPENDER',
+	kind: 'grant',
+	amount: '1',
+	txId: 'GRANT',
+	lastValid: 95,
+	createdAt: 1
+};
+const savedIds = () => store.loadPendingApprovals('Y').map((record) => record.txId);
+
+// The helper as it answers a refusal by the node, or a beforeSend hook that throws.
+function answering(m: ReturnType<typeof modal>, status: 'rejected' | 'pending', txId: string) {
+	m.context.arc200Approve = async (...args: unknown[]) => {
+		await (args[4] as (txns: unknown[]) => Promise<unknown>)(['transaction']);
+		try {
+			(args[5] as Hooks).beforeSend({ txId, lastValid: 95 });
+		} catch (error) {
+			return { status: 'not-sent', error: (error as Error).message };
+		}
+		m.submitted();
+		return { status, txId, lastValid: 95, error: 'overspend' };
+	};
+	return m;
+}
+
+test('a grant that the node refused leaves no record, so it can be made again', async () => {
+	const m = answering(modal('handleCreateApproval', 'GRANT'), 'rejected', 'GRANT');
+	await m.run();
+	expect(m.submitted).toHaveBeenCalledOnce();
+	expect(m.context.approvalError).toBe('overspend');
+	expect(savedIds()).toEqual([]);
+});
+
+test('a grant is not sent when another tab sent one meanwhile, or when it cannot be saved', async () => {
+	const raced = answering(modal('handleCreateApproval', 'SECOND'), 'pending', 'SECOND');
+	raced.sign.mockImplementation(async () => {
+		store.addPendingApproval(GRANT);
+		return [[1]];
+	});
+	await raced.run();
+	expect(raced.sign).toHaveBeenCalledOnce();
+	expect(raced.submitted).not.toHaveBeenCalled();
+	expect(raced.context.approvalError).toBe(raced.context.unconfirmedMessage);
+	expect(savedIds()).toEqual(['GRANT']);
+
+	values.clear();
+	setItem.mockImplementation(() => {
+		throw new Error('quota');
+	});
+	const unsaved = answering(modal('handleCreateApproval', 'GRANT'), 'pending', 'GRANT');
+	await unsaved.run();
+	expect(unsaved.submitted).not.toHaveBeenCalled();
+	expect(unsaved.context.approvalError).toContain('nothing was sent');
+});
+
+test('tracking removes a record once it is settled, and never when it was stopped', async () => {
+	const track = async (status: string, stop = false) => {
+		values.clear();
+		store.addPendingApproval(GRANT);
+		const m = modal('handleCreateApproval', 'UNUSED');
+		const trackers = new Map<string, AbortController>();
+		Object.assign(m.context, {
+			trackers,
+			trackingDeps: {},
+			expiredApprovals: [],
+			trackPending: async () => {
+				if (stop) trackers.get('GRANT')?.abort();
+				return { status };
+			}
+		});
+		runInContext(
+			ts.transpileModule(handlerSource('ManageApprovalsModal', ['trackRecord']), {
+				compilerOptions: { target: ts.ScriptTarget.ES2022 }
+			}).outputText,
+			m.context
+		);
+		m.context.record = GRANT;
+		await runInContext('trackRecord(record)', m.context);
+		return { left: savedIds(), expired: m.context.expiredApprovals.length };
+	};
+	expect(await track('confirmed')).toEqual({ left: [], expired: 0 });
+	expect(await track('expired')).toEqual({ left: [], expired: 1 });
+	expect(await track('pending')).toEqual({ left: ['GRANT'], expired: 0 });
+	expect(await track('confirmed', true)).toEqual({ left: ['GRANT'], expired: 0 });
 });
