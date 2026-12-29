@@ -557,9 +557,10 @@
 	}
 
 	/**
-	 * Every holder of a token once, or an error: a holder listed twice would be paid twice, and part
-	 * of the list would pay the wrong shares. Pages are cut by position, so a balance that changes
-	 * between two reads can repeat one holder and hide another. The list is then read again.
+	 * The holders of a token, each once: a holder listed twice would be paid twice, and part of the
+	 * list would pay the wrong shares. Pages are cut by position, so a balance that changes between
+	 * two reads can repeat one holder and hide another. The count then differs from the total, and
+	 * the list is read again. One holder leaving while another joins does not show in the count.
 	 * Null once `isCurrent` says that a newer lookup has started.
 	 */
 	async function fetchArc200Balances(id: string, isCurrent: () => boolean) {
@@ -599,7 +600,9 @@
 
 			if (totals.size === 1 && totals.has(balances.size)) return [...balances.values()];
 		}
-		throw new Error('The list of holders keeps changing. Please try again in a moment.');
+		throw new Error(
+			'The list of holders keeps changing. Please cancel and start the import again.'
+		);
 	}
 
 	async function fetchArc200TokenInfo(id: string) {
