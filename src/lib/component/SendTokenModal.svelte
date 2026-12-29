@@ -229,6 +229,11 @@
 	];
 	let isSending = false;
 	let txState: 'idle' | 'building' | 'awaiting' | 'sending' = 'idle';
+	$: sendLockMessage = !isSending
+		? ''
+		: txState === 'sending'
+			? "Sending your transfer. Recipients and amounts can't be changed now."
+			: 'Preparing your transfer. Recipients and amounts are locked until you sign or reject it.';
 	let error: string | null = null;
 	let showResults = false;
 	let currentTxnGroup = 0;
@@ -1411,253 +1416,266 @@
 		{/if}
 
 		{#if !showResults}
-			<div class="flex flex-col flex-1 min-h-0">
-				<div class="flex-none">
-					<div class="flex flex-wrap gap-2 items-center justify-between mb-6">
-						<h3 class="text-lg font-medium">Recipients</h3>
-						<div class="relative flex flex-wrap gap-2">
-							<div class="sm:relative" use:clickOutside={() => (showCombineOptions = false)}>
-								<Button
-									size="xs"
-									color={hasDuplicateRecipients(recipients) ? 'blue' : 'light'}
-									on:click={() => (showCombineOptions = !showCombineOptions)}
-									disabled={recipients.length <= 1 || !hasDuplicateRecipients(recipients)}
-									class={hasDuplicateRecipients(recipients) ? 'animate-pulse' : ''}
-								>
-									<i class="fas fa-compress-alt mr-1"></i>
-									Combine
-								</Button>
-								{#if showCombineOptions}
-									<div
-										class="absolute left-0 right-0 sm:left-auto mt-1 sm:w-48 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50"
+			<!-- Grid, not flex: in Chromium a fieldset that is a flex item lets its list grow past it instead of scrolling. -->
+			<div class="grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] flex-1 min-h-0">
+				<fieldset
+					disabled={isSending}
+					aria-label="Recipients"
+					class="flex flex-col min-h-0 min-w-0 {isSending
+						? 'opacity-60 [&_input:disabled]:opacity-100'
+						: ''}"
+				>
+					<div class="flex-none">
+						<div class="flex flex-wrap gap-2 items-center justify-between mb-6">
+							<h3 class="text-lg font-medium">Recipients</h3>
+							<div class="relative flex flex-wrap gap-2">
+								<div class="sm:relative" use:clickOutside={() => (showCombineOptions = false)}>
+									<Button
+										size="xs"
+										color={hasDuplicateRecipients(recipients) ? 'blue' : 'light'}
+										on:click={() => (showCombineOptions = !showCombineOptions)}
+										disabled={recipients.length <= 1 || !hasDuplicateRecipients(recipients)}
+										class={hasDuplicateRecipients(recipients) ? 'animate-pulse' : ''}
 									>
-										<div class="py-1">
-											<button
-												class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-												on:click={() => combineRecipients('sum')}
-											>
-												<i class="fas fa-plus-circle mr-2"></i>
-												Combine Amounts
-											</button>
-											<button
-												class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-												on:click={() => combineRecipients('max')}
-											>
-												<i class="fas fa-arrow-up mr-2"></i>
-												Use Highest
-											</button>
-											<button
-												class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-												on:click={() => combineRecipients('min')}
-											>
-												<i class="fas fa-arrow-down mr-2"></i>
-												Use Lowest
-											</button>
-										</div>
-									</div>
-								{/if}
-							</div>
-							<Button
-								size="xs"
-								color="light"
-								on:click={clearAllRecipients}
-								disabled={recipients.length <= 1 && !recipients[0].address}
-							>
-								<i class="fas fa-trash-alt mr-1"></i>
-								Clear
-							</Button>
-							<div
-								class="sm:relative"
-								use:clickOutside={() => {
-									showAmountMenu = false;
-									amountToDistribute = '';
-								}}
-							>
-								<Button size="xs" color="light" on:click={() => (showAmountMenu = !showAmountMenu)}>
-									<i class="fas fa-coins mr-1"></i>
-									Set All
-								</Button>
-								{#if showAmountMenu}
-									<div
-										class="absolute left-0 right-0 sm:left-auto mt-1 sm:w-64 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50"
-									>
-										<div class="p-3 space-y-3">
-											<div>
-												<Label class="mb-2 text-sm">Amount to distribute:</Label>
-												<Input
-													type="number"
-													value={amountToDistribute}
-													min="0"
-													max={maxAmount}
-													step={`${1 / Math.pow(10, selectedToken.decimals)}`}
-													placeholder={`Amount in ${selectedToken.symbol}`}
-													size="sm"
-													on:input={(e: Event) =>
-														handleDistributeInput(e.target as HTMLInputElement)}
-												/>
-												{#if isValidAmount && !distributionFitsBalance}
-													<p class="mt-1 text-xs text-red-500 dark:text-red-400">
-														Amount exceeds your balance
-													</p>
-												{/if}
-											</div>
-											<div class="space-y-2">
-												<Label class="text-sm">Distribution method:</Label>
+										<i class="fas fa-compress-alt mr-1"></i>
+										Combine
+									</Button>
+									{#if showCombineOptions}
+										<div
+											class="absolute left-0 right-0 sm:left-auto mt-1 sm:w-48 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50"
+										>
+											<div class="py-1">
 												<button
-													class="w-full text-left px-3 py-2 text-sm rounded flex items-center justify-between transition-colors duration-150
-                                                        {canSplitEvenly
-														? 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer'
-														: 'text-gray-400 dark:text-gray-600 cursor-not-allowed'}"
-													on:click={() => distributeAmount('even')}
-													disabled={!canSplitEvenly}
+													class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+													on:click={() => combineRecipients('sum')}
 												>
-													<span class="flex items-center">
-														<i class="fas fa-divide mr-2"></i>
-														Split Evenly
-													</span>
-													<span
-														class="text-xs {canSplitEvenly
-															? 'text-gray-500'
-															: 'text-gray-400 dark:text-gray-600'}"
-													>
-														{evenShare ?? '0'} each
-														{#if isValidAmount && distributionFitsBalance && splitError}
-															<span class="block text-xs text-red-500">{splitError}</span>
-														{/if}
-													</span>
+													<i class="fas fa-plus-circle mr-2"></i>
+													Combine Amounts
 												</button>
 												<button
-													class="w-full text-left px-3 py-2 text-sm rounded flex items-center justify-between transition-colors duration-150
-                                                        {canMaxEach
-														? 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer'
-														: 'text-gray-400 dark:text-gray-600 cursor-not-allowed'}"
-													on:click={() => distributeAmount('max')}
-													disabled={!canMaxEach}
+													class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+													on:click={() => combineRecipients('max')}
 												>
-													<span class="flex items-center">
-														<i class="fas fa-arrow-up mr-2"></i>
-														Maximum Each
-													</span>
-													<span
-														class="text-xs {canMaxEach
-															? 'text-gray-500'
-															: 'text-gray-400 dark:text-gray-600'}"
-													>
-														{amountToDistribute || '0'} each
-														{#if isValidAmount && !canMaxEach}
-															<span class="block text-xs text-red-500">
-																Need {totalRequiredForMax}
-																{selectedToken.symbol}
-															</span>
-														{/if}
-													</span>
+													<i class="fas fa-arrow-up mr-2"></i>
+													Use Highest
 												</button>
-												{#if isValidAmount}
-													{#if !distributionFitsBalance}
-														<p class="text-xs text-red-500 dark:text-red-400">
-															{splitError}
-														</p>
-													{/if}
-												{/if}
+												<button
+													class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+													on:click={() => combineRecipients('min')}
+												>
+													<i class="fas fa-arrow-down mr-2"></i>
+													Use Lowest
+												</button>
 											</div>
 										</div>
-									</div>
-								{/if}
-							</div>
-							<div class="sm:relative">
+									{/if}
+								</div>
 								<Button
 									size="xs"
 									color="light"
-									on:click={() => (showNoteMenu = !showNoteMenu)}
-									data-set-notes-button
+									on:click={clearAllRecipients}
+									disabled={recipients.length <= 1 && !recipients[0].address}
 								>
-									<i class="fas fa-sticky-note mr-1"></i>
-									Set Notes
+									<i class="fas fa-trash-alt mr-1"></i>
+									Clear
 								</Button>
-								{#if showNoteMenu}
-									<div
-										class="absolute left-0 right-0 sm:left-auto mt-1 sm:w-64 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-[100]"
-										data-set-notes-menu
+								<div
+									class="sm:relative"
+									use:clickOutside={() => {
+										showAmountMenu = false;
+										amountToDistribute = '';
+									}}
+								>
+									<Button
+										size="xs"
+										color="light"
+										on:click={() => (showAmountMenu = !showAmountMenu)}
 									>
-										<div class="p-3 space-y-3">
-											<div>
-												<Label class="mb-2 text-sm">Note for all recipients:</Label>
-												<Input
-													type="text"
-													bind:value={noteForAll}
-													maxlength={1000}
-													placeholder="Enter a note for all recipients"
-													size="sm"
-												/>
-												<div class="text-xs text-right mt-1 text-gray-500 dark:text-gray-400">
-													{noteForAll.length}/1000
+										<i class="fas fa-coins mr-1"></i>
+										Set All
+									</Button>
+									{#if showAmountMenu}
+										<div
+											class="absolute left-0 right-0 sm:left-auto mt-1 sm:w-64 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50"
+										>
+											<div class="p-3 space-y-3">
+												<div>
+													<Label class="mb-2 text-sm">Amount to distribute:</Label>
+													<Input
+														type="number"
+														value={amountToDistribute}
+														min="0"
+														max={maxAmount}
+														step={`${1 / Math.pow(10, selectedToken.decimals)}`}
+														placeholder={`Amount in ${selectedToken.symbol}`}
+														size="sm"
+														on:input={(e: Event) =>
+															handleDistributeInput(e.target as HTMLInputElement)}
+													/>
+													{#if isValidAmount && !distributionFitsBalance}
+														<p class="mt-1 text-xs text-red-500 dark:text-red-400">
+															Amount exceeds your balance
+														</p>
+													{/if}
+												</div>
+												<div class="space-y-2">
+													<Label class="text-sm">Distribution method:</Label>
+													<button
+														class="w-full text-left px-3 py-2 text-sm rounded flex items-center justify-between transition-colors duration-150
+                                                        {canSplitEvenly
+															? 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer'
+															: 'text-gray-400 dark:text-gray-600 cursor-not-allowed'}"
+														on:click={() => distributeAmount('even')}
+														disabled={!canSplitEvenly}
+													>
+														<span class="flex items-center">
+															<i class="fas fa-divide mr-2"></i>
+															Split Evenly
+														</span>
+														<span
+															class="text-xs {canSplitEvenly
+																? 'text-gray-500'
+																: 'text-gray-400 dark:text-gray-600'}"
+														>
+															{evenShare ?? '0'} each
+															{#if isValidAmount && distributionFitsBalance && splitError}
+																<span class="block text-xs text-red-500">{splitError}</span>
+															{/if}
+														</span>
+													</button>
+													<button
+														class="w-full text-left px-3 py-2 text-sm rounded flex items-center justify-between transition-colors duration-150
+                                                        {canMaxEach
+															? 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer'
+															: 'text-gray-400 dark:text-gray-600 cursor-not-allowed'}"
+														on:click={() => distributeAmount('max')}
+														disabled={!canMaxEach}
+													>
+														<span class="flex items-center">
+															<i class="fas fa-arrow-up mr-2"></i>
+															Maximum Each
+														</span>
+														<span
+															class="text-xs {canMaxEach
+																? 'text-gray-500'
+																: 'text-gray-400 dark:text-gray-600'}"
+														>
+															{amountToDistribute || '0'} each
+															{#if isValidAmount && !canMaxEach}
+																<span class="block text-xs text-red-500">
+																	Need {totalRequiredForMax}
+																	{selectedToken.symbol}
+																</span>
+															{/if}
+														</span>
+													</button>
+													{#if isValidAmount}
+														{#if !distributionFitsBalance}
+															<p class="text-xs text-red-500 dark:text-red-400">
+																{splitError}
+															</p>
+														{/if}
+													{/if}
 												</div>
 											</div>
-											<Button
-												size="xs"
-												color="blue"
-												class="w-full"
-												on:click={() => setNoteForAllRecipients(noteForAll)}
-												disabled={!noteForAll}
-											>
-												<i class="fas fa-check mr-1"></i>
-												Apply to All Recipients
-											</Button>
 										</div>
-									</div>
-								{/if}
-							</div>
-							<div class="relative" use:clickOutside={() => (showImportModal = false)}>
-								<Button size="xs" color="light" on:click={() => (showImportModal = true)}>
-									<i class="fas fa-file-import mr-1"></i>
-									Import
-								</Button>
-							</div>
-						</div>
-					</div>
-				</div>
-
-				<div class="flex-1 min-h-0 overflow-y-auto">
-					<div class="space-y-6">
-						<div
-							class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700"
-						>
-							<!-- Header -->
-							<div
-								class="grid grid-cols-[minmax(200px,1fr),minmax(80px,120px)] sm:grid-cols-[minmax(280px,420px),120px] gap-4 p-3 bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400"
-							>
-								<div>Recipient</div>
-								<div>Amount</div>
-							</div>
-
-							<!-- Recipients -->
-							<div class="divide-y divide-gray-200 dark:divide-gray-700 relative">
-								{#each recipients, index}
-									<RecipientRow
-										bind:recipient={recipients[index]}
-										{index}
-										isLastRecipient={recipients.length === 1}
-										{selectedToken}
-										{maxAmount}
-										decimals={selectedToken.decimals}
-										onRemove={removeRecipient}
-										onAmountChange={handleRecipientAmountChange}
-										onNoteChange={handleRecipientNoteChange}
-										onError={handleRecipientError}
-									/>
-								{/each}
-
-								<!-- Add Recipient Button -->
-								<div class="p-3 bg-gray-50 dark:bg-gray-900/50">
-									<Button size="sm" color="light" on:click={addRecipient} class="w-full">
-										<i class="fas fa-plus mr-1"></i>
-										Add Another Recipient
+									{/if}
+								</div>
+								<div class="sm:relative">
+									<Button
+										size="xs"
+										color="light"
+										on:click={() => (showNoteMenu = !showNoteMenu)}
+										data-set-notes-button
+									>
+										<i class="fas fa-sticky-note mr-1"></i>
+										Set Notes
+									</Button>
+									{#if showNoteMenu}
+										<div
+											class="absolute left-0 right-0 sm:left-auto mt-1 sm:w-64 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-[100]"
+											data-set-notes-menu
+										>
+											<div class="p-3 space-y-3">
+												<div>
+													<Label class="mb-2 text-sm">Note for all recipients:</Label>
+													<Input
+														type="text"
+														bind:value={noteForAll}
+														maxlength={1000}
+														placeholder="Enter a note for all recipients"
+														size="sm"
+													/>
+													<div class="text-xs text-right mt-1 text-gray-500 dark:text-gray-400">
+														{noteForAll.length}/1000
+													</div>
+												</div>
+												<Button
+													size="xs"
+													color="blue"
+													class="w-full"
+													on:click={() => setNoteForAllRecipients(noteForAll)}
+													disabled={!noteForAll}
+												>
+													<i class="fas fa-check mr-1"></i>
+													Apply to All Recipients
+												</Button>
+											</div>
+										</div>
+									{/if}
+								</div>
+								<div class="relative" use:clickOutside={() => (showImportModal = false)}>
+									<Button size="xs" color="light" on:click={() => (showImportModal = true)}>
+										<i class="fas fa-file-import mr-1"></i>
+										Import
 									</Button>
 								</div>
 							</div>
 						</div>
 					</div>
-				</div>
+
+					<div class="flex-1 min-h-0 overflow-y-auto">
+						<div class="space-y-6">
+							<div
+								class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700"
+							>
+								<!-- Header -->
+								<div
+									class="grid grid-cols-[minmax(200px,1fr),minmax(80px,120px)] sm:grid-cols-[minmax(280px,420px),120px] gap-4 p-3 bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400"
+								>
+									<div>Recipient</div>
+									<div>Amount</div>
+								</div>
+
+								<!-- Recipients -->
+								<div class="divide-y divide-gray-200 dark:divide-gray-700 relative">
+									{#each recipients, index}
+										<RecipientRow
+											bind:recipient={recipients[index]}
+											{index}
+											isLastRecipient={recipients.length === 1}
+											{selectedToken}
+											{maxAmount}
+											decimals={selectedToken.decimals}
+											onRemove={removeRecipient}
+											onAmountChange={handleRecipientAmountChange}
+											onNoteChange={handleRecipientNoteChange}
+											onError={handleRecipientError}
+										/>
+									{/each}
+
+									<!-- Add Recipient Button -->
+									<div class="p-3 bg-gray-50 dark:bg-gray-900/50">
+										<Button size="sm" color="light" on:click={addRecipient} class="w-full">
+											<i class="fas fa-plus mr-1"></i>
+											Add Another Recipient
+										</Button>
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</fieldset>
 
 				<div class="flex-none pt-4 mt-auto">
 					{#if error}
@@ -1702,6 +1720,11 @@
 							</div>
 						</div>
 					{/if}
+					<div role="status">
+						{#if sendLockMessage}
+							<p class="mb-2 text-sm text-gray-700 dark:text-gray-300">{sendLockMessage}</p>
+						{/if}
+					</div>
 					<p class="text-sm text-gray-500 dark:text-gray-400">
 						Signing account: {flow.address ?? accountAddress}
 					</p>

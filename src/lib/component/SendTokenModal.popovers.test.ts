@@ -11,7 +11,7 @@ function classTokens(tag: string): string[] {
 }
 
 function popoverParts(label: string) {
-	const labelAt = source.indexOf(`\n${'\t'.repeat(9)}${label}\n`);
+	const labelAt = source.indexOf(`\n${'\t'.repeat(10)}${label}\n`);
 	expect(labelAt, `toolbar button labelled ${label}`).toBeGreaterThan(-1);
 	const before = source.slice(0, labelAt);
 	const wrapperAt = before.lastIndexOf('<div');
@@ -47,7 +47,7 @@ describe('SendTokenModal recipients toolbar popovers', () => {
 	});
 
 	test('the toolbar row anchors the phone popovers', () => {
-		const combineAt = source.indexOf(`\n${'\t'.repeat(9)}Combine\n`);
+		const combineAt = source.indexOf(`\n${'\t'.repeat(10)}Combine\n`);
 		const before = source.slice(0, combineAt);
 		const rowTags = [...before.matchAll(/<div class="([^"]*\bflex-wrap\b[^"]*)">/g)];
 		const row = rowTags[rowTags.length - 1];
