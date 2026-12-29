@@ -23,6 +23,7 @@ function modal(fetchOutgoingApprovals: ReturnType<typeof vi.fn>) {
 		walletId: 'OWNER',
 		isLoading: false,
 		isRefreshing: false,
+		latestLoad: 0,
 		approvalError: null,
 		loadFailed: false,
 		outgoingApprovals: [approval]

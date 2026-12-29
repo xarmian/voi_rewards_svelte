@@ -13,7 +13,7 @@ test('an approval already in flight signs with its captured pair after a pick an
 	const approve = vi.fn(async (_id, _spender, _amount, _sender, callback) => {
 		await pending;
 		await callback(['transaction']);
-		return { success: true, txId: 'tx' };
+		return { status: 'confirmed', txId: 'tx' };
 	});
 	h.context.arc200Approve = approve;
 	h.context.signTransactions = sign;

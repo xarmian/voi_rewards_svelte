@@ -888,7 +888,6 @@
 		bind:open={showManageApprovalsModal}
 		{token}
 		{walletId}
-		on:approvalCreated={handleApprovalEvent}
-		on:approvalRevoked={handleApprovalEvent}
+		on:approvalChanged={handleApprovalEvent}
 	/>
 {/if}

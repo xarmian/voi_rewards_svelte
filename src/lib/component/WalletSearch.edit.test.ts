@@ -275,6 +275,11 @@ function spender(address = '', extra: Context = {}) {
 			$connectedWallets: [],
 			pageAccountState: () => ({ state: 'yours' }),
 			createEventDispatcher: () => vi.fn(),
+			onMount: vi.fn(),
+			onDestroy: vi.fn(),
+			createTrackingDeps: vi.fn(),
+			algodClient: {},
+			algodIndexer: {},
 			console
 		},
 		{}

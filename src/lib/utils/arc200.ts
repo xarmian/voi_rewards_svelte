@@ -3,7 +3,24 @@ import { algodClient, algodIndexer } from './algod';
 import { arc200 as Arc200Contract } from 'ulujs';
 import { uniqBy } from 'lodash-es';
 import { readAllPages } from '$lib/services/mimirPages';
+import { sendAndConfirm } from '$lib/chain/sendAndConfirm';
+import { createSendDeps } from '$lib/chain/trackingDeps';
 import type { TokenApproval } from '$lib/types/assets';
+
+export type ApprovalOutcome =
+	/** Building, signing or recording failed: nothing was submitted. */
+	| { status: 'not-sent'; error: string }
+	/** The node definitively refused it. */
+	| { status: 'rejected'; txId: string; error: string }
+	| { status: 'confirmed'; txId: string }
+	/** Submitted, outcome unknown: it may still take effect. */
+	| { status: 'pending'; txId: string; lastValid: number };
+
+export type ApprovalHooks = {
+	/** Runs after signing and before submission. When it throws, nothing is submitted. */
+	beforeSend?(pending: { txId: string; lastValid: number }): void;
+};
+
 /**
  * Executes an ARC-200 transferFrom transaction
  * @param appId Application ID of the token contract
@@ -83,15 +100,17 @@ export async function arc200TransferFrom(
  * @param amount Amount to approve in base units
  * @param sender Address of the owner creating the approval
  * @param signer Function to sign the transactions
- * @returns Transaction result with txId and success status
+ * @param hooks Optional beforeSend hook
+ * @returns What is known about the change; see ApprovalOutcome
  */
 export async function arc200Approve(
 	appId: number,
 	spender: string,
 	amount: string | number | bigint,
 	sender: string,
-	signer: (txns: algosdk.Transaction[]) => Promise<Uint8Array[]>
-): Promise<{ success: boolean; txId: string; error?: string }> {
+	signer: (txns: algosdk.Transaction[]) => Promise<Uint8Array[]>,
+	hooks: ApprovalHooks = {}
+): Promise<ApprovalOutcome> {
 	try {
 		// Create Contract instance with algod and indexer
 		const contract = new Arc200Contract(appId, algodClient, algodIndexer, {
@@ -119,23 +138,19 @@ export async function arc200Approve(
 			throw new Error('Failed to sign transaction');
 		}
 
-		// Send transaction
-		const response = await algodClient.sendRawTransaction(signedTxnBytes).do();
-
-		// Wait for confirmation
-		await algosdk.waitForConfirmation(algodClient, response.txid, 4);
-
-		return {
-			success: true,
-			txId: response.txid
-		};
+		const outcome = await sendAndConfirm(signedTxnBytes, createSendDeps(algodClient), {
+			beforeSend: ({ firstTxId, lastValid }) => hooks.beforeSend?.({ txId: firstTxId, lastValid })
+		});
+		const txId = outcome.txIds[0];
+		if (outcome.status === 'rejected') return { status: 'rejected', txId, error: outcome.error };
+		if (outcome.status === 'confirmed') return { status: 'confirmed', txId };
+		return { status: 'pending', txId, lastValid: outcome.lastValid };
 	} catch (error) {
+		// sendAndConfirm never throws once it has submitted, so nothing was sent here.
 		console.error('Error in arc200Approve:', error);
-		const errorMessage = error instanceof Error ? error.message : 'Approval transaction failed';
 		return {
-			success: false,
-			txId: '',
-			error: errorMessage
+			status: 'not-sent',
+			error: error instanceof Error ? error.message : 'Approval transaction failed'
 		};
 	}
 }
@@ -146,16 +161,18 @@ export async function arc200Approve(
  * @param spender Address that will no longer be allowed to spend tokens
  * @param sender Address of the owner revoking the approval
  * @param signer Function to sign the transactions
- * @returns Transaction result with txId and success status
+ * @param hooks Optional beforeSend hook
+ * @returns What is known about the change; see ApprovalOutcome
  */
 export async function arc200RevokeApproval(
 	appId: number,
 	spender: string,
 	sender: string,
-	signer: (txns: algosdk.Transaction[]) => Promise<Uint8Array[]>
-): Promise<{ success: boolean; txId: string; error?: string }> {
+	signer: (txns: algosdk.Transaction[]) => Promise<Uint8Array[]>,
+	hooks: ApprovalHooks = {}
+): Promise<ApprovalOutcome> {
 	// Revoking approval is done by setting the approval amount to 0
-	return arc200Approve(appId, spender, 0, sender, signer);
+	return arc200Approve(appId, spender, 0, sender, signer, hooks);
 }
 
 /**
