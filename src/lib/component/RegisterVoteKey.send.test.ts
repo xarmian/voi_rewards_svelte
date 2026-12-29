@@ -626,6 +626,7 @@ function submitHarness(state: { isStakingContract: boolean; contractIncentive: s
 		selectionKey: 's',
 		votingKey: 'v',
 		stateProofKey: 'p',
+		refuseIfLocked: () => false,
 		keyregSubmitError: () => null,
 		keyregPasteAccount: null,
 		currentAccount: 'CONTRACT',

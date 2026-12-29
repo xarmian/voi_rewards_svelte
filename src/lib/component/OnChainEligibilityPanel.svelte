@@ -14,9 +14,7 @@
 		canRegister,
 		disabled,
 		onRegister,
-		unconfirmed = null,
-		onRecheck = undefined,
-		rechecking = false,
+		locked = false,
 		now = Date.now()
 	}: {
 		offer: Extract<OnChainKeyregOffer, { kind: 'offer' }>;
@@ -25,11 +23,8 @@
 		canRegister: boolean;
 		disabled: boolean;
 		onRegister: () => void;
-		// A keyreg for this account that may still land: the button is not offered until it can't.
-		unconfirmed?: { txid: string } | null;
-		// Re-reads the account, which ends a lock past its last valid round; offered on the lock line.
-		onRecheck?: () => void;
-		rechecking?: boolean;
+		// An earlier keyreg for this account may still land: the button is not offered until it can't.
+		locked?: boolean;
 		now?: number;
 	} = $props();
 
@@ -74,35 +69,7 @@
 			you pay for now stays.
 		</p>
 	{/if}
-	{#if unconfirmed}
-		<p class="mt-3 text-sm text-amber-700 dark:text-amber-300">
-			An earlier registration for this account may still go through. Check the transaction in the
-			explorer before trying again.
-			<a
-				href={`https://block.voi.network/explorer/transaction/${unconfirmed.txid}`}
-				class="underline text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
-				target="_blank"
-				rel="noopener noreferrer"
-			>
-				View in Explorer
-			</a>
-		</p>
-		{#if onRecheck}
-			<div class="mt-3 flex justify-end">
-				<button
-					type="button"
-					onclick={onRecheck}
-					disabled={disabled || rechecking}
-					aria-busy={rechecking}
-					class="w-full sm:w-auto px-4 py-2 text-sm font-medium text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-blue-900/40 rounded-md transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-				>
-					<i class="fas {rechecking ? 'fa-spinner fa-spin' : 'fa-rotate-right'}" aria-hidden="true"
-					></i>
-					<span>Check again</span>
-				</button>
-			</div>
-		{/if}
-	{:else if canRegister}
+	{#if canRegister && !locked}
 		<div class="mt-3 flex justify-end">
 			<button
 				type="button"
