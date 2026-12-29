@@ -11,17 +11,16 @@ import {
 	MIN_KEYREG_FEE,
 	participateGroupTxns,
 	participatePayment,
-	sendWalletKeyreg,
+	sendKeyreg,
 	shortfallMessage,
 	signerShortfall
 } from '$lib/chain/keyreg';
 import { signerMatchesAccount, wrongSignerMessage } from '$lib/chain/signerGate';
 import { expect, test, vi } from 'vitest';
 
-// Source-text pin (there is no DOM runner, TASK-124). The v2 wallet library submits and confirms
-// inside signAndSendTransactions, so a failed wait arrives as a submission error. Every key
-// registration send must map one that may have landed to the "check the explorer" error with the
-// local transaction id, or the user retries and registers twice.
+// Source-text pin (there is no DOM runner, TASK-124). Every key registration send must go through
+// submitKeyreg, which locks the account under the local transaction id before anything is submitted,
+// or the user retries one that may still land and registers twice.
 const source = readFileSync(new URL('./RegisterVoteKey.svelte', import.meta.url), 'utf8');
 
 // The signing account's funds check every send runs before any wallet prompt; empty when absent.
@@ -49,27 +48,80 @@ const fundsDeps = {
 	Error
 };
 
-test('both staking-contract flows route a failed send through keyregSendFailure with the local txid', () => {
-	expect(source.match(/signAndSendTransactions\(\[txns\], signer\)/g)).toHaveLength(2);
-	const guarded = source.match(
-		/signAndSendTransactions\(\[txns\], signer\);\s*\} catch \(sendError\) \{[^}]*throw keyregSendFailure\(sendError, txid\);/g
-	);
-	expect(guarded).toHaveLength(2);
+test('both staking-contract flows send through submitKeyreg with the local txid of the app call', () => {
+	expect(
+		source.match(
+			/await submitKeyreg\(\{ account, action: '\w+', txns, txid: txns\[1\]\.txID\(\) \}, signer\);/g
+		)
+	).toHaveLength(2);
 });
 
-test('the plain-account flows send through sendWalletKeyreg, which makes the same mapping', () => {
-	expect(source.match(/await sendWalletKeyreg\(/g)).toHaveLength(2);
+test('the plain-account flows send through submitKeyreg too, and nothing else signs or submits', () => {
 	expect(
-		source.match(/signAndSend: \(groups\) => signAndSendTransactions\(groups, signer\)/g)
+		source.match(
+			/await submitKeyreg\(\s*\{ account: sender, action: '\w+', txns: \[tx\], txid: tx\.txID\(\) \},\s*signer\s*\);/g
+		)
 	).toHaveLength(2);
-	// No send path calls the library without one of the two guards.
-	expect(source.match(/signAndSendTransactions\(/g)).toHaveLength(4);
+	expect(source.match(/await submitKeyreg\(/g)).toHaveLength(4);
+	expect(source.match(/await sendKeyreg\(keyreg, /g)).toHaveLength(1);
+	expect(source.match(/signTransactions\(/g)).toHaveLength(1);
+	expect(source).toContain('sign: (txns) => signTransactions([txns], signer)');
+	expect(source).not.toMatch(/sendRawTransaction|signAndSendTransactions/);
 });
+
+// The participate group as CONTRACT.custom returns it: the payment, then the app call.
+const signingKey = algosdk.generateAccount();
+const groupParams = {
+	fee: 1000,
+	minFee: 1000,
+	flatFee: true,
+	firstValid: 5_000_000,
+	lastValid: 5_001_000,
+	genesisID: 'voimain-v1.0',
+	genesisHash: new Uint8Array(32).fill(1)
+};
+const group = algosdk.assignGroupID([
+	algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+		sender: signingKey.addr,
+		receiver: signingKey.addr,
+		amount: 1000,
+		suggestedParams: groupParams
+	}),
+	algosdk.makeApplicationNoOpTxnFromObject({
+		sender: signingKey.addr,
+		appIndex: 1,
+		suggestedParams: groupParams
+	})
+]);
+const groupTxns = group.map((txn) =>
+	Buffer.from(algosdk.encodeUnsignedTransaction(txn)).toString('base64')
+);
+const APP_TXID = group[1].txID();
+
+type Sign = (groups: algosdk.Transaction[][], signer: unknown) => Promise<Uint8Array[]>;
+
+// What submitKeyreg uses: a wallet that signs, and a network that confirms.
+function sendParts() {
+	return {
+		signTransactions: vi.fn<Sign>(async (groups) =>
+			groups.flat().map((txn) => txn.signTxn(signingKey.sk))
+		),
+		sendDeps: {
+			send: vi.fn().mockResolvedValue({}),
+			waitForConfirmation: vi.fn().mockResolvedValue({ 'confirmed-round': 5_000_001 })
+		},
+		sendKeyreg,
+		syncLocks: vi.fn(),
+		lockAccount: null,
+		sendingTxid: null,
+		Uint8Array
+	};
+}
 
 test.each(['registerStakingContractVoteKey', 'goOfflineStakingContractVoteKey'])(
 	'%s requires the parent account before participating or signing',
 	async (name) => {
-		const functions = ['signerOrError', name]
+		const functions = ['signerOrError', 'submitKeyreg', name]
 			.map((fn) => {
 				const body = source.match(new RegExp(`(?:async )?function ${fn}\\([^]*?\\n\\t\\}`))?.[0];
 				expect(body).toBeDefined();
@@ -79,7 +131,7 @@ test.each(['registerStakingContractVoteKey', 'goOfflineStakingContractVoteKey'])
 			.join('\n');
 		for (const selected of ['X', 'Z']) {
 			const participate = vi.fn().mockResolvedValue({ obj: {} });
-			const custom = vi.fn().mockResolvedValue({ txns: ['txn1', 'txn2'] });
+			const custom = vi.fn().mockResolvedValue({ txns: groupTxns });
 			const CONTRACT = vi.fn(function () {
 				return {
 					participate,
@@ -89,8 +141,8 @@ test.each(['registerStakingContractVoteKey', 'goOfflineStakingContractVoteKey'])
 					setExtraTxns: vi.fn()
 				};
 			});
-			const signTransactions = vi.fn();
-			const signAndSendTransactions = vi.fn().mockResolvedValue(true);
+			const parts = sendParts();
+			const { signTransactions, sendDeps } = parts;
 			const context = createContext({
 				canSignTransactions: true,
 				capturePageSigner: () => ({ address: selected }),
@@ -115,9 +167,8 @@ test.each(['registerStakingContractVoteKey', 'goOfflineStakingContractVoteKey'])
 				firstRound: 1,
 				lastRound: 2,
 				keyDilution: 1,
-				algosdk: { decodeUnsignedTransaction: () => ({ txID: () => 'tx' }) },
-				signTransactions,
-				signAndSendTransactions,
+				algosdk: { decodeUnsignedTransaction: algosdk.decodeUnsignedTransaction },
+				...parts,
 				onSuccess: vi.fn(),
 				participatePayment,
 				MIN_KEYREG_FEE,
@@ -128,22 +179,17 @@ test.each(['registerStakingContractVoteKey', 'goOfflineStakingContractVoteKey'])
 			await runInContext(`${name}()`, context);
 			if (selected !== 'Z') {
 				expect(context.error).toBe(wrongSignerMessage());
-				for (const call of [
-					CONTRACT,
-					participate,
-					custom,
-					signTransactions,
-					signAndSendTransactions
-				]) {
+				for (const call of [CONTRACT, participate, custom, signTransactions, sendDeps.send]) {
 					expect(call).not.toHaveBeenCalled();
 				}
 			} else {
 				expect(context.error).toBeNull();
 				expect(participate).toHaveBeenCalledOnce();
-				expect(signAndSendTransactions).toHaveBeenCalledOnce();
-				expect(signAndSendTransactions.mock.calls[0][1]).toEqual({ address: 'Z' });
+				expect(signTransactions).toHaveBeenCalledOnce();
+				expect(sendDeps.send).toHaveBeenCalledOnce();
+				expect(signTransactions.mock.calls[0][1]).toEqual({ address: 'Z' });
 				expect(context.transactionStatus).toBe('success');
-				expect(context.transactionId).toBe('tx');
+				expect(context.transactionId).toBe(APP_TXID);
 			}
 		}
 	}
@@ -158,13 +204,13 @@ function stakingSendHarness(
 	recheck: string = 'capable',
 	funds: { amount: bigint; minBalance: bigint } | Error = ENOUGH
 ) {
-	const functions = ['signerOrError', name]
+	const functions = ['signerOrError', 'submitKeyreg', name]
 		.map((fn) => source.match(new RegExp(`(?:async )?function ${fn}\\([^]*?\\n\\t\\}`))?.[0])
 		.concat(fundsHelper)
 		.join('\n');
 	const setExtraTxns = vi.fn();
 	const participate = vi.fn().mockResolvedValue({ obj: {} });
-	const custom = vi.fn().mockResolvedValue({ txns: ['txn1', 'txn2'] });
+	const custom = vi.fn().mockResolvedValue({ txns: groupTxns });
 	const CONTRACT = vi.fn(function () {
 		return {
 			participate,
@@ -174,7 +220,7 @@ function stakingSendHarness(
 			setExtraTxns
 		};
 	});
-	const signAndSendTransactions = vi.fn().mockResolvedValue(true);
+	const parts = sendParts();
 	const contractIncentiveOf = vi.fn().mockResolvedValue(recheck);
 	const accountInformation = fundsReader(funds);
 	const context = createContext({
@@ -200,8 +246,8 @@ function stakingSendHarness(
 		firstRound: 1,
 		lastRound: 2,
 		keyDilution: 1,
-		algosdk: { decodeUnsignedTransaction: () => ({ txID: () => 'tx' }) },
-		signAndSendTransactions,
+		algosdk: { decodeUnsignedTransaction: algosdk.decodeUnsignedTransaction },
+		...parts,
 		onSuccess: vi.fn(),
 		participatePayment,
 		MIN_KEYREG_FEE,
@@ -216,8 +262,16 @@ function stakingSendHarness(
 		accountInformation,
 		custom,
 		participate,
-		signAndSendTransactions,
-		sends: [CONTRACT, participate, custom, setExtraTxns, signAndSendTransactions],
+		signTransactions: parts.signTransactions,
+		send: parts.sendDeps.send,
+		sends: [
+			CONTRACT,
+			participate,
+			custom,
+			setExtraTxns,
+			parts.signTransactions,
+			parts.sendDeps.send
+		],
 		setExtraTxns,
 		run: () => runInContext(`${name}()`, context)
 	};
@@ -740,7 +794,8 @@ test.each(['registerStakingContractVoteKey', 'goOfflineStakingContractVoteKey'])
 		await harness.run();
 		expect(harness.context.error).not.toContain("reading 'map'");
 		expect(harness.context.error).toBe(SIMULATE_FAILED);
-		expect(harness.signAndSendTransactions).not.toHaveBeenCalled();
+		expect(harness.signTransactions).not.toHaveBeenCalled();
+		expect(harness.send).not.toHaveBeenCalled();
 		expect(harness.context.transactionStatus).toBe('idle');
 	}
 );
@@ -821,12 +876,12 @@ function walletSendHarness(
 	funds: { amount: bigint; minBalance: bigint } | Error,
 	payIncentiveFee = false
 ) {
-	const functions = ['signerOrError', name]
+	const functions = ['signerOrError', 'submitKeyreg', name]
 		.map((fn) => source.match(new RegExp(`(?:async )?function ${fn}\\([^]*?\\n\\t\\}`))?.[0])
 		.concat(fundsHelper)
 		.join('\n');
 	const accountInformation = fundsReader(funds);
-	const signAndSendTransactions = vi.fn().mockResolvedValue(true);
+	const parts = sendParts();
 	const context = createContext({
 		console: { log: vi.fn(), error: vi.fn() },
 		canSignTransactions: true,
@@ -845,12 +900,10 @@ function walletSendHarness(
 			accountInformation,
 			getTransactionParams: () => ({ do: async () => walletParams })
 		},
-		algosdk: { waitForConfirmation: vi.fn().mockResolvedValue({}) },
 		...fundsDeps,
 		buildWalletKeyregTxn,
-		sendWalletKeyreg,
 		incentiveKeyregFee,
-		signAndSendTransactions,
+		...parts,
 		onSuccess: vi.fn(),
 		Buffer,
 		votingKey: Buffer.alloc(32, 1).toString('base64'),
@@ -865,7 +918,8 @@ function walletSendHarness(
 	return {
 		context,
 		accountInformation,
-		signAndSendTransactions,
+		signTransactions: parts.signTransactions,
+		send: parts.sendDeps.send,
 		run: () => runInContext(`${name}()`, context) as Promise<void>
 	};
 }
@@ -885,7 +939,8 @@ test.each([
 			shortfallMessage(signerShortfall(funds, fee)!, WALLET, action)
 		);
 		expect(harness.context.error).toContain('Add at least 0.000001 VOI');
-		expect(harness.signAndSendTransactions).not.toHaveBeenCalled();
+		expect(harness.signTransactions).not.toHaveBeenCalled();
+		expect(harness.send).not.toHaveBeenCalled();
 		expect(harness.context.transactionStatus).toBe('idle');
 	}
 );
@@ -905,7 +960,7 @@ test.each(['registerWalletVoteKey', 'goOfflineWalletVoteKey'])(
 		await harness.run();
 		expect(harness.context.error).toBeNull();
 		expect(harness.accountInformation).toHaveBeenCalledExactlyOnceWith(WALLET);
-		const [[groups]] = harness.signAndSendTransactions.mock.calls;
+		const [[groups]] = harness.signTransactions.mock.calls;
 		expect(groups[0][0].sender.toString()).toBe(WALLET);
 	}
 );
@@ -916,7 +971,8 @@ test.each(['registerWalletVoteKey', 'goOfflineWalletVoteKey'])(
 		const harness = walletSendHarness(name, { amount: 101_000n, minBalance: 100_000n });
 		await harness.run();
 		expect(harness.context.error).toBeNull();
-		expect(harness.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(harness.signTransactions).toHaveBeenCalledOnce();
+		expect(harness.send).toHaveBeenCalledOnce();
 		expect(harness.context.transactionStatus).toBe('success');
 	}
 );
@@ -927,7 +983,8 @@ test.each(['registerWalletVoteKey', 'goOfflineWalletVoteKey'])(
 		const harness = walletSendHarness(name, new Error('algod down'));
 		await harness.run();
 		expect(harness.context.error).toBe(READ_FAILED);
-		expect(harness.signAndSendTransactions).not.toHaveBeenCalled();
+		expect(harness.signTransactions).not.toHaveBeenCalled();
+		expect(harness.send).not.toHaveBeenCalled();
 		expect(harness.context.transactionStatus).toBe('idle');
 	}
 );

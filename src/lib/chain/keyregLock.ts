@@ -1,4 +1,4 @@
-// Keyregs that were sent but may not have landed, by keyreg account (the keyreg sender: the wallet,
+// Keyregs being sent, or sent but maybe not landed, by keyreg account (the keyreg sender: the wallet,
 // or a staking contract's application address). While a lock is held, another registration for that
 // account could pay the fee twice. A lock ends only when the transaction is proven to have landed or
 // to be unable to land (see trackPending), so it is kept in storage across reloads.
@@ -39,7 +39,7 @@ export function isKeyregLockKey(key: string): boolean {
 	return key.startsWith(prefix);
 }
 
-/** Never throws: the transaction is already out, so an unsaved lock still holds for this page. */
+/** Written just before the send. Never throws: a lock that can't be saved still holds for this page. */
 export function lockKeyreg(
 	account: string,
 	txid: string,

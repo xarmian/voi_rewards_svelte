@@ -97,7 +97,6 @@ test.each(paths)(
 			throw new Error('Mock signing complete');
 		});
 		c.signTransactions = sign;
-		c.signAndSendTransactions = sign;
 		c.algodClient = { getTransactionParams: () => ({ do: async () => ({}) }) };
 		c.signerFundsError = async () => null;
 		c.algosdk = {
@@ -119,10 +118,6 @@ test.each(paths)(
 			expect(args.sender).toBe('Y');
 			return txn;
 		});
-		c.sendWalletKeyreg = async (
-			_txn: unknown,
-			deps: { signAndSend: (groups: unknown) => Promise<unknown> }
-		) => deps.signAndSend([[txn]]);
 		c.recipients = [{ address: 'DEST', amount: '1' }];
 		c.decimalToBaseUnits = () => 1n;
 		c.withinBalance = () => true;

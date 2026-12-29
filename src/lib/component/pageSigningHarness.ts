@@ -6,7 +6,8 @@ import {
 	contractKeyregCost,
 	MIN_KEYREG_FEE,
 	participateGroupTxns,
-	participatePayment
+	participatePayment,
+	sendKeyreg
 } from '$lib/chain/keyreg';
 import { pageAccountState, signerMatchesAccount, wrongSignerMessage } from '$lib/chain/signerGate';
 export function handlerSource(component: string, names: string[]) {
@@ -126,8 +127,11 @@ export function signingHarness(component: string, name: string, captured = 'X') 
 		unconfirmedMessage: 'unconfirmed',
 		CONTRACT: io,
 		signTransactions: io,
-		signAndSendTransactions: io,
-		sendWalletKeyreg: io,
+		// RegisterVoteKey signs and sends through sendKeyreg, up to the wallet prompt.
+		sendKeyreg,
+		sendDeps: {},
+		syncLocks: vi.fn(),
+		lockAccount: 'Y',
 		// RegisterVoteKey's signer funds check reads algod before any wallet prompt.
 		signerFundsError: io,
 		contractKeyregCost,
@@ -137,7 +141,7 @@ export function signingHarness(component: string, name: string, captured = 'X') 
 		payIncentiveFee: false,
 		contractCanPay: false
 	});
-	const names = component === 'RegisterVoteKey' ? ['signerOrError', name] : [name];
+	const names = component === 'RegisterVoteKey' ? ['signerOrError', 'submitKeyreg', name] : [name];
 	runInContext(
 		ts.transpileModule(
 			handlerSource(component, names).replace("await import('ulujs')", 'await loadClaimBuilder()'),

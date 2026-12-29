@@ -8,13 +8,12 @@ import {
 	contractKeyregCost,
 	INCENTIVE_KEYREG_FEE,
 	incentiveKeyregFee,
-	keyregSendFailure,
 	keyregSubmitError,
 	MIN_KEYREG_FEE,
 	onChainKeyregOffer,
 	participateGroupTxns,
 	participatePayment,
-	sendWalletKeyreg
+	sendKeyreg
 } from '$lib/chain/keyreg';
 import { signerMatchesAccount, wrongSignerMessage } from '$lib/chain/signerGate';
 import { FALLBACK_BLOCK_TIME } from '$lib/chain/blockTime';
@@ -36,7 +35,7 @@ import RegisterVoteKey from './RegisterVoteKey.svelte';
 
 vi.mock('$lib/chain/wallet.svelte', async () => ({
 	connectedWallets: (await import('svelte/store')).readable([]),
-	signAndSendTransactions: vi.fn(),
+	signTransactions: vi.fn(),
 	capturePageSigner: vi.fn()
 }));
 vi.mock('$lib/utils/algod', () => ({ algodClient: {}, algodIndexer: {} }));
@@ -61,12 +60,9 @@ const LAST_VALID = 5_001_000;
 // Locks are module state shared by every harness, as by every modal mount.
 beforeEach(() => resetKeyregLocks());
 
-// What the library throws for a group it submitted but could not confirm.
-const unconfirmedSubmission = () =>
-	Object.assign(new Error('confirmation timed out'), {
-		code: 'SIGNER_SUBMISSION_FAILED',
-		groups: [{ state: 'submitted-unconfirmed' }]
-	});
+// A definite refusal: the node names the transaction it looked up.
+const REFUSAL = `TransactionPool.Remember: transaction ${'A'.repeat(52)}: overspend`;
+const nodeRefusal = () => Object.assign(new Error(REFUSAL), { response: { status: 400 } });
 
 function record(
 	changes: Record<string, unknown> = {},
@@ -100,6 +96,26 @@ const params = {
 	genesisHash: new Uint8Array(32).fill(1)
 };
 
+// The participate group as CONTRACT.custom returns it: the payment, then the app call. Any key signs.
+const signingKey = algosdk.generateAccount();
+const group = algosdk.assignGroupID([
+	algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+		sender: OWNER,
+		receiver: CONTRACT_ACCOUNT,
+		amount: 1000,
+		suggestedParams: params
+	}),
+	algosdk.makeApplicationNoOpTxnFromObject({
+		sender: OWNER,
+		appIndex: CONTRACT_ID,
+		suggestedParams: params
+	})
+]);
+const groupTxns = group.map((txn) =>
+	Buffer.from(algosdk.encodeUnsignedTransaction(txn)).toString('base64')
+);
+const APP_TXID = group[1].txID();
+
 // What the network says about a transaction being tracked.
 const never = () => new Promise<never>(() => {});
 const unsettled: TrackingDependencies = {
@@ -119,6 +135,8 @@ const neverLanded: TrackingDependencies = {
 	indexerSearch: async () => ({ 'current-round': LAST_VALID + 10, transactions: [] })
 };
 
+type Sign = (groups: algosdk.Transaction[][], signer: unknown) => Promise<Uint8Array[]>;
+
 function harness(opts: {
 	contract?: boolean;
 	contractIncentive?: string;
@@ -130,6 +148,7 @@ function harness(opts: {
 }) {
 	const functions = [
 		'signerOrError',
+		'submitKeyreg',
 		'handleSubmit',
 		'registerWalletVoteKey',
 		'registerStakingContractVoteKey',
@@ -162,10 +181,16 @@ function harness(opts: {
 		})
 	}));
 	const getTransactionParams = vi.fn(() => ({ do: async () => params }));
-	const signAndSendTransactions = vi.fn().mockResolvedValue(true);
+	const signTransactions = vi.fn<Sign>(async (groups) =>
+		groups.flat().map((txn) => txn.signTxn(signingKey.sk))
+	);
+	const sendDeps = {
+		send: vi.fn().mockResolvedValue({}),
+		waitForConfirmation: vi.fn().mockResolvedValue({ 'confirmed-round': ROUND + 1 })
+	};
 	const setExtraTxns = vi.fn();
 	const participate = vi.fn().mockResolvedValue({ obj: {} });
-	const custom = vi.fn().mockResolvedValue({ txns: ['txn1', 'txn2'] });
+	const custom = vi.fn().mockResolvedValue({ txns: groupTxns });
 	const CONTRACT = vi.fn(function () {
 		return {
 			participate,
@@ -186,6 +211,7 @@ function harness(opts: {
 		Number,
 		String,
 		AbortController,
+		Uint8Array,
 		canSignTransactions: true,
 		capturePageSigner: () => ({ address: signer }),
 		signerMatchesAccount,
@@ -205,10 +231,7 @@ function harness(opts: {
 		CONTRACT,
 		abi: { custom: {} },
 		algodClient: { accountInformation, getTransactionParams },
-		algosdk: {
-			waitForConfirmation: vi.fn().mockResolvedValue({}),
-			decodeUnsignedTransaction: () => ({ txID: () => 'tx', lastValid: BigInt(LAST_VALID) })
-		},
+		algosdk: { decodeUnsignedTransaction: algosdk.decodeUnsignedTransaction },
 		votingKey: '',
 		selectionKey: '',
 		stateProofKey: '',
@@ -219,13 +242,14 @@ function harness(opts: {
 		keyregPasteAccount: 'SOMEONE',
 		pastedUriFee: 1000,
 		incentiveNotice: 'old notice',
-		signAndSendTransactions,
+		signTransactions,
+		sendDeps,
+		sendingTxid: null,
 		onSuccess: vi.fn(),
 		onChainKeyregOffer,
 		buildWalletKeyregTxn,
-		sendWalletKeyreg,
+		sendKeyreg,
 		incentiveKeyregFee,
-		keyregSendFailure,
 		keyregSubmitError,
 		participatePayment,
 		contractIncentiveOf,
@@ -235,7 +259,6 @@ function harness(opts: {
 		MIN_KEYREG_FEE,
 		NO_OFFER: { kind: 'none' },
 		BALANCE_RANGE,
-		lockKeyreg,
 		loadKeyregLocks,
 		dropKeyregLock,
 		KEYREG_LOCKED_MESSAGE,
@@ -259,12 +282,13 @@ function harness(opts: {
 		context,
 		accountInformation,
 		getTransactionParams,
-		signAndSendTransactions,
+		signTransactions,
+		sendDeps,
 		participate,
 		setExtraTxns,
 		contractIncentiveOf,
 		signerFundsError,
-		sends: [CONTRACT, participate, custom, setExtraTxns, signAndSendTransactions],
+		sends: [CONTRACT, participate, custom, setExtraTxns, signTransactions, sendDeps.send],
 		run: () => runInContext('registerOnChainKeys()', context) as Promise<void>,
 		call: (name: string) => runInContext(`${name}()`, context) as Promise<void>,
 		// The mount read of the keyreg account's record.
@@ -303,8 +327,8 @@ const dialog = (contract = false) =>
 	}).body.replace(/\s+/g, ' ');
 
 function sentWalletTxn(h: ReturnType<typeof harness>): algosdk.Transaction {
-	expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
-	const [groups] = h.signAndSendTransactions.mock.calls[0];
+	expect(h.signTransactions).toHaveBeenCalledOnce();
+	const [groups] = h.signTransactions.mock.calls[0];
 	expect(groups).toHaveLength(1);
 	expect(groups[0]).toHaveLength(1);
 	return groups[0][0];
@@ -407,8 +431,8 @@ describe('re-registering the on-chain keys', () => {
 			Array.from(stateProof)
 		]);
 		expect(h.setExtraTxns.mock.calls[0][0][0].payment).toBe(2_000_000);
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
-		expect(h.signAndSendTransactions.mock.calls[0][1]).toEqual({ address: OWNER });
+		expect(h.signTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions.mock.calls[0][1]).toEqual({ address: OWNER });
 		expect(h.context.transactionStatus).toBe('success');
 	});
 
@@ -454,7 +478,7 @@ describe('re-registering the on-chain keys', () => {
 		const h = harness({ reads: [fresh] });
 		h.context.votingKey = 'UNCHANGED';
 		await h.run();
-		expect(h.signAndSendTransactions).not.toHaveBeenCalled();
+		expect(h.signTransactions).not.toHaveBeenCalled();
 		expect(h.getTransactionParams).not.toHaveBeenCalled();
 		expect(h.context.error).toMatch(/nothing was sent/);
 		expect(h.context.transactionStatus).toBe('idle');
@@ -476,7 +500,7 @@ describe('re-registering the on-chain keys', () => {
 		const second = h.run();
 		await Promise.all([first, second]);
 		expect(h.accountInformation).toHaveBeenCalledOnce();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 	});
 
 	test('a click during a paste or another transaction does nothing', async () => {
@@ -529,7 +553,7 @@ describe('every keyreg send that may have landed locks its account', () => {
 	])('%s from a wallet: a send not confirmed in time', async (_, name, action) => {
 		const h = harness({});
 		fillForm(h);
-		h.context.algosdk.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
+		h.sendDeps.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
 		await h.call(name);
 		const tx = sentWalletTxn(h);
 		// The footer's pending change says it, so there is no error beside it.
@@ -550,18 +574,18 @@ describe('every keyreg send that may have landed locks its account', () => {
 		['one-click', 'registerOnChainKeys', 'register'],
 		['go offline', 'goOfflineStakingContractVoteKey', 'offline']
 	])('%s from a staking contract', async (_, name, action) => {
-		for (const outcome of ['unconfirmed', 'no result'] as const) {
+		for (const outcome of ['unconfirmed', 'no answer'] as const) {
 			resetKeyregLocks();
 			const h = harness({ contract: true });
 			fillForm(h);
 			if (outcome === 'unconfirmed')
-				h.signAndSendTransactions.mockRejectedValueOnce(unconfirmedSubmission());
-			else h.signAndSendTransactions.mockResolvedValueOnce(undefined);
+				h.sendDeps.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
+			else h.sendDeps.send.mockRejectedValueOnce(new Error('network disconnected'));
 			await h.call(name);
-			expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+			expect(h.signTransactions).toHaveBeenCalledOnce();
 			const lock = {
 				account: CONTRACT_ACCOUNT,
-				txid: 'tx',
+				txid: APP_TXID,
 				lastValid: LAST_VALID,
 				action,
 				createdAt: expect.any(Number)
@@ -572,38 +596,42 @@ describe('every keyreg send that may have landed locks its account', () => {
 	});
 
 	test.each([
-		'registerWalletVoteKey',
-		'registerStakingContractVoteKey',
-		'goOfflineWalletVoteKey',
-		'goOfflineStakingContractVoteKey'
-	])('%s sets the lock in the send path itself', (name) => {
+		['registerWalletVoteKey', 'account: sender', 'register'],
+		['registerStakingContractVoteKey', 'account', 'register'],
+		['goOfflineWalletVoteKey', 'account: sender', 'offline'],
+		['goOfflineStakingContractVoteKey', 'account', 'offline']
+	])('%s sets the lock in the send path itself', (name, account, action) => {
 		const body = source.match(new RegExp(`async function ${name}\\([^]*?\\n\\t\\}`))?.[0] ?? '';
-		expect(body).toMatch(/lockKeyreg\([^;]*\);\s*syncLocks\(lockAccount\);/);
+		expect(body).toMatch(
+			new RegExp(`submitKeyreg\\(\\s*\\{ ${account}, action: '${action}', txns`)
+		);
 	});
 });
 
 describe('a failure that cannot have landed does not lock', () => {
 	test.each([
-		['a wallet rejection', () => new Error('User rejected')],
-		[
-			'a library error that sent nothing',
-			() =>
-				Object.assign(new Error('rejected'), {
-					code: 'SIGNER_SUBMISSION_FAILED',
-					groups: [{ state: 'not-sent' }]
-				})
-		]
-	])('%s keeps the one-click available', async (_, failure) => {
+		['a refused signature', 'User rejected'],
+		['a definite refusal by the node', REFUSAL]
+	])('%s shows its error, leaves no lock and keeps the one-click available', async (_, message) => {
 		for (const contract of [false, true]) {
 			resetKeyregLocks();
+			const account = contract ? CONTRACT_ACCOUNT : WALLET;
 			const h = harness({ contract });
-			h.signAndSendTransactions.mockRejectedValueOnce(failure());
+			const lockedAtSend: number[] = [];
+			if (message === REFUSAL) {
+				h.sendDeps.send.mockImplementationOnce(async () => {
+					lockedAtSend.push(loadKeyregLocks(account).length);
+					throw nodeRefusal();
+				});
+			} else h.signTransactions.mockRejectedValueOnce(new Error(message));
 			await h.run();
-			expect(h.context.error).toBe(failure().message);
-			expect(loadKeyregLocks(contract ? CONTRACT_ACCOUNT : WALLET)).toEqual([]);
+			expect(h.context.error).toBe(message);
+			expect(lockedAtSend).toEqual(message === REFUSAL ? [1] : []);
+			expect(h.sendDeps.waitForConfirmation).not.toHaveBeenCalled();
+			expect(loadKeyregLocks(account)).toEqual([]);
 			expect(h.shownLocks()).toEqual([]);
 			await h.run();
-			expect(h.signAndSendTransactions).toHaveBeenCalledTimes(2);
+			expect(h.signTransactions).toHaveBeenCalledTimes(2);
 			expect(h.context.transactionStatus).toBe('success');
 		}
 	});
@@ -616,9 +644,9 @@ describe('a failure that cannot have landed does not lock', () => {
 	])('a wallet rejection in %s does not lock', async (name) => {
 		const h = harness({ contract: name.includes('StakingContract') });
 		fillForm(h);
-		h.signAndSendTransactions.mockRejectedValueOnce(new Error('User rejected'));
+		h.signTransactions.mockRejectedValueOnce(new Error('User rejected'));
 		await h.call(name);
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 		expect(h.context.error).toBe('User rejected');
 		expect(loadKeyregLocks(WALLET)).toEqual([]);
 		expect(loadKeyregLocks(CONTRACT_ACCOUNT)).toEqual([]);
@@ -635,7 +663,7 @@ describe('a failure that cannot have landed does not lock', () => {
 		expect(h.context.error).toBe('algod down');
 		expect(loadKeyregLocks(WALLET)).toEqual([]);
 		await h.run();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 		expect(h.context.transactionStatus).toBe('success');
 	});
 
@@ -683,12 +711,12 @@ describe('the one-click while a keyreg may still land', () => {
 	test('a manual registration that timed out blocks the one-click', async () => {
 		const h = harness({});
 		fillForm(h);
-		h.context.algosdk.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
+		h.sendDeps.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
 		await h.call('registerWalletVoteKey');
 		const txid = sentWalletTxn(h).txID();
 		await h.run();
 		expect(h.accountInformation).toHaveBeenCalledOnce();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 		expect(h.getTransactionParams).toHaveBeenCalledOnce();
 		expect(h.context.error).toMatch(LOCKED);
 		expect(h.context.transactionStatus).toBe('idle');
@@ -697,7 +725,7 @@ describe('the one-click while a keyreg may still land', () => {
 
 	test('a one-click that timed out blocks it again after the modal is reopened', async () => {
 		const first = harness({});
-		first.context.algosdk.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
+		first.sendDeps.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
 		await first.run();
 		const txid = sentWalletTxn(first).txID();
 
@@ -722,18 +750,18 @@ describe('the one-click while a keyreg may still land', () => {
 		expect(footer).toContain(`href="https://block.voi.network/explorer/transaction/${txid}"`);
 
 		await reopened.run();
-		expect(reopened.signAndSendTransactions).not.toHaveBeenCalled();
+		expect(reopened.signTransactions).not.toHaveBeenCalled();
 		expect(reopened.getTransactionParams).not.toHaveBeenCalled();
 		expect(reopened.context.error).toMatch(LOCKED);
 	});
 
-	test('a contract one-click with no result blocks it again after the modal is reopened', async () => {
+	test('a contract one-click with no answer blocks it again after the modal is reopened', async () => {
 		const first = harness({ contract: true });
-		first.signAndSendTransactions.mockResolvedValueOnce(undefined);
+		first.sendDeps.send.mockRejectedValueOnce(new Error('network disconnected'));
 		await first.run();
 		const reopened = harness({ contract: true });
 		reopened.sync();
-		expect(reopened.shownLocks()).toMatchObject([{ txid: 'tx' }]);
+		expect(reopened.shownLocks()).toMatchObject([{ txid: APP_TXID }]);
 		await reopened.run();
 		for (const call of reopened.sends) expect(call).not.toHaveBeenCalled();
 		expect(reopened.context.error).toMatch(LOCKED);
@@ -745,7 +773,7 @@ describe('the one-click while a keyreg may still land', () => {
 		h.sync();
 		expect(h.shownLocks()).toEqual([]);
 		await h.run();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 	});
 
 	test('the lock is shown only for the account it was read for', () => {
@@ -769,11 +797,9 @@ describe('the one-click while a keyreg may still land', () => {
 });
 
 describe('a keyreg that may still land', () => {
-	// A send whose answer is lost: the wallet flow waits itself, the library waits for a contract.
-	function loseAnswer(h: ReturnType<typeof harness>, contract: boolean) {
-		if (contract) h.signAndSendTransactions.mockRejectedValueOnce(unconfirmedSubmission());
-		else h.context.algosdk.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
-	}
+	// A send whose confirmation is lost.
+	const loseAnswer = (h: ReturnType<typeof harness>) =>
+		h.sendDeps.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
 
 	test.each([
 		['a wallet account', false],
@@ -781,11 +807,11 @@ describe('a keyreg that may still land', () => {
 	])('Register Key again after a timeout asks %s to sign once in total', async (_, contract) => {
 		const h = harness({ contract });
 		fillForm(h);
-		loseAnswer(h, contract);
+		loseAnswer(h);
 		await h.submit();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 		await h.submit();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 		expect(h.context.error).toBe(KEYREG_LOCKED_MESSAGE);
 	});
 
@@ -798,7 +824,7 @@ describe('a keyreg that may still land', () => {
 		const h = harness({ contract });
 		h.sync();
 		await h.call(goOffline);
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 		expect(h.context.transactionStatus).toBe('success');
 		expect(h.shownLocks()).toMatchObject([{ txid: 'REGISTRATION' }]);
 	});
@@ -821,7 +847,7 @@ describe('a keyreg that may still land', () => {
 	test('an expired one drops the lock, says so and lets Register Key send again', async () => {
 		const h = harness({ tracking: neverLanded });
 		fillForm(h);
-		loseAnswer(h, false);
+		loseAnswer(h);
 		await h.submit();
 		await vi.waitFor(() => expect(h.settledTexts()).toHaveLength(1));
 		expect(h.settledTexts()).toEqual([
@@ -829,10 +855,103 @@ describe('a keyreg that may still land', () => {
 		]);
 		expect(loadKeyregLocks(WALLET)).toEqual([]);
 		expect(h.context.onSuccess).not.toHaveBeenCalled();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 		await h.submit();
-		expect(h.signAndSendTransactions).toHaveBeenCalledTimes(2);
+		expect(h.signTransactions).toHaveBeenCalledTimes(2);
 		expect(h.context.transactionStatus).toBe('success');
+	});
+});
+
+describe('a keyreg being sent', () => {
+	const accounts = [
+		['a wallet account', false],
+		['a staking contract', true]
+	] as const;
+
+	// A Register Key click that has been submitted and waits for its confirmation.
+	async function submitting(opts: Parameters<typeof harness>[0]) {
+		const h = harness(opts);
+		fillForm(h);
+		const confirmation = Promise.withResolvers<{ 'confirmed-round': number }>();
+		h.sendDeps.waitForConfirmation.mockReturnValueOnce(confirmation.promise);
+		const done = h.submit();
+		await vi.waitFor(() => expect(h.sendDeps.waitForConfirmation).toHaveBeenCalledOnce());
+		return {
+			h,
+			confirm: async () => {
+				confirmation.resolve({ 'confirmed-round': ROUND + 1 });
+				await done;
+			}
+		};
+	}
+
+	test.each(accounts)(
+		'a second dialog lists it and asks for no signature, for %s',
+		async (_, contract) => {
+			const account = contract ? CONTRACT_ACCOUNT : WALLET;
+			const first = await submitting({ contract });
+			const txid = first.h.signTransactions.mock.calls[0][0][0].at(-1)?.txID();
+
+			const second = harness({ contract });
+			fillForm(second);
+			second.sync();
+			expect(second.shownLocks()).toMatchObject([{ account, txid, action: 'register' }]);
+			await second.submit();
+			expect(second.signTransactions).not.toHaveBeenCalled();
+			expect(second.context.error).toBe(KEYREG_LOCKED_MESSAGE);
+
+			await first.confirm();
+			expect(first.h.context.transactionStatus).toBe('success');
+			expect(loadKeyregLocks(account)).toEqual([]);
+		}
+	);
+
+	test.each(accounts)(
+		'of two dialogs that both reached signing only the first submits, for %s',
+		async (_, contract) => {
+			const [first, second] = [harness({ contract }), harness({ contract })];
+			const signatures = [first, second].map((h) => {
+				fillForm(h);
+				const asked = Promise.withResolvers<void>();
+				const sign = h.signTransactions.getMockImplementation()!;
+				h.signTransactions.mockImplementationOnce(async (groups, signer) => {
+					await asked.promise;
+					return sign(groups, signer);
+				});
+				return asked;
+			});
+			first.sendDeps.waitForConfirmation.mockReturnValueOnce(never());
+			void runInContext('handleSubmit()', first.context);
+			const secondDone = second.submit();
+			await vi.waitFor(() => {
+				expect(first.signTransactions).toHaveBeenCalledOnce();
+				expect(second.signTransactions).toHaveBeenCalledOnce();
+			});
+
+			signatures[0].resolve();
+			await vi.waitFor(() => expect(first.sendDeps.send).toHaveBeenCalledOnce());
+			signatures[1].resolve();
+			await secondDone;
+			expect(second.sendDeps.send).not.toHaveBeenCalled();
+			expect(second.context.error).toBe(KEYREG_LOCKED_MESSAGE);
+			expect(second.context.transactionStatus).toBe('idle');
+			// The first one's lock is untouched, and the second dialog now lists it.
+			expect(loadKeyregLocks(contract ? CONTRACT_ACCOUNT : WALLET)).toHaveLength(1);
+			expect(second.shownLocks()).toHaveLength(1);
+		}
+	);
+
+	test('a storage event does not list it in its own dialog, and onSuccess runs once', async () => {
+		const { h, confirm } = await submitting({ tracking: landed });
+		expect(loadKeyregLocks(WALLET)).toHaveLength(1);
+		h.sync();
+		expect(h.shownLocks()).toEqual([]);
+		// Time for a tracker, had one started, to report that it landed.
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(h.context.onSuccess).not.toHaveBeenCalled();
+		await confirm();
+		expect(h.context.onSuccess).toHaveBeenCalledExactlyOnceWith(true);
+		expect(h.settledTexts()).toEqual([]);
 	});
 });
 

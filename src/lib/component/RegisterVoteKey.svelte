@@ -6,7 +6,7 @@
 	} from '$lib/chain/signerGate';
 	import Modal from './ui/Modal.svelte';
 	import {
-		signAndSendTransactions,
+		signTransactions,
 		connectedWallets,
 		capturePageSigner,
 		type TransactionSigner
@@ -24,7 +24,6 @@
 		keyregAccount,
 		keyregFee as walletKeyregFee,
 		isKeyregUri,
-		keyregSendFailure,
 		keyregSubmitError,
 		keptTickNotice,
 		MIN_KEYREG_FEE,
@@ -35,7 +34,7 @@
 		parseKeyregInput,
 		participateGroupTxns,
 		participatePayment,
-		sendWalletKeyreg,
+		sendKeyreg,
 		shortfallMessage,
 		signerShortfall
 	} from '$lib/chain/keyreg';
@@ -44,11 +43,11 @@
 		isKeyregLockKey,
 		KEYREG_LOCKED_MESSAGE,
 		loadKeyregLocks,
-		lockKeyreg,
+		type KeyregAction,
 		type KeyregLock
 	} from '$lib/chain/keyregLock';
 	import { trackPending } from '$lib/chain/sendAndConfirm';
-	import { createTrackingDeps } from '$lib/chain/trackingDeps';
+	import { createSendDeps, createTrackingDeps } from '$lib/chain/trackingDeps';
 	import {
 		BLOCK_REWARD_MAX_MICROVOI,
 		BLOCK_REWARD_MIN_MICROVOI
@@ -123,6 +122,7 @@
 		contractIncentive
 	);
 	type SettledKeyreg = KeyregLock & { landed: boolean };
+	const sendDeps = createSendDeps(algodClient);
 	const trackingDeps = createTrackingDeps(algodClient, algodIndexer);
 	const trackers = new Map<string, AbortController>();
 	// The account whose locks are tracked now.
@@ -131,6 +131,8 @@
 	// while there is one. Going offline is always allowed.
 	let locks: KeyregLock[] = [];
 	let settled: SettledKeyreg[] = [];
+	// This dialog's own keyreg until its outcome is known: the progress line shows it, not the locks.
+	let sendingTxid: string | null = null;
 	let destroyed = false;
 	$: lockAccount = showModal ? currentAccount : null;
 	$: syncLocks(lockAccount);
@@ -160,7 +162,7 @@
 			trackers.clear();
 			trackedAccount = account;
 		}
-		locks = account ? loadKeyregLocks(account) : [];
+		locks = account ? loadKeyregLocks(account).filter((lock) => lock.txid !== sendingTxid) : [];
 		for (const lock of locks) if (!trackers.has(lock.txid)) void trackLock(lock);
 	}
 
@@ -415,6 +417,38 @@
 		}
 	}
 
+	// Signs and sends a keyreg built from what was captured at the click. Throws the message to show
+	// when nothing was sent or the node refused it.
+	async function submitKeyreg(
+		keyreg: { account: string; action: KeyregAction; txns: algosdk.Transaction[]; txid: string },
+		signer: TransactionSigner
+	) {
+		transactionStatus = 'signing';
+		try {
+			const outcome = await sendKeyreg(keyreg, {
+				sign: (txns) => signTransactions([txns], signer),
+				send: sendDeps,
+				onSubmitting: () => {
+					sendingTxid = keyreg.txid;
+					transactionStatus = 'submitting';
+				},
+				onConfirming: () => (transactionStatus = 'confirming')
+			});
+			if (outcome.status === 'rejected') throw new Error(outcome.error);
+			if (outcome.status === 'pending') {
+				// It may still land: the footer's notice says so.
+				transactionStatus = 'idle';
+				return;
+			}
+			transactionId = keyreg.txid;
+			transactionStatus = 'success';
+			onSuccess?.(true);
+		} finally {
+			sendingTxid = null;
+			syncLocks(lockAccount);
+		}
+	}
+
 	// fixed: what registerOnChainKeys read from chain, sent instead of the form.
 	async function registerStakingContractVoteKey(fixed: FixedSend | null = null) {
 		console.log('Registering staking contract vote key');
@@ -489,8 +523,6 @@
 			return;
 		}
 
-		// The participate app call, once built, for the lock.
-		let sent: algosdk.Transaction | null = null;
 		try {
 			const schema = {
 				name: 'Participate',
@@ -553,43 +585,14 @@
 			ci.setExtraTxns([txnO]);
 			const customR = await ci.custom();
 
-			transactionStatus = 'signing';
 			const txns: algosdk.Transaction[] = participateGroupTxns(customR).map((txn: string) =>
 				algosdk.decodeUnsignedTransaction(new Uint8Array(Buffer.from(txn, 'base64')))
 			);
 
-			const txid = txns[1].txID();
-			sent = txns[1];
-
-			transactionStatus = 'submitting';
-
-			let result;
-			try {
-				result = await signAndSendTransactions([txns], signer);
-			} catch (sendError) {
-				// The library confirms inside the call: a wait that failed may still have landed.
-				throw keyregSendFailure(sendError, txid);
-			}
-			if (result) {
-				transactionStatus = 'success';
-				transactionId = txid;
-				onSuccess?.(true);
-			} else {
-				// No result says neither that it was sent nor that it wasn't: it may land.
-				lockKeyreg(account, txid, sent.lastValid, 'register');
-				syncLocks(lockAccount);
-				transactionStatus = 'idle';
-			}
+			await submitKeyreg({ account, action: 'register', txns, txid: txns[1].txID() }, signer);
 		} catch (err) {
 			console.error('Error registering vote key:', err);
-			// Sent but not confirmed: it may land, and the footer says so instead of an error.
-			// By name: the harnesses run this without imports.
-			if ((err as { name?: unknown } | null)?.name === 'KeyregUnconfirmedError' && sent) {
-				lockKeyreg(account, sent.txID(), sent.lastValid, 'register');
-				syncLocks(lockAccount);
-			} else {
-				error = err instanceof Error ? err.message : 'Failed to register vote key';
-			}
+			error = err instanceof Error ? err.message : 'Failed to register vote key';
 			transactionStatus = 'idle';
 		}
 	}
@@ -600,7 +603,6 @@
 		if (!signer) return;
 		// The sender at the click: the prop may change during the awaits below.
 		const sender = walletAddress;
-		let sent: algosdk.Transaction | null = null;
 		try {
 			transactionStatus = 'building';
 			// The keys and fee at the click: an edit during the await below must not change them.
@@ -632,30 +634,14 @@
 				transactionStatus = 'idle';
 				return;
 			}
-			sent = tx;
 
-			transactionStatus = 'signing';
-			const txid = await sendWalletKeyreg(tx, {
-				signAndSend: (groups) => signAndSendTransactions(groups, signer),
-				waitForConfirmation: (id) => algosdk.waitForConfirmation(algodClient, id, 4),
-				onSubmitted: (id) => {
-					transactionId = id;
-					transactionStatus = 'confirming';
-				}
-			});
-			transactionId = txid;
-			transactionStatus = 'success';
-			onSuccess?.(true);
+			await submitKeyreg(
+				{ account: sender, action: 'register', txns: [tx], txid: tx.txID() },
+				signer
+			);
 		} catch (err) {
 			console.error('Error registering vote key:', err);
-			// Sent but not confirmed: it may land, and the footer says so instead of an error.
-			// By name: the harnesses run this without imports.
-			if ((err as { name?: unknown } | null)?.name === 'KeyregUnconfirmedError' && sent) {
-				lockKeyreg(sent.sender.toString(), sent.txID(), sent.lastValid, 'register');
-				syncLocks(lockAccount);
-			} else {
-				error = err instanceof Error ? err.message : 'Failed to register vote key';
-			}
+			error = err instanceof Error ? err.message : 'Failed to register vote key';
 			transactionStatus = 'idle';
 		}
 	}
@@ -721,7 +707,6 @@
 		if (!signer) return;
 		// The sender at the click: the prop may change during the awaits below.
 		const sender = walletAddress;
-		let sent: algosdk.Transaction | null = null;
 		try {
 			transactionStatus = 'building';
 			const params = await algodClient.getTransactionParams().do();
@@ -734,30 +719,14 @@
 				transactionStatus = 'idle';
 				return;
 			}
-			sent = tx;
 
-			transactionStatus = 'signing';
-			const txid = await sendWalletKeyreg(tx, {
-				signAndSend: (groups) => signAndSendTransactions(groups, signer),
-				waitForConfirmation: (id) => algosdk.waitForConfirmation(algodClient, id, 4),
-				onSubmitted: (id) => {
-					transactionId = id;
-					transactionStatus = 'confirming';
-				}
-			});
-			transactionId = txid;
-			transactionStatus = 'success';
-			onSuccess?.(true);
+			await submitKeyreg(
+				{ account: sender, action: 'offline', txns: [tx], txid: tx.txID() },
+				signer
+			);
 		} catch (err) {
 			console.error('Error going offline:', err);
-			// Sent but not confirmed: it may land, and the footer says so instead of an error.
-			// By name: the harnesses run this without imports.
-			if ((err as { name?: unknown } | null)?.name === 'KeyregUnconfirmedError' && sent) {
-				lockKeyreg(sent.sender.toString(), sent.txID(), sent.lastValid, 'offline');
-				syncLocks(lockAccount);
-			} else {
-				error = err instanceof Error ? err.message : 'Failed to go offline';
-			}
+			error = err instanceof Error ? err.message : 'Failed to go offline';
 			transactionStatus = 'idle';
 		}
 	}
@@ -795,8 +764,6 @@
 			return;
 		}
 
-		// The participate app call, once built, for the lock.
-		let sent: algosdk.Transaction | null = null;
 		try {
 			const schema = {
 				name: 'Participate',
@@ -859,43 +826,14 @@
 			ci.setExtraTxns([txnO]);
 			const customR = await ci.custom();
 
-			transactionStatus = 'signing';
 			const txns: algosdk.Transaction[] = participateGroupTxns(customR).map((txn: string) =>
 				algosdk.decodeUnsignedTransaction(new Uint8Array(Buffer.from(txn, 'base64')))
 			);
 
-			const txid = txns[1].txID();
-			sent = txns[1];
-
-			transactionStatus = 'submitting';
-
-			let result;
-			try {
-				result = await signAndSendTransactions([txns], signer);
-			} catch (sendError) {
-				// The library confirms inside the call: a wait that failed may still have landed.
-				throw keyregSendFailure(sendError, txid);
-			}
-			if (result) {
-				transactionStatus = 'success';
-				transactionId = txid;
-				onSuccess?.(true);
-			} else {
-				// No result says neither that it was sent nor that it wasn't: it may land.
-				lockKeyreg(account, txid, sent.lastValid, 'offline');
-				syncLocks(lockAccount);
-				transactionStatus = 'idle';
-			}
+			await submitKeyreg({ account, action: 'offline', txns, txid: txns[1].txID() }, signer);
 		} catch (err) {
 			console.error('Error going offline:', err);
-			// Sent but not confirmed: it may land, and the footer says so instead of an error.
-			// By name: the harnesses run this without imports.
-			if ((err as { name?: unknown } | null)?.name === 'KeyregUnconfirmedError' && sent) {
-				lockKeyreg(account, sent.txID(), sent.lastValid, 'offline');
-				syncLocks(lockAccount);
-			} else {
-				error = err instanceof Error ? err.message : 'Failed to go offline';
-			}
+			error = err instanceof Error ? err.message : 'Failed to go offline';
 			transactionStatus = 'idle';
 		}
 	}
