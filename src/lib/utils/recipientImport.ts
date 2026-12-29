@@ -8,6 +8,8 @@ export interface ImportTable {
 	rows: string[][];
 	/** A quoted cell over several lines has an address in it, so it may have swallowed other rows. */
 	mayHideRows?: boolean;
+	/** Commas set the cells apart, so a comma inside a value without quotes cuts it in two. */
+	commas?: boolean;
 }
 
 /** Answers for the .voi names of one column of one set of rows. */
@@ -212,7 +214,11 @@ function readText(content: string): ImportTable {
 			(cell) => cell.includes('\n') && cell.split(/[\s,;"]+/).some(isRecipientCell)
 		)
 	);
-	return { ...withHeader(rows.filter((cells) => cells.some((cell) => cell !== ''))), mayHideRows };
+	return {
+		...withHeader(rows.filter((cells) => cells.some((cell) => cell !== ''))),
+		mayHideRows,
+		commas: !isMarkdown && fileDelimiter === ','
+	};
 }
 
 export function readRecipientData(content: string): ImportTable {
@@ -244,6 +250,12 @@ export function columnLabels(table: ImportTable): string[] {
 // An address under one of these is not the one that gets paid.
 const OTHER_PARTY = ['from', 'sender', 'source', 'payer', 'contract', 'token'];
 const NOTE_TITLES = ['note', 'memo', 'message'];
+// Nor is one under any of these, which is wider than the titles that select the public note.
+const REMARK = [
+	...NOTE_TITLES,
+	...['notes', 'memos', 'messages', 'comment', 'comments', 'remark', 'remarks'],
+	...['description', 'reason']
+];
 
 function titleWords(title = ''): string[] {
 	return title
@@ -259,11 +271,21 @@ function looksNumeric(cell = ''): boolean {
 }
 
 /**
- * More cells than titles, also when the extra ones are empty: a comma without quotes, as in 1,000,
- * may have cut a cell in two, so the cells after it are under the wrong titles.
+ * A comma without quotes, as in 1,000, may have cut a cell in two, so the cells after it are under
+ * the wrong titles. It shows as more cells than titles, also empty ones, or, when the row left out
+ * its last cell, as two cells that read as one number.
  */
-export function hasExtraCells({ titles, rows }: ImportTable): boolean {
-	return titles.length > 0 && rows.some((cells) => cells.length > titles.length);
+export function mayBeCut({ titles, rows, commas }: ImportTable): boolean {
+	const isSplitNumber = (cell: string, next = '') =>
+		/^\$?[1-9]\d{0,2}$/.test(cell) && /^\d{3}(\.\d+)?$/.test(next);
+	return (
+		titles.length > 0 &&
+		rows.some(
+			(cells) =>
+				cells.length > titles.length ||
+				(commas && cells.some((cell, i) => isSplitNumber(cell, cells[i + 1])))
+		)
+	);
 }
 
 /**
@@ -285,14 +307,17 @@ export function guessColumns(table: ImportTable): {
 		titleWords(titles[i]).some((word) => words.includes(word));
 
 	const recipients = holding(isRecipientCell);
-	const unclear = recipients.length > 1 || recipients.some((i) => hasWord(i, OTHER_PARTY));
+	const isCut = mayBeCut(table);
+	const unclear =
+		isCut ||
+		recipients.length > 1 ||
+		recipients.some((i) => hasWord(i, [...OTHER_PARTY, ...REMARK]));
 	const address = unclear ? -1 : (recipients[0] ?? -1);
 
 	const numbers = holding(looksNumeric).filter((i) => i !== address);
 	// Only a column titled amount is surely what to pay: a balance or an ID is a number too.
 	const titled = columns.filter((i) => i !== address && !isNote(i) && hasWord(i, ['amount']));
 	const [candidate, ...others] = titles.length > 0 ? titled : numbers;
-	const isCut = hasExtraCells(table);
 	const isAmount =
 		others.length === 0 &&
 		!isCut &&

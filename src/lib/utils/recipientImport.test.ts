@@ -235,13 +235,26 @@ describe('guessing the columns', () => {
 	it('leaves the recipient open when only a note names somebody', () => {
 		expect(guess('Note,Address,Amount\nbob.voi,,5').address).toBe(-1);
 		expect(guess(`Memo,Address,Amount\n${A},broken,5`).address).toBe(-1);
+		for (const title of ['Notes', 'Comment', 'Public note', 'Reason']) {
+			expect(guess(`Address,Amount,${title}\nbroken,5,bob.voi`).address).toBe(-1);
+		}
 	});
 
 	it.each([
 		'address,amount,email,note\nalice.voi,1,000,ann@example.com,thanks',
-		'address,amount,note\nalice.voi,1,000,'
-	])('chooses no amount and no note when a row has more cells than titles: %s', (text) => {
-		expect(guess(text)).toEqual({ address: 0, amount: -1, note: -1 });
+		'address,amount,note\nalice.voi,1,000,',
+		'address,amount,note\nbroken,5,thanks,bob.voi',
+		'amount,sender,address\n1,000,bob.voi,broken',
+		'address,amount,email,note\nalice.voi,1,000,ann@example.com',
+		'address,amount,note,\nalice.voi,1,000,thanks'
+	])('chooses nothing when a comma may have cut a row: %s', (text) => {
+		expect(guess(text)).toEqual({ address: -1, amount: -1, note: -1 });
+	});
+
+	it('still chooses when numbers side by side can not come from a cut', () => {
+		const chosen = { address: 0, amount: 1, note: -1 };
+		expect(guess(`address\tamount\tid\n${A}\t5\t100`)).toEqual(chosen);
+		expect(guess(`address,amount,id\n${A},5,42`)).toEqual(chosen);
 	});
 
 	it.each(['email', 'Private notes', 'reason'])('leaves the column %s private', (title) => {
