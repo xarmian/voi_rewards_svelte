@@ -259,6 +259,14 @@ function looksNumeric(cell = ''): boolean {
 }
 
 /**
+ * More cells than titles, also when the extra ones are empty: a comma without quotes, as in 1,000,
+ * may have cut a cell in two, so the cells after it are under the wrong titles.
+ */
+export function hasExtraCells({ titles, rows }: ImportTable): boolean {
+	return titles.length > 0 && rows.some((cells) => cells.length > titles.length);
+}
+
+/**
  * Find the columns; -1 means none. A payment can't be undone, so a column is only chosen when no
  * other could be meant. A note is public, so only its title can select one.
  */
@@ -278,14 +286,13 @@ export function guessColumns(table: ImportTable): {
 
 	const recipients = holding(isRecipientCell);
 	const unclear = recipients.length > 1 || recipients.some((i) => hasWord(i, OTHER_PARTY));
-	const address = unclear ? -1 : (recipients[0] ?? 0);
+	const address = unclear ? -1 : (recipients[0] ?? -1);
 
 	const numbers = holding(looksNumeric).filter((i) => i !== address);
 	// Only a column titled amount is surely what to pay: a balance or an ID is a number too.
 	const titled = columns.filter((i) => i !== address && !isNote(i) && hasWord(i, ['amount']));
 	const [candidate, ...others] = titles.length > 0 ? titled : numbers;
-	// More cells than titles: an amount such as 1,000 without quotes may be cut in two.
-	const isCut = titles.length > 0 && rows.some((cells) => cells.slice(titles.length).some(Boolean));
+	const isCut = hasExtraCells(table);
 	const isAmount =
 		others.length === 0 &&
 		!isCut &&
@@ -295,6 +302,6 @@ export function guessColumns(table: ImportTable): {
 			: // A number before the address is more likely the number of the row.
 				candidate === recipients.at(-1)! + 1);
 	const amount = isAmount ? candidate : -1;
-	const note = columns.find((i) => i !== address && isNote(i)) ?? -1;
+	const note = isCut ? -1 : (columns.find((i) => i !== address && isNote(i)) ?? -1);
 	return { address, amount, note };
 }

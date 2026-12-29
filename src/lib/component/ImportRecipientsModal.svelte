@@ -14,6 +14,7 @@
 		columnLabels,
 		fetchNameAddresses,
 		guessColumns,
+		hasExtraCells,
 		isRecipientCell,
 		namesInColumn,
 		payeesOf,
@@ -32,6 +33,7 @@
 	let parsedData: string[][] = [];
 	let columnTitles: string[] = [];
 	let mayHideRows = false;
+	let extraCells = false;
 	let nameLookup: NameLookup = { rows: [], column: 0, addresses: new Map(), pending: false };
 	// Goes up with every file read, so a slow one can't replace a newer source.
 	let latestRead = 0;
@@ -225,6 +227,7 @@
 		parsedData = table.rows;
 		columnTitles = columnLabels(table);
 		mayHideRows = table.mayHideRows ?? false;
+		extraCells = hasExtraCells(table);
 		addressColumnIndex = columns.address;
 		amountColumnIndex = columns.amount;
 		noteColumnIndex = columns.note;
@@ -885,6 +888,13 @@
 					<p class="mb-3 text-sm text-amber-700 dark:text-amber-400" role="status">
 						One cell has an address inside longer text. If that should be a separate row, remove the
 						quote marks (") from your data and import it again.
+					</p>
+				{/if}
+				{#if extraCells}
+					<p class="mb-3 text-sm text-amber-700 dark:text-amber-400" role="status">
+						Some rows have more cells than the header, so values may be in the wrong column. Put
+						quote marks around values with a comma, such as "1,000", and import again, or check each
+						row and choose the columns yourself.
 					</p>
 				{/if}
 				{#if addressColumnIndex < 0}

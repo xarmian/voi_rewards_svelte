@@ -232,6 +232,18 @@ describe('guessing the columns', () => {
 		expect(guess(`address,amount,${title}\n${A},5,hi`).note).toBe(2);
 	});
 
+	it('leaves the recipient open when only a note names somebody', () => {
+		expect(guess('Note,Address,Amount\nbob.voi,,5').address).toBe(-1);
+		expect(guess(`Memo,Address,Amount\n${A},broken,5`).address).toBe(-1);
+	});
+
+	it.each([
+		'address,amount,email,note\nalice.voi,1,000,ann@example.com,thanks',
+		'address,amount,note\nalice.voi,1,000,'
+	])('chooses no amount and no note when a row has more cells than titles: %s', (text) => {
+		expect(guess(text)).toEqual({ address: 0, amount: -1, note: -1 });
+	});
+
 	it.each(['email', 'Private notes', 'reason'])('leaves the column %s private', (title) => {
 		expect(guess(`address,amount,${title}\n${A},5,hi`).note).toBe(-1);
 	});
