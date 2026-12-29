@@ -115,6 +115,12 @@
 		calculateQualifiedHolders();
 	}
 
+	interface Arc200Balance extends HolderBalance {
+		name?: string;
+		symbol?: string;
+		imageUrl?: string;
+	}
+
 	interface NFTToken {
 		contractId: number;
 		tokenId: string;
@@ -550,23 +556,23 @@
 		arc200MinimumBalance = '';
 	}
 
-	async function fetchArc200TokenInfo(id: string) {
-		clearArc200TokenInfo();
-		const lookup = latestArc200Lookup;
-		isLoadingArc200TokenInfo = true;
-
-		try {
-			// Create a complete holders list with pagination support
-			const allBalances = [];
-			let nextToken = null;
+	/**
+	 * Every holder of a token once, or an error: a holder listed twice would be paid twice, and part
+	 * of the list would pay the wrong shares. Pages are cut by position, so a balance that changes
+	 * between two reads can repeat one holder and hide another. The list is then read again.
+	 * Null once `isCurrent` says that a newer lookup has started.
+	 */
+	async function fetchArc200Balances(id: string, isCurrent: () => boolean) {
+		for (let attempt = 0; attempt < 3; attempt++) {
+			const balances = new Map<string, Arc200Balance>();
+			const totals = new Set<unknown>();
+			let nextToken: string | null = null;
 			let pageCount = 0;
-			const limit = 1000;
 
 			do {
-				// Build URL with pagination parameters
-				const url = new URL(`https://voi-mainnet-mimirapi.nftnavigator.xyz/arc200/balances`);
+				const url = new URL('https://voi-mainnet-mimirapi.nftnavigator.xyz/arc200/balances');
 				url.searchParams.set('contractId', id);
-				url.searchParams.set('limit', limit.toString());
+				url.searchParams.set('limit', '1000');
 				if (nextToken) {
 					url.searchParams.set('next-token', nextToken);
 				}
@@ -575,35 +581,42 @@
 				if (!response.ok) {
 					throw new Error('Failed to fetch token info');
 				}
-
 				const data = await response.json();
-				if (lookup !== latestArc200Lookup) return;
-				if (!data.balances || !Array.isArray(data.balances)) {
+				if (!isCurrent()) return null;
+				if (!Array.isArray(data.balances)) {
 					throw new Error('Invalid response from API');
 				}
 
-				// Add balances from this page to our collection
-				allBalances.push(...data.balances);
-
-				// Get next token for pagination
-				nextToken = data['next-token'];
+				data.balances.forEach((row: Arc200Balance) => balances.set(row.accountId, row));
+				totals.add(data['total-count']);
+				nextToken = data['next-token'] ?? null;
 				pageCount++;
 
-				// Part of the list would pay the wrong shares, so stop with an error instead.
 				if (nextToken && pageCount >= 100) {
 					throw new Error('This token has too many holders to import');
 				}
 			} while (nextToken);
 
-			// Create a complete data object with all balances
-			const completeData = { id, balances: allBalances };
+			if (totals.size === 1 && totals.has(balances.size)) return [...balances.values()];
+		}
+		throw new Error('The list of holders keeps changing. Please try again in a moment.');
+	}
+
+	async function fetchArc200TokenInfo(id: string) {
+		clearArc200TokenInfo();
+		const lookup = latestArc200Lookup;
+		isLoadingArc200TokenInfo = true;
+
+		try {
+			const allBalances = await fetchArc200Balances(id, () => lookup === latestArc200Lookup);
+			if (!allBalances) return;
 
 			if (allBalances.length === 0) {
 				throw new Error('No token holders found');
 			}
 
 			// Store the raw token data for later filtering
-			arc200TokenData = completeData;
+			arc200TokenData = { id, balances: allBalances };
 
 			// Get token info from the first balance
 			const firstBalance = allBalances[0];

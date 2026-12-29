@@ -423,7 +423,13 @@ test('words like wallet, address and amount in a row do not make it a header', a
 // --- Holders of an ARC-200 token ---
 
 const holders = (...accounts: string[]) => ({
-	balances: accounts.map((accountId) => ({ accountId, balance: '100', decimals: 0, symbol: 'TOK' }))
+	balances: accounts.map((accountId) => ({
+		accountId,
+		balance: '100',
+		decimals: 0,
+		symbol: 'TOK'
+	})),
+	'total-count': accounts.length
 });
 
 test('of two token lookups only the newest one counts, whichever answers last', async () => {
@@ -480,13 +486,39 @@ test('a token is only imported with its complete list of holders', async () => {
 		let page = 0;
 		for (; requests.length > 0 && page < 1000; page++) {
 			const next = page + 1 < pages ? { 'next-token': String(page + 1) } : {};
-			request('contractId=111').answer({ ...holders(page % 2 ? A : B), ...next });
+			const account = algosdk.generateAccount().addr.toString();
+			request('contractId=111').answer({ ...holders(account), 'total-count': pages, ...next });
 			await modal.settle();
 		}
 		expect(modal.get('arc200Ready')).toBe(pages === 15);
 		if (pages === 15) expect(page).toBe(15);
 		else expect(modal.get('arc200TokenError')).toMatch(/too many holders/);
 	}
+});
+
+test('a holder listed on two pages is paid once, and the hidden one is not left out', async () => {
+	const modal = await openModal();
+	await modal.type('Arc200TokenId', '111');
+	await modal.leave('Arc200TokenId');
+	// B moved down between the two reads: it comes twice and C, now before it, not at all.
+	for (const [first, second] of [
+		[holders(A, B), holders(B)],
+		[holders(A, C), holders(B)]
+	]) {
+		request('contractId=111').answer({ ...first, 'total-count': 3, 'next-token': '2' });
+		await modal.settle();
+		request('next-token=2').answer({ ...second, 'total-count': 3 });
+		await modal.settle();
+	}
+	expect(modal.get('arc200TokenHolders')).toBe(3);
+	await modal.act(
+		`arc200DistributionType = 'per-holder'; amountValue = '5'; handleArc200TokenImport()`
+	);
+	expect(modal.imports[0].map((r) => [r.address, r.amount])).toEqual([
+		[A, '5'],
+		[C, '5'],
+		[B, '5']
+	]);
 });
 
 test('an invalid token ID drops the lookup before it', async () => {
