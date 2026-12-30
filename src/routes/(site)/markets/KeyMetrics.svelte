@@ -10,7 +10,7 @@
 		totalTvlAll: number | null;
 		circulatingMarketCap: number | null;
 		tokenTotalSupplyAdjusted: number | null;
-		fullyDilutedMarketCap: number;
+		fullyDilutedMarketCap: number | null;
 		// TASK-107: null when the circulating-supply upstream failed; rendered as "—".
 		realCirculatingSupply: { circulatingSupply: number; percentDistributed: number } | null;
 		activeMarketsCount: number | null;
@@ -37,7 +37,7 @@
 			? circulatingMarketCap === null
 				? '—'
 				: formatCurrency(circulatingMarketCap)
-			: tokenTotalSupplyAdjusted != null
+			: tokenTotalSupplyAdjusted != null && fullyDilutedMarketCap !== null
 				? formatCurrency(fullyDilutedMarketCap)
 				: '—'
 	);

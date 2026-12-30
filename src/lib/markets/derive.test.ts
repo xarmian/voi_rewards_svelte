@@ -89,6 +89,12 @@ describe('market prices and supply', () => {
 		expect(fullyDilutedMarketCap(0, 2, voi)).toBe(20_000_000_000);
 		expect(fullyDilutedMarketCap(null, 2, token)).toBe(0);
 	});
+
+	it('has no market cap without a price, rather than one of 0', () => {
+		expect(fullyDilutedMarketCap(123, 0, token)).toBeNull();
+		expect(fullyDilutedMarketCap(null, 0, voi)).toBeNull();
+		expect(circulatingMarketCap(voi, 0, { circulatingSupply: 123 })).toBeNull();
+	});
 });
 
 describe('market sorting', () => {
