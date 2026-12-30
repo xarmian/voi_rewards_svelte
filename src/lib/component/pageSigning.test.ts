@@ -1,4 +1,4 @@
-import { runInContext } from 'node:vm';
+import { runInContext, type Context } from 'node:vm';
 import { readable } from 'svelte/store';
 import { expect, test, vi } from 'vitest';
 import { repeatsTransaction } from '$lib/chain/groupSend';
@@ -257,6 +257,13 @@ const unconfirmed =
 	'Your claim was sent but is not confirmed yet. Check the transaction before you claim again.';
 const pendingLink = 'href="https://voiager.xyz/transaction/PENDING"';
 
+const renderCard = ({ claimError, claimSuccess, isClaiming, pendingClaims }: Context) =>
+	renderWithState(
+		'ClaimableTokenCard',
+		{ claimError, claimSuccess, isClaiming, pendingClaims },
+		{ token: claimToken, approvals, totalAmount: 2, totalValue: 0, walletId: 'Y' }
+	);
+
 test('a card goes on to its second approval when the first claim is pending', async () => {
 	const h = signingHarness('ClaimableTokenCard', 'handleClaim', 'Y');
 	const transfer = vi
@@ -273,18 +280,42 @@ test('a card goes on to its second approval when the first claim is pending', as
 		pending: true
 	});
 
-	const { claimError, claimSuccess, isClaiming, pendingTxIds } = h.context;
-	const body = await renderWithState(
-		'ClaimableTokenCard',
-		{ claimError, claimSuccess, isClaiming, pendingTxIds },
-		{ token: claimToken, approvals, totalAmount: 2, totalValue: 0, walletId: 'Y' }
-	);
+	const body = await renderCard(h.context);
 	expect(body).toContain(unconfirmed);
 	expect(body.match(/voiager\.xyz\/transaction\/\w+/g)).toEqual([
 		'voiager.xyz/transaction/PENDING'
 	]);
 	expect(body).not.toContain('Claimed');
 });
+
+test('a card keeps the notice of a pending claim when the signature of a retry is refused', async () => {
+	const h = signingHarness('ClaimableTokenCard', 'handleClaim', 'Y');
+	const transfer = vi
+		.fn()
+		.mockResolvedValueOnce({ status: 'pending', txId: 'PENDING', lastValid: 95 })
+		.mockResolvedValueOnce({ status: 'not-sent', error: 'Signature refused' });
+	Object.assign(h.context, { approvals: approvals.slice(0, 1), arc200TransferFrom: transfer });
+	await h.run();
+	await h.run();
+	expect(transfer).toHaveBeenCalledTimes(2);
+	expect(h.context.pendingClaims).toEqual([
+		{ approvalIds: ['APPROVAL-A'], txId: 'PENDING', lastValid: 95 }
+	]);
+	const body = await renderCard(h.context);
+	expect(body).toContain(unconfirmed);
+	expect(body).toContain(pendingLink);
+	expect(body).toContain('Signature refused');
+});
+
+const renderRow = (context: Context, props = {}, token = {}) => {
+	const { claimingApproval, claimingError, claimSuccess, claimTxId, isExpanded, pendingClaims } =
+		context;
+	return renderWithState(
+		'FungibleToken',
+		{ claimingApproval, claimingError, claimSuccess, claimTxId, isExpanded, pendingClaims },
+		{ token: { ...claimToken, approvals, ...token }, walletId: 'Y', fungibleTokens: [], ...props }
+	);
+};
 
 test('a pending claim keeps its notice after 3 seconds, for its own wallet and token only', async () => {
 	const h = signingHarness('FungibleToken', 'claimTokens', 'Y');
@@ -298,15 +329,7 @@ test('a pending claim keeps its notice after 3 seconds, for its own wallet and t
 	await runInContext('claimTokens(approval)', h.context);
 	expect(h.context.dispatch).toHaveBeenCalledExactlyOnceWith('tokenSent');
 
-	const shown = (props: Record<string, unknown> = {}, token: Record<string, unknown> = {}) => {
-		const { claimingApproval, claimingError, claimSuccess, claimTxId, isExpanded, pendingClaim } =
-			h.context;
-		return renderWithState(
-			'FungibleToken',
-			{ claimingApproval, claimingError, claimSuccess, claimTxId, isExpanded, pendingClaim },
-			{ token: { ...claimToken, approvals, ...token }, walletId: 'Y', fungibleTokens: [], ...props }
-		);
-	};
+	const shown = (props = {}, token = {}) => renderRow(h.context, props, token);
 	const poolInfo = { tokAId: '1', tokBId: '2', tokASymbol: 'A', tokBSymbol: 'B' };
 	const check = async () => {
 		for (const token of [{}, { poolInfo }]) {
@@ -321,4 +344,23 @@ test('a pending claim keeps its notice after 3 seconds, for its own wallet and t
 	await check();
 	expect(await shown({ walletId: 'Z' })).not.toContain(unconfirmed);
 	expect(await shown({}, { id: '2' })).not.toContain(unconfirmed);
+});
+
+test('claiming another approval of a token keeps the notice of the pending one', async () => {
+	const h = signingHarness('FungibleToken', 'claimTokens', 'Y');
+	Object.assign(h.context, {
+		isExpanded: true,
+		approvals,
+		arc200TransferFrom: async (_id: unknown, from: string) =>
+			from === 'OWNER-A'
+				? { status: 'pending', txId: 'PENDING', lastValid: 95 }
+				: { status: 'confirmed', txId: 'CONFIRMED' }
+	});
+	await runInContext('claimTokens(approvals[0])', h.context);
+	await runInContext('claimTokens(approvals[1])', h.context);
+	expect(h.context.claimTxId).toBe('CONFIRMED');
+	h.context.isExpanded = true;
+	const body = await renderRow(h.context);
+	expect(body.split(unconfirmed)).toHaveLength(2);
+	expect(body).toContain(pendingLink);
 });

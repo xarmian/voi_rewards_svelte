@@ -13,6 +13,7 @@ import {
 	sendKeyreg
 } from '$lib/chain/keyreg';
 import { pageAccountState, signerMatchesAccount, wrongSignerMessage } from '$lib/chain/signerGate';
+import { isUnsettled, settleClaim, withoutApprovals } from './pendingClaims';
 export function handlerSource(component: string, names: string[]) {
 	const source = readFileSync(new URL(`./${component}.svelte`, import.meta.url), 'utf8');
 	return names
@@ -108,6 +109,12 @@ export function signingHarness(component: string, name: string, captured = 'X') 
 		claimingApproval: null,
 		claimingError: null,
 		claimError: null,
+		pendingClaims: [],
+		pendingBulkClaims: [],
+		refreshDue: false,
+		isUnsettled,
+		settleClaim,
+		withoutApprovals,
 		bulkClaimError: null,
 		claimableTokensSummary: [
 			{ token: { type: 'arc200', id: '1' }, approvals: [{ owner: 'OWNER', amount: '1' }] }

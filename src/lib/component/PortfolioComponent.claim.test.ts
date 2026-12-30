@@ -198,7 +198,8 @@ test('every send and opt-out mount receives the displayed account', () => {
 	);
 });
 
-test('a batch whose answer was lost is reported as not confirmed yet, and the next one is sent', async () => {
+// Two claims in two batches, over the real submission.
+function bulkClaim(send: (group: unknown) => Promise<unknown>) {
 	const h = signingHarness('PortfolioComponent', 'bulkClaimAllTokens', 'Y');
 	const account = algosdk.generateAccount();
 	// Nine transactions for each claim, so the two claims do not fit in one group.
@@ -221,10 +222,6 @@ test('a batch whose answer was lost is reported as not confirmed yet, and the ne
 			});
 			return Buffer.from(algosdk.encodeUnsignedTransaction(txn)).toString('base64');
 		});
-	const send = vi
-		.fn()
-		.mockRejectedValueOnce(new TypeError('fetch failed'))
-		.mockResolvedValueOnce({});
 	const signed: string[] = [];
 	Object.assign(h.context, {
 		algosdk,
@@ -247,25 +244,49 @@ test('a batch whose answer was lost is reported as not confirmed yet, and the ne
 		}),
 		claimableTokensSummary: ['First', 'Second'].map((name, index) => ({
 			token: { type: 'arc200', id: String(index + 1), name },
-			approvals: [{ owner: 'OWNER', amount: '1' }]
+			approvals: [{ owner: 'OWNER', amount: '1', transactionId: `APPROVAL-${index + 1}` }]
 		})),
 		refreshPortfolio: vi.fn(),
 		refreshTokens: vi.fn()
 	});
+	return { ...h, signed };
+}
+
+const refusal = Object.assign(
+	new Error(
+		`TransactionPool.Remember: transaction ${'A'.repeat(52)}: transaction rejected by ApprovalProgram`
+	),
+	{ response: { status: 400 } }
+);
+
+test('a batch whose answer was lost is reported as not confirmed yet, and the next one is sent', async () => {
+	const send = vi
+		.fn()
+		.mockRejectedValueOnce(new TypeError('fetch failed'))
+		.mockResolvedValueOnce({});
+	const { signed, ...h } = bulkClaim(send);
 	await h.run();
 	expect(send).toHaveBeenCalledTimes(2);
 	expect(h.context.bulkClaimResults).toEqual([
-		{ success: null, tokenName: 'First', wallet: 'Y', txId: signed[0] },
 		{ success: true, tokenName: 'Second', wallet: 'Y', txId: signed[1] }
+	]);
+	expect(h.context.pendingBulkClaims).toEqual([
+		{
+			walletId: 'Y',
+			approvalIds: ['APPROVAL-1'],
+			tokens: ['First'],
+			txId: signed[0],
+			lastValid: 95
+		}
 	]);
 	expect(h.context.bulkClaimProgress).toBe(100);
 	expect(h.context.bulkClaimError).toBeNull();
 
 	// After the run, with nothing left in the claimable list.
-	const { bulkClaimResults, bulkClaimError, isBulkClaiming } = h.context;
+	const { pendingBulkClaims, bulkClaimError, isBulkClaiming } = h.context;
 	const body = await renderWithState(
 		'PortfolioComponent',
-		{ bulkClaimResults, bulkClaimError, isBulkClaiming },
+		{ pendingBulkClaims, bulkClaimError, isBulkClaiming },
 		{ walletAddress: 'Y' }
 	);
 	expect(body).toContain(
@@ -276,4 +297,32 @@ test('a batch whose answer was lost is reported as not confirmed yet, and the ne
 	]);
 	expect(body).toContain('First:');
 	expect(body).not.toContain('Second');
+});
+
+test('a batch the node refuses is a failure, and the next one is still sent', async () => {
+	const send = vi.fn().mockRejectedValueOnce(refusal).mockResolvedValueOnce({});
+	const { signed, ...h } = bulkClaim(send);
+	await h.run();
+	expect(send).toHaveBeenCalledTimes(2);
+	expect(h.context.bulkClaimResults).toEqual([
+		{ success: false, tokenName: 'First', wallet: 'Y', error: refusal.message },
+		{ success: true, tokenName: 'Second', wallet: 'Y', txId: signed[1] }
+	]);
+	expect(h.context.bulkClaimProgress).toBe(100);
+	expect(h.context.pendingBulkClaims).toEqual([]);
+});
+
+test('a refused retry keeps the notice of the batch sent before it', async () => {
+	const send = vi
+		.fn()
+		.mockRejectedValueOnce(new TypeError('fetch failed'))
+		.mockResolvedValueOnce({})
+		.mockRejectedValue(refusal);
+	const { signed, ...h } = bulkClaim(send);
+	await h.run();
+	await h.run();
+	expect(send).toHaveBeenCalledTimes(4);
+	expect(h.context.pendingBulkClaims).toEqual([
+		expect.objectContaining({ approvalIds: ['APPROVAL-1'], txId: signed[0] })
+	]);
 });

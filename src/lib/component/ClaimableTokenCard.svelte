@@ -10,6 +10,7 @@
 	import { signTransactions, connectedWallets, capturePageSigner } from '$lib/chain/wallet.svelte';
 	import algosdk from 'algosdk';
 	import PendingClaimNotice from './PendingClaimNotice.svelte';
+	import { isUnsettled, settleClaim, withoutApprovals, type PendingClaim } from './pendingClaims';
 
 	const dispatch = createEventDispatcher();
 
@@ -23,7 +24,21 @@
 	let claimError: string | null = null;
 	let claimSuccess = false;
 	// Claims that were sent but are not confirmed.
-	let pendingTxIds: string[] = [];
+	let pendingClaims: PendingClaim[] = [];
+	// A claim landed that the parent has not been told about.
+	let refreshDue = false;
+
+	$: if (refreshDue && !isClaiming && !pendingClaims.some(isUnsettled)) {
+		refreshDue = false;
+		dispatch('tokenClaimed', { tokenId: token.id, success: true, pending: false });
+	}
+
+	function handleSettled({
+		detail
+	}: CustomEvent<{ txId: string; status: 'confirmed' | 'expired' }>) {
+		pendingClaims = settleClaim(pendingClaims, detail.txId, detail.status);
+		if (detail.status === 'confirmed') refreshDue = true;
+	}
 
 	function formatNumber(value: number | undefined, decimals: number = 6): string {
 		if (value === undefined || !isFinite(value)) return '0';
@@ -56,7 +71,6 @@
 		isClaiming = true;
 		claimError = null;
 		claimSuccess = false;
-		pendingTxIds = [];
 
 		try {
 			// The account the user confirmed, taken before any await and kept for every approval.
@@ -68,6 +82,7 @@
 			}
 			// Only handle ARC-200 tokens for now
 			if (token.type === 'arc200') {
+				let anyConfirmed = false;
 				// Claim all approvals for this token
 				for (const approval of approvals) {
 					const appId = Number(token.id);
@@ -93,11 +108,20 @@
 					if (result.status === 'not-sent' || result.status === 'rejected') {
 						throw new Error(result.error || 'Transfer failed');
 					}
-					if (result.status === 'pending') pendingTxIds = [...pendingTxIds, result.txId];
+					// Only a claim that was sent takes the place of an earlier one.
+					const approvalIds = [approval.transactionId];
+					pendingClaims = withoutApprovals(pendingClaims, approvalIds);
+					if (result.status === 'pending') {
+						const { txId, lastValid } = result;
+						pendingClaims = [...pendingClaims, { approvalIds, txId, lastValid }];
+					} else {
+						anyConfirmed = true;
+					}
 				}
 
-				const pending = pendingTxIds.length > 0;
+				const pending = pendingClaims.some(isUnsettled);
 				claimSuccess = !pending;
+				refreshDue = pending && (refreshDue || anyConfirmed);
 				dispatch('tokenClaimed', { tokenId: token.id, success: !pending, pending });
 			} else {
 				throw new Error('VSA token claiming not yet implemented');
@@ -107,7 +131,7 @@
 			dispatch('tokenClaimed', {
 				tokenId: token.id,
 				success: false,
-				pending: pendingTxIds.length > 0,
+				pending: pendingClaims.some(isUnsettled),
 				error: claimError
 			});
 		} finally {
@@ -185,9 +209,9 @@
 			</button>{/if}
 	</div>
 
-	{#if pendingTxIds.length > 0}
+	{#if pendingClaims.length > 0}
 		<div class="mt-2">
-			<PendingClaimNotice transactions={pendingTxIds.map((txId) => ({ txId }))} />
+			<PendingClaimNotice claims={pendingClaims} on:settled={handleSettled} />
 		</div>
 	{/if}
 

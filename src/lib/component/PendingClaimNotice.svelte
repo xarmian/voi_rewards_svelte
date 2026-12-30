@@ -1,34 +1,46 @@
 <script lang="ts">
-	import { uniq } from 'lodash-es';
+	import { createEventDispatcher, onDestroy, onMount } from 'svelte';
+	import { createTrackingDeps } from '$lib/chain/trackingDeps';
+	import { algodClient, algodIndexer } from '$lib/utils/algod';
+	import { createClaimTracker, noticeLines, type PendingClaim } from './pendingClaims';
 
-	/** One entry per link. With tokens, the transaction holds one claim for each name listed. */
-	export let transactions: Array<{ txId: string; tokens?: string[] }>;
+	/** One entry per transaction. The parent applies each settled event to its own list. */
+	export let claims: PendingClaim[];
 
-	$: count = transactions.reduce((sum, { tokens }) => sum + (tokens?.length ?? 1), 0);
+	const dispatch = createEventDispatcher<{
+		settled: { txId: string; status: 'confirmed' | 'expired' };
+	}>();
+	const tracker = createClaimTracker(
+		createTrackingDeps(algodClient, algodIndexer),
+		(txId, status) => dispatch('settled', { txId, status })
+	);
+
+	// onMount does not run on the server, so nothing is tracked there.
+	let mounted = false;
+	onMount(() => {
+		mounted = true;
+	});
+	$: if (mounted) tracker.sync(claims);
+	onDestroy(tracker.stop);
 </script>
 
 <div
 	role="status"
 	class="p-2 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 rounded-md text-xs space-y-1 [overflow-wrap:anywhere]"
 >
-	<p>
-		{count === 1
-			? 'Your claim was sent but is not confirmed yet.'
-			: `${count} claims were sent but are not confirmed yet.`}
-		{transactions.length === 1 ? 'Check the transaction' : 'Check the transactions'} before you claim
-		again.
-	</p>
-	{#each transactions as { txId, tokens }}
+	{#each noticeLines(claims) as { text, txId }}
 		<p>
-			{#if tokens}{uniq(tokens).join(', ')}:{/if}
-			<a
-				href={`https://voiager.xyz/transaction/${txId}`}
-				target="_blank"
-				rel="noopener noreferrer"
-				class="underline font-medium"
-			>
-				View transaction
-			</a>
+			{text}
+			{#if txId}
+				<a
+					href={`https://voiager.xyz/transaction/${txId}`}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="underline font-medium"
+				>
+					View transaction
+				</a>
+			{/if}
 		</p>
 	{/each}
 </div>

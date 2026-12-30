@@ -20,6 +20,7 @@
 	import FungibleToken from './FungibleToken.svelte';
 	import ClaimableTokenCard from './ClaimableTokenCard.svelte';
 	import PendingClaimNotice from './PendingClaimNotice.svelte';
+	import { settleClaim, withoutApprovals, type PendingClaim } from './pendingClaims';
 	import type { FungibleTokenType, TokenApproval } from '$lib/types/assets';
 	import { algodClient, algodIndexer } from '$lib/utils/algod';
 	import { requireAccountInfo } from '$lib/stores/accounts';
@@ -325,24 +326,30 @@
 	let bulkClaimProgress = 0;
 	let bulkClaimError: string | null = null;
 	let bulkClaimResults: Array<{
-		/** null: sent but not confirmed, so it may still land. */
-		success: boolean | null;
+		success: boolean;
 		tokenName: string;
 		wallet: string;
 		error?: string;
 		txId?: string;
 	}> = [];
 
-	$: unconfirmedBulkClaims = listUnconfirmed(bulkClaimResults, walletAddress);
+	// Batches that were sent but are not confirmed, with the wallet they were claimed for. Kept apart
+	// from the results of a run, because they outlive it.
+	let pendingBulkClaims: Array<PendingClaim & { walletId: string }> = [];
+	$: shownBulkClaims = pendingBulkClaims.filter((claim) => claim.walletId === walletAddress);
 
-	// One entry per batch: its transactions land together or not at all, so one link covers it.
-	function listUnconfirmed(results: typeof bulkClaimResults, wallet: string | undefined) {
-		const batches = new Map<string, string[]>();
-		for (const { success, txId, tokenName, wallet: claimant } of results) {
-			if (success !== null || !txId || claimant !== wallet) continue;
-			batches.set(txId, [...(batches.get(txId) ?? []), tokenName]);
-		}
-		return [...batches].map(([txId, tokens]) => ({ txId, tokens }));
+	let bulkRefreshDue = false;
+	$: if (bulkRefreshDue && !isBulkClaiming) {
+		bulkRefreshDue = false;
+		refreshPortfolio();
+		refreshTokens();
+	}
+
+	function handleBulkClaimSettled({
+		detail
+	}: CustomEvent<{ txId: string; status: 'confirmed' | 'expired' }>) {
+		pendingBulkClaims = settleClaim(pendingBulkClaims, detail.txId, detail.status);
+		if (detail.status === 'confirmed') bulkRefreshDue = true;
 	}
 
 	async function bulkClaimAllTokens() {
@@ -491,19 +498,35 @@
 
 					// Submit the signed transactions
 					const outcome = await sendAndConfirm(signedTxns, createSendDeps(algodClient));
-					if (outcome.status === 'rejected') throw new Error(outcome.error);
+					const txId = outcome.txIds[0];
 
-					// Mark all in this batch as successful, or as not confirmed yet
-					const pending = outcome.status === 'pending';
-					bulkClaimResults = [
-						...bulkClaimResults,
-						...batch.tokens.map(({ token }) => ({
-							success: pending ? null : true,
-							tokenName: token.name,
-							wallet: claimAccount,
-							txId: outcome.txIds[0]
-						}))
-					];
+					// A refusal by the node is not thrown: the catch below takes "rejected" in a message for
+					// the user's cancel, and the node's own text can contain it.
+					if (outcome.status !== 'pending') {
+						bulkClaimResults = [
+							...bulkClaimResults,
+							...batch.tokens.map(({ token }) => ({
+								success: outcome.status === 'confirmed',
+								tokenName: token.name,
+								wallet: claimAccount,
+								...(outcome.status === 'rejected' ? { error: outcome.error } : { txId })
+							}))
+						];
+					}
+
+					// Only a batch that was sent takes the place of earlier ones.
+					if (outcome.status !== 'rejected') {
+						const approvalIds = batch.tokens.map(({ approval }) => approval.transactionId);
+						pendingBulkClaims = withoutApprovals(pendingBulkClaims, approvalIds);
+						if (outcome.status === 'pending') {
+							const { lastValid } = outcome;
+							const tokens = batch.tokens.map(({ token }) => token.name);
+							pendingBulkClaims = [
+								...pendingBulkClaims,
+								{ walletId: claimAccount, approvalIds, tokens, txId, lastValid }
+							];
+						}
+					}
 
 					processedCount += batch.tokens.length;
 					bulkClaimProgress = (processedCount / totalApprovals) * 100;
@@ -621,8 +644,10 @@
 
 {#snippet claims()}
 	{#if bulkClaimError}<p role="alert" class="break-all text-danger">{bulkClaimError}</p>{/if}
-	{#if unconfirmedBulkClaims.length > 0}
-		<div class="mb-4"><PendingClaimNotice transactions={unconfirmedBulkClaims} /></div>
+	{#if shownBulkClaims.length > 0}
+		<div class="mb-4">
+			<PendingClaimNotice claims={shownBulkClaims} on:settled={handleBulkClaimSettled} />
+		</div>
 	{/if}
 	{#if claimableTokensSummary.length > 0}
 		<div class="min-w-0 space-y-4 rounded-ds-sm border border-line bg-surface-2 p-3">
@@ -711,9 +736,15 @@
 						{/if}
 					{/each}
 				</div>
-				{#if isBulkClaiming}<p role="status" class="text-sm">
-						Bulk Claim Progress: {Math.round(bulkClaimProgress)}%. Processing {bulkClaimResults.length}
-						of {claimableTokensSummary.reduce((sum, item) => sum + item.approvals.length, 0)} approvals...
+				{#if isBulkClaiming}
+					{@const total = claimableTokensSummary.reduce(
+						(sum, item) => sum + item.approvals.length,
+						0
+					)}
+					<p role="status" class="text-sm">
+						Bulk Claim Progress: {Math.round(bulkClaimProgress)}%. Processing {Math.round(
+							(bulkClaimProgress / 100) * total
+						)} of {total} approvals...
 					</p>{/if}
 			</div>
 		</div>
