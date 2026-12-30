@@ -1,6 +1,7 @@
 import algosdk from 'algosdk';
 import { describe, expect, it, vi } from 'vitest';
-import { retryRecipients, sendGroups } from './groupSend';
+import { repeatsTransaction, retryRecipients, sendGroups } from './groupSend';
+import { buildPayment } from './txBuilders';
 import { groupInfo, retryable, trackPending, type TrackedOutcome } from './sendAndConfirm';
 
 function signedGroups() {
@@ -112,5 +113,41 @@ describe('sendGroups beforeSend', () => {
 		expect(outcomes.map((outcome) => outcome.status)).toEqual(['confirmed', 'confirmed']);
 		expect(send).toHaveBeenCalledTimes(2);
 		expect(beforeSend).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('repeated transactions', () => {
+	const from = algosdk.generateAccount().addr.toString();
+	const group = (amounts: number[]) =>
+		algosdk.assignGroupID(
+			amounts.map((amount) =>
+				buildPayment({
+					from,
+					to: from,
+					amount,
+					suggestedParams: {
+						fee: 1000,
+						minFee: 1000,
+						flatFee: true,
+						firstValid: 1,
+						lastValid: 100,
+						genesisID: 'voimain-v1.0',
+						genesisHash: new Uint8Array(32)
+					}
+				})
+			)
+		);
+	const sixteen = Array.from({ length: 16 }, (_, i) => i + 1);
+
+	it.each([
+		['two identical groups of 16', [sixteen, sixteen], true],
+		['one payment twice in a group', [[1, 2, 1]], true],
+		[
+			'one row shared by groups that differ elsewhere',
+			[sixteen, [...sixteen.slice(0, 15), 99]],
+			false
+		]
+	])('%s', (_, groups, expected) => {
+		expect(repeatsTransaction(groups.map(group))).toBe(expected);
 	});
 });

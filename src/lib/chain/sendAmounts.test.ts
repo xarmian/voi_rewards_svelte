@@ -9,6 +9,7 @@ import {
 	splitEvenly,
 	fitsBalance,
 	multiplyDecimal,
+	roundDownIfCut,
 	spendableNative
 } from './sendAmounts';
 
@@ -93,16 +94,29 @@ test('multiplies without drift or exponent notation', () => {
 });
 
 test.each([
-	['0.1', '0.2', 'sum', 18, '0.3'],
-	['0.0000001', '0.0000001', 'sum', 18, '0.0000002'],
-	['1.000000000000000001', '1.000000000000000002', 'max', 18, '1.000000000000000002'],
-	['1.000000000000000001', '1.000000000000000002', 'min', 18, '1.000000000000000001'],
-	['', '1', 'sum', 6, '1'],
-	['bad', '1', 'sum', 6, '1'],
-	['bad', '1', 'min', 6, ''],
-	['0', '', 'max', 6, '']
-] as const)('combines %j and %j with %s exactly', (a, b, method, decimals, expected) => {
-	expect(combineAmounts(a, b, method, decimals)).toBe(expected);
+	['0.1', '0.2', 'sum', '0.3'],
+	['0.0000001', '0.0000001', 'sum', '0.0000002'],
+	['1.239', '1.239', 'sum', '2.478'],
+	['1.000000000000000001', '1.000000000000000002', 'max', '1.000000000000000002'],
+	['1.000000000000000001', '1.000000000000000002', 'min', '1.000000000000000001'],
+	['', '1', 'sum', '1'],
+	['bad', '1', 'sum', '1'],
+	['bad', '1', 'min', ''],
+	['0', '', 'max', '']
+] as const)('combines %j and %j with %s exactly', (a, b, method, expected) => {
+	expect(combineAmounts(a, b, method)).toBe(expected);
+});
+
+test.each([
+	['1.239', 2, '1.23'],
+	['1.230', 2, null],
+	['0.001', 2, '0'],
+	['1.9', 0, '1'],
+	['.5', 0, '0'],
+	['', 2, null],
+	['1e-7', 2, null]
+] as const)('rounds %j down at %i decimals to %j', (amount, decimals, expected) => {
+	expect(roundDownIfCut(amount, decimals)).toBe(expected);
 });
 
 test('split error distinguishes sub-unit shares from insufficient balance', () => {

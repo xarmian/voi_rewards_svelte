@@ -25,16 +25,18 @@
 	import { algodClient, algodIndexer } from '$lib/utils/algod';
 	import algosdk from 'algosdk';
 	import { onDestroy, onMount, tick } from 'svelte';
-	import { sendGroups, retryRecipients } from '$lib/chain/groupSend';
+	import { repeatsTransaction, retryRecipients, sendGroups } from '$lib/chain/groupSend';
 	import { decimalToBaseUnits, exactBalance, sumBaseUnits } from '$lib/chain/baseUnits';
 	import {
 		baseUnitsToDecimal,
 		combineAmounts,
+		getDecimalsError,
 		getSplitError,
 		isDecimalAmount,
 		splitEvenly,
 		fitsBalance,
 		multiplyDecimal,
+		roundDownIfCut,
 		spendableNative,
 		MIN_TXN_FEE,
 		BASE_MIN_BALANCE
@@ -418,6 +420,10 @@
 			return false;
 		}
 	}
+	$: roundedAmounts = recipients
+		.map((r) => roundDownIfCut(r.amount, selectedToken.decimals))
+		.filter((amount) => amount !== null);
+	$: decimalsError = getDecimalsError(roundedAmounts.length, selectedToken.symbol);
 	$: canSubmit =
 		recipients.every((r) => {
 			// Basic validation for all token types
@@ -433,6 +439,7 @@
 			return true;
 		}) &&
 		isValidTotalAmount &&
+		decimalsError === null &&
 		!isSending;
 
 	$: isValidAmount = isDecimalAmount(amountToDistribute);
@@ -800,6 +807,11 @@
 			error = `Invalid amount for recipient ${invalidAmountIndex + 1}`;
 			return;
 		}
+		const cutAmounts = recipients.filter((r) => roundDownIfCut(r.amount, token.decimals) !== null);
+		if (cutAmounts.length > 0) {
+			error = getDecimalsError(cutAmounts.length, token.symbol);
+			return;
+		}
 		if (!withinBalance(recipients, token)) {
 			error = isNativeToken(token)
 				? 'Total plus network fees exceeds your available VOI balance'
@@ -922,6 +934,12 @@
 				if (total + fees > available) {
 					throw new Error('Total plus network fees exceeds your available VOI balance');
 				}
+			}
+
+			if (repeatsTransaction(transactionGroups)) {
+				throw new Error(
+					'Some payments are exact copies of each other, so the network would only accept one of them. Combine them, or give each a different note.'
+				);
 			}
 
 			// Split groups into batches of 16 groups each for signing
@@ -1051,12 +1069,7 @@
 
 			const existing = acc.find((r) => r.address === curr.address);
 			if (existing) {
-				existing.amount = combineAmounts(
-					existing.amount,
-					curr.amount,
-					method,
-					selectedToken.decimals
-				);
+				existing.amount = combineAmounts(existing.amount, curr.amount, method);
 				return acc;
 			}
 
@@ -1071,6 +1084,15 @@
 			notice = null;
 		}
 		showCombineOptions = false;
+	}
+
+	// An amount that would become zero stays marked, because only the person can say what it should be.
+	function roundAllDown() {
+		if (isSending) return;
+		recipients = recipients.map((recipient) => {
+			const rounded = roundDownIfCut(recipient.amount, selectedToken.decimals);
+			return rounded === null || rounded === '0' ? recipient : { ...recipient, amount: rounded };
+		});
 	}
 
 	function setAmountForAllRecipients(amount: string) {
@@ -1725,6 +1747,24 @@
 							<p class="mb-2 text-sm text-gray-700 dark:text-gray-300">{sendLockMessage}</p>
 						{/if}
 					</div>
+					<div class="flex flex-wrap items-center gap-x-3 text-sm {decimalsError ? 'mb-2' : ''}">
+						<p
+							role="status"
+							class="min-w-0 text-amber-700 dark:text-amber-400 [overflow-wrap:anywhere]"
+						>
+							{decimalsError ?? ''}
+						</p>
+						{#if roundedAmounts.some((amount) => amount !== '0')}
+							<button
+								type="button"
+								class="font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 underline hover:no-underline disabled:opacity-50 disabled:cursor-not-allowed"
+								disabled={isSending}
+								on:click={roundAllDown}
+							>
+								Round all down
+							</button>
+						{/if}
+					</div>
 					<p class="text-sm text-gray-500 dark:text-gray-400">
 						Signing account: {flow.address ?? accountAddress}
 					</p>
@@ -1933,6 +1973,7 @@
 {#if showImportModal}
 	<ImportRecipientsModal
 		bind:open={showImportModal}
+		decimals={selectedToken.decimals}
 		onClose={() => (showImportModal = false)}
 		onConfirm={(recipients) => {
 			handlePasteModalConfirm(recipients);

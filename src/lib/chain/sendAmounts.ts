@@ -42,13 +42,32 @@ export function isNumericCell(value: string): boolean {
 	return value.trim() !== '' && Number.isFinite(Number(value));
 }
 
-/** Combine duplicate amounts in base units; blank or invalid rows count as zero. */
-export function combineAmounts(
-	a: string,
-	b: string,
-	method: 'sum' | 'max' | 'min',
-	decimals: number
-): string {
+export function fractionDigits(value: string): number {
+	return value.trim().split('.')[1]?.length ?? 0;
+}
+
+/** The amount rounded down to the token's decimals, or null when no digit but zeros would be cut.
+ * Blank and invalid amounts are null too; other checks refuse those. */
+export function roundDownIfCut(value: string, decimals: number): string | null {
+	try {
+		const digits = Math.max(decimals, fractionDigits(value));
+		const rounded = baseUnitsToDecimal(decimalToBaseUnits(value, decimals), decimals);
+		return decimalToBaseUnits(rounded, digits) === decimalToBaseUnits(value, digits)
+			? null
+			: rounded;
+	} catch {
+		return null;
+	}
+}
+
+export function getDecimalsError(count: number, symbol: string): string | null {
+	if (count === 0) return null;
+	return `${count} ${count === 1 ? 'amount has' : 'amounts have'} more decimal places than ${symbol} allows.`;
+}
+
+/** Combine duplicate amounts with every digit; blank or invalid rows count as zero. */
+export function combineAmounts(a: string, b: string, method: 'sum' | 'max' | 'min'): string {
+	const decimals = Math.max(fractionDigits(a), fractionDigits(b));
 	const units = [a, b].map((value) => {
 		try {
 			return decimalToBaseUnits(value, decimals);

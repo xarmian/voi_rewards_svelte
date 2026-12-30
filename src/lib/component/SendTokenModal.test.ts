@@ -9,7 +9,7 @@ import { decimalToBaseUnits, exactBalance, sumBaseUnits } from '$lib/chain/baseU
 import * as sendAmounts from '$lib/chain/sendAmounts';
 import { createFlowPin } from '$lib/chain/flowAccount';
 import { nextLookupId, tokenKey } from '$lib/chain/recipientInfo';
-import { retryRecipients } from '$lib/chain/groupSend';
+import { repeatsTransaction, retryRecipients } from '$lib/chain/groupSend';
 import { runBounded } from '$lib/chain/boundedPool';
 
 const source = readFileSync(new URL('./SendTokenModal.svelte', import.meta.url), 'utf8');
@@ -30,6 +30,7 @@ function componentFunctions(names: string[], globals: Record<string, unknown>) {
 		signerMatchesAccount,
 		exactBalance,
 		wrongSignerMessage,
+		repeatsTransaction,
 		buildPayment,
 		buildAssetTransfer,
 		buildCombinedPayment,

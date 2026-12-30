@@ -1,3 +1,4 @@
+import type { Transaction } from 'algosdk';
 import {
 	retryable,
 	sendAndConfirm,
@@ -24,6 +25,13 @@ export function sendGroups(
 			return outcome;
 		})
 	);
+}
+
+/** Whether a transaction ID occurs more than once: the ledger pays each ID only once. Equal rows in
+ * groups that differ elsewhere have different IDs, because the group is part of the ID. */
+export function repeatsTransaction(groups: readonly (readonly Transaction[])[]): boolean {
+	const ids = groups.flat().map((txn) => txn.txID());
+	return new Set(ids).size !== ids.length;
 }
 
 export function retryRecipients<T>(

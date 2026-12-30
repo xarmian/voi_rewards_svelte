@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
-import { spendableNative } from '$lib/chain/sendAmounts';
+import { repeatsTransaction } from '$lib/chain/groupSend';
+import { roundDownIfCut, spendableNative } from '$lib/chain/sendAmounts';
 import { signingHarness } from './pageSigningHarness';
 const refusal = "This page's account isn't connected in a signing wallet. Nothing was signed.";
 const paths = [
@@ -125,6 +126,8 @@ test.each(paths)(
 		c.sumBaseUnits = () => 1n;
 		c.getSpendableBalance = () => 1n;
 		c.spendableNative = spendableNative;
+		c.roundDownIfCut = roundDownIfCut;
+		c.repeatsTransaction = repeatsTransaction;
 		c.requireAccountInfo = vi.fn().mockResolvedValue({ amount: 5000000n, minBalance: 100000n });
 		c.isARC200Token = () => false;
 		c.isNativeToken = () => true;

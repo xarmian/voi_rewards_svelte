@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { decimalToBaseUnits } from '../chain/baseUnits';
 import { nextLookupId, tokenKey } from '../chain/recipientInfo';
+import { roundDownIfCut } from '../chain/sendAmounts';
 
 // There is no DOM runner, so the whole script of each component runs in a VM and the handlers are
 // read from the markup. Reactive statements run until nothing changes, as the framework does.
@@ -222,6 +223,7 @@ function sendRow(address: string | null = null, extra: Context = {}) {
 			onNoteChange: vi.fn(),
 			onError: vi.fn(),
 			decimalToBaseUnits,
+			roundDownIfCut,
 			nextLookupId,
 			tokenKey,
 			onMount: vi.fn(),
@@ -256,6 +258,7 @@ function sendRow(address: string | null = null, extra: Context = {}) {
 					isNativeToken: () => true,
 					isARC200Token: () => false,
 					isValidTotalAmount: true,
+					decimalsError: null,
 					isSending: false
 				})
 			);
