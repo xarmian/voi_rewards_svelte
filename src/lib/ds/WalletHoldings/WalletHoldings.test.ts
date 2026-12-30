@@ -169,15 +169,19 @@ it('controller retains the full claim population and transaction-building body',
 		{ encoding: 'utf8' }
 	);
 	const body = (text: string) => text.match(/async function bulkClaimAllTokens\([^]*?\n\t\}/)![0];
-	const marker = 'const claimAccount = signer.address;';
-	// All but the submission itself, which reports an unknown outcome apart from a failure.
-	const submission = /\/\/ Submit the signed transactions\n[^]*?(?=\n\t{5}processedCount \+= )/;
-	const kept = (text: string) => {
-		const fromMarker = body(text).slice(body(text).indexOf(marker));
-		expect(fromMarker).toMatch(submission);
-		return fromMarker.replace(submission, '');
-	};
-	expect(kept(source)).toBe(kept(original));
+	// Every part that builds, batches and signs. What is reported about a claim may differ.
+	const parts = [
+		/const appId = Number\(token\.id\);[^]*?contract\.arc200_transferFrom\([^;]*;/,
+		/const decodedTxns: [^]*?;/,
+		/\/\/ Step 2:[^]*?await signTransactions\(\[grouped\], signer\);/
+	];
+	for (const part of parts) {
+		const now = body(source).match(part)?.[0];
+		const before = body(original).match(part)?.[0];
+		expect(now, String(part)).toBeTruthy();
+		expect(before, String(part)).toBeTruthy();
+		expect(now).toBe(before);
+	}
 });
 it('native signing controls require page membership while history remains visible', () => {
 	const source = controller();

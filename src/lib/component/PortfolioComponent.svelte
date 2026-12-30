@@ -20,7 +20,13 @@
 	import FungibleToken from './FungibleToken.svelte';
 	import ClaimableTokenCard from './ClaimableTokenCard.svelte';
 	import PendingClaimNotice from './PendingClaimNotice.svelte';
-	import { settleClaim, withoutApprovals, type PendingClaim } from './pendingClaims';
+	import {
+		failedClaimLines,
+		settleClaim,
+		withoutApprovals,
+		type BulkClaimResult,
+		type PendingClaim
+	} from './pendingClaims';
 	import type { FungibleTokenType, TokenApproval } from '$lib/types/assets';
 	import { algodClient, algodIndexer } from '$lib/utils/algod';
 	import { requireAccountInfo } from '$lib/stores/accounts';
@@ -325,13 +331,7 @@
 	let isBulkClaiming = false;
 	let bulkClaimProgress = 0;
 	let bulkClaimError: string | null = null;
-	let bulkClaimResults: Array<{
-		success: boolean;
-		tokenName: string;
-		wallet: string;
-		error?: string;
-		txId?: string;
-	}> = [];
+	let bulkClaimResults: BulkClaimResult[] = [];
 
 	// Batches that were sent but are not confirmed, with the wallet they were claimed for. Kept apart
 	// from the results of a run, because they outlive it.
@@ -399,6 +399,20 @@
 			}
 		});
 
+		const recordNotClaimed = (items: typeof arc200Approvals, error: string) => {
+			bulkClaimResults = [
+				...bulkClaimResults,
+				...items.map(({ token }) => ({
+					success: false,
+					tokenName: token.name,
+					wallet: claimAccount,
+					tokenId: token.id,
+					error
+				}))
+			];
+		};
+		const notPrepared = 'The claim could not be prepared.';
+
 		const totalApprovals = arc200Approvals.length;
 		let processedCount = 0;
 
@@ -429,7 +443,8 @@
 
 					const txn = await contract.arc200_transferFrom(from, to, BigInt(amount), true, false);
 
-					if (txn.success) {
+					// The library answers undefined when its balance or allowance lookup fails.
+					if (txn?.success) {
 						// Decode the transactions
 						const decodedTxns: algosdk.Transaction[] = txn.txns.map((txnData: string) =>
 							algosdk.decodeUnsignedTransaction(Buffer.from(txnData, 'base64'))
@@ -439,9 +454,16 @@
 							transactions: decodedTxns,
 							tokens: [{ token, approval }]
 						});
+					} else {
+						const reason = txn?.error instanceof Error ? txn.error.message : txn?.error;
+						recordNotClaimed(
+							[{ token, approval }],
+							typeof reason === 'string' && reason ? reason : notPrepared
+						);
 					}
 				} catch (error) {
 					console.error('Error creating transaction for', token.name, error);
+					recordNotClaimed([{ token, approval }], notPrepared);
 				}
 			}
 
@@ -500,8 +522,7 @@
 					const outcome = await sendAndConfirm(signedTxns, createSendDeps(algodClient));
 					const txId = outcome.txIds[0];
 
-					// A refusal by the node is not thrown: the catch below takes "rejected" in a message for
-					// the user's cancel, and the node's own text can contain it.
+					// A refusal by the node is not thrown, so the next batch is still sent.
 					if (outcome.status !== 'pending') {
 						bulkClaimResults = [
 							...bulkClaimResults,
@@ -509,6 +530,7 @@
 								success: outcome.status === 'confirmed',
 								tokenName: token.name,
 								wallet: claimAccount,
+								tokenId: token.id,
 								...(outcome.status === 'rejected' ? { error: outcome.error } : { txId })
 							}))
 						];
@@ -531,38 +553,24 @@
 					processedCount += batch.tokens.length;
 					bulkClaimProgress = (processedCount / totalApprovals) * 100;
 				} catch (error) {
-					// If user cancels or batch fails, mark all in batch as failed
-					batch.tokens.forEach(({ token }) => {
-						bulkClaimResults.push({
-							success: false,
-							tokenName: token.name,
-							wallet: claimAccount,
-							error: error instanceof Error ? error.message : 'Batch failed'
-						});
-					});
+					// A WalletConnect wallet refuses with a plain { code, message }, not an Error.
+					const reason =
+						typeof error === 'object' && error !== null && 'message' in error
+							? error.message
+							: error;
+					recordNotClaimed(
+						batch.tokens,
+						typeof reason === 'string' && reason ? reason : 'Batch failed'
+					);
 
-					// A signer error (disconnected wallet, watch-only account, sender mismatch, or a wallet
-					// that returned the wrong signatures) will not clear on the next batch, and each retry
-					// would prompt the user again: stop, and show the library's message.
-					if (
-						typeof error === 'object' &&
-						error !== null &&
-						'code' in error &&
-						typeof error.code === 'string' &&
-						error.code.startsWith('SIGNER_')
-					) {
-						bulkClaimError = error instanceof Error ? error.message : 'Batch failed';
-						break;
-					}
-
-					// If user cancelled, stop the entire process
-					if (error instanceof Error && error.message.includes('rejected')) {
-						console.log('User cancelled bulk claim process');
-						break;
-					}
-
-					processedCount += batch.tokens.length;
-					bulkClaimProgress = (processedCount / totalApprovals) * 100;
+					// What the node answers is not thrown, so this is a cancel or a problem with the wallet.
+					// Each wallet words a cancel its own way, and the next batch would prompt again: stop.
+					const next = transactionBatches.indexOf(batch) + 1;
+					recordNotClaimed(
+						transactionBatches.slice(next).flatMap(({ tokens }) => tokens),
+						'Not tried, because Claim All stopped.'
+					);
+					break;
 				}
 			}
 
@@ -577,9 +585,10 @@
 	}
 
 	function handleTokenClaimed(event: CustomEvent) {
-		const { success, pending, error } = event.detail;
+		const { tokenId, success, pending, error } = event.detail;
 
 		if (success) {
+			bulkClaimResults = bulkClaimResults.filter((result) => result.tokenId !== tokenId);
 			// Refresh the portfolio to update the claimable tokens list
 			refreshPortfolio();
 			refreshTokens();
@@ -647,6 +656,17 @@
 	{#if shownBulkClaims.length > 0}
 		<div class="mb-4">
 			<PendingClaimNotice claims={shownBulkClaims} on:settled={handleBulkClaimSettled} />
+		</div>
+	{/if}
+	{@const failureLines = failedClaimLines(bulkClaimResults, walletAddress)}
+	{#if !isBulkClaiming && failureLines.length > 0}
+		<div
+			role="alert"
+			class="mb-4 p-2 bg-danger-soft text-danger rounded-md text-xs space-y-1 [overflow-wrap:anywhere]"
+		>
+			{#each failureLines as line}
+				<p class="first:font-medium">{line}</p>
+			{/each}
 		</div>
 	{/if}
 	{#if claimableTokensSummary.length > 0}

@@ -1,4 +1,5 @@
-import { uniq } from 'lodash-es';
+import { groupBy, uniq } from 'lodash-es';
+import type { FungibleTokenType } from '$lib/types/assets';
 import {
 	trackPending,
 	type TrackedOutcome,
@@ -54,6 +55,28 @@ export function noticeLines(claims: PendingClaim[]): Array<{ text: string; txId?
 				text: `${names(claim)}Your claim did not go through. You can claim again.`,
 				txId: claim.txId
 			}))
+	];
+}
+
+/** What became of one approval in a Claim All run. A claim that is still pending has no result. */
+export type BulkClaimResult = {
+	success: boolean;
+	tokenName: string;
+	wallet: string;
+	tokenId: FungibleTokenType['id'];
+	error?: string;
+	txId?: string;
+};
+
+/** The notice of the claims that failed: a heading, and one line for each different reason. */
+export function failedClaimLines(results: BulkClaimResult[], wallet: string | undefined): string[] {
+	const failed = results.filter((result) => !result.success && result.wallet === wallet);
+	if (failed.length === 0) return [];
+	return [
+		`${failed.length} ${failed.length === 1 ? 'claim' : 'claims'} did not go through in the last Claim All.`,
+		...Object.entries(groupBy(failed, 'error')).map(
+			([reason, group]) => `${uniq(group.map(({ tokenName }) => tokenName)).join(', ')}: ${reason}`
+		)
 	];
 }
 
