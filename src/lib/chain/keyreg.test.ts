@@ -241,6 +241,21 @@ describe('buildWalletKeyregTxn', () => {
 		expect(txn.fee).toBe(2000000n);
 	});
 
+	it.each([
+		['a first round after the last', { firstRound: keys.lastRound + 1 }, /first round is after/],
+		[
+			'keys that start after the next valid round',
+			{ firstRound: params.lastValid + 2 },
+			/too far in the future/
+		],
+		['no key dilution', { keyDilution: 0 }, /must be above 0/]
+	])('refuses %s before anything is signed', (_, change, message) => {
+		expect(() => buildWalletKeyregTxn({ ...online, ...change })).toThrow(message);
+		expect(() =>
+			buildWalletKeyregTxn({ ...online, firstRound: params.lastValid + 1 })
+		).not.toThrow();
+	});
+
 	it('uses the flat minimum fee offline', () => {
 		const txn = buildWalletKeyregTxn({ params, sender: address, offline: true });
 		expect(txn.fee).toBe(1000n);

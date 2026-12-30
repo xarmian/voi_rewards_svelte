@@ -525,6 +525,18 @@ export function keyregFee(
 	return Math.max(fee ?? min, min);
 }
 
+// The node refuses these ranges before its pool sees them, in words sendAndConfirm can't take as
+// proof of a refusal, so the registration would stay locked as unconfirmed until it expires.
+function keyregRangeError(keys: OnlineKeyreg, lastValid: number | bigint): string | null {
+	if (keys.firstRound > keys.lastRound)
+		return 'The first round is after the last round, so nothing was sent. Check the rounds.';
+	if (keys.firstRound > Number(lastValid) + 1)
+		return 'These keys start too far in the future, so nothing was sent. Check the first round.';
+	if (keys.lastRound < 1 || keys.keyDilution < 1)
+		return 'The last round and the key dilution must be above 0, so nothing was sent.';
+	return null;
+}
+
 // Always a flat fee: algod's suggested params come back with flatFee false, which
 // makes algosdk treat `fee` as per-byte (TASK-67: 396000 online, 212000 offline).
 export function buildWalletKeyregTxn(input: WalletKeyregInput): algosdk.Transaction {
@@ -537,6 +549,8 @@ export function buildWalletKeyregTxn(input: WalletKeyregInput): algosdk.Transact
 			suggestedParams: { ...input.params, minFee, fee: minFee, flatFee: true }
 		});
 	}
+	const invalid = keyregRangeError(input, input.params.lastValid);
+	if (invalid) throw new Error(invalid);
 	return algosdk.makeKeyRegistrationTxnWithSuggestedParamsFromObject({
 		sender: input.sender,
 		voteKey: Buffer.from(input.votingKey, 'base64'),
