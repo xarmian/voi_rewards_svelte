@@ -15,7 +15,7 @@
 	import { algodClient, algodIndexer } from '$lib/utils/algod';
 	import { arc200 as Contract } from 'ulujs';
 	import { fade } from 'svelte/transition';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import type { Recipient } from '$lib/types/recipients';
 
 	export let recipient: Recipient;
@@ -92,6 +92,11 @@
 		return token.type === 'arc200';
 	}
 
+	let destroyed = false;
+	onDestroy(() => {
+		destroyed = true;
+	});
+
 	async function fetchRecipientInfo(address: string) {
 		recipient.lookupId = nextLookupId();
 		const ticket = recipient.lookupId;
@@ -117,8 +122,8 @@
 				};
 			}
 		});
-		// The row can be removed while its lookup runs, and then there is no recipient any more.
-		if (!recipient) return;
+		// The row can be removed while its lookup runs.
+		if (destroyed) return;
 		if (
 			!(
 				recipient.lookupId === ticket &&

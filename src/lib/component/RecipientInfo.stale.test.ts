@@ -21,6 +21,7 @@ function recipientLookup(file: string, loadRecipientInfo: ReturnType<typeof vi.f
 	const onError = vi.fn();
 	const context = createContext({
 		recipient,
+		destroyed: false,
 		recipients: [recipient],
 		selectedToken: { type: 'native' },
 		isNativeToken: () => true,

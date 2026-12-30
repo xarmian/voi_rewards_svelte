@@ -1264,7 +1264,7 @@
 	dismissable={!closeNeedsConfirm}
 	size="lg"
 	on:close={handleClose}
-	class="overflow-visible max-h-[calc(100vh-1rem)] sm:max-h-[calc(100vh-2rem)]"
+	class="send-dialog overflow-visible max-h-[calc(100vh-1rem)] sm:max-h-[calc(100vh-2rem)]"
 >
 	{#if closeNeedsConfirm}
 		<button
@@ -1307,12 +1307,12 @@
 				<div class="flex items-center gap-4">
 					<h3 class="text-xl font-bold text-gray-900 dark:text-white">Send</h3>
 					<div
-						class="relative flex-1 sm:flex-none"
+						class="relative flex-1 min-w-0 sm:flex-none"
 						use:clickOutside={() => (showTokenSelect = false)}
 					>
 						<button
 							type="button"
-							class="w-64 px-3 py-2 text-left bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+							class="w-64 max-sm:max-w-full px-3 py-2 text-left bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
 							disabled={isSending || showResults}
 							on:click={() => {
 								if (!isSending && !showResults) showTokenSelect = !showTokenSelect;
@@ -1337,7 +1337,7 @@
 						</button>
 						{#if showTokenSelect}
 							<div
-								class="absolute left-0 mt-1 w-64 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50 max-h-60 overflow-y-auto"
+								class="absolute left-0 mt-1 w-64 max-sm:max-w-full bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50 max-h-60 overflow-y-auto"
 							>
 								{#each availableTokens as token, i (tokenKeys[i])}
 									{@const iconId = isNativeToken(token) ? '0' : String(token.id ?? '')}
@@ -1444,12 +1444,15 @@
 
 		{#if !showResults}
 			<!-- Grid, not flex: in Chromium a fieldset that is a flex item lets its list grow past it instead of scrolling. -->
-			<div class="grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] flex-1 min-h-0">
+			<!-- On a phone the fieldset has no box of its own, so its toolbar and list are rows of this grid and the list can have a minimum height. -->
+			<div
+				class="grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(12.25rem,1fr)_auto] sm:grid-rows-[minmax(0,1fr)_auto] flex-1 min-h-0"
+			>
 				<fieldset
 					disabled={isSending}
 					aria-label="Recipients"
-					class="flex flex-col min-h-0 min-w-0 {isSending
-						? 'opacity-60 [&_input:disabled]:opacity-100'
+					class="flex max-sm:contents flex-col min-h-0 min-w-0 {isSending
+						? 'opacity-60 max-sm:[&>*]:opacity-60 [&_input:disabled]:opacity-100'
 						: ''}"
 				>
 					<div class="flex-none">
@@ -1704,7 +1707,8 @@
 					</div>
 				</fieldset>
 
-				<div class="flex-none pt-4 mt-auto">
+				<!-- The padding that the margin takes back stays below the buttons when the dialog scrolls. -->
+				<div class="flex-none pt-4 mt-auto max-sm:pb-4 max-sm:-mb-4">
 					{#if error}
 						<div
 							class="mb-4 p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 rounded-lg text-sm"
@@ -2014,6 +2018,13 @@
 	}
 	:global(.overflow-visible > div > div) {
 		overflow: visible !important;
+	}
+	/* On a phone the whole dialog scrolls when the screen is too short for the list's minimum height. */
+	@media (max-width: 639.98px) {
+		:global(.send-dialog > [role='document']) {
+			position: relative;
+			overflow-y: auto !important;
+		}
 	}
 	:global(.modal) {
 		width: 100%;
