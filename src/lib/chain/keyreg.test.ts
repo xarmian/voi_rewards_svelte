@@ -248,6 +248,11 @@ describe('buildWalletKeyregTxn', () => {
 			{ firstRound: params.lastValid + 2 },
 			/too far in the future/
 		],
+		[
+			'more rounds than the protocol allows',
+			{ firstRound: 1, lastRound: 16_777_217 },
+			/at most 16,777,215 rounds/
+		],
 		['no key dilution', { keyDilution: 0 }, /must be above 0/]
 	])('refuses %s before anything is signed', (_, change, message) => {
 		expect(() => buildWalletKeyregTxn({ ...online, ...change })).toThrow(message);

@@ -525,6 +525,9 @@ export function keyregFee(
 	return Math.max(fee ?? min, min);
 }
 
+// The protocol's MaxKeyregValidPeriod.
+const MAX_KEYREG_ROUNDS = 256 * 65536 - 1;
+
 // The node refuses these ranges before its pool sees them, in words sendAndConfirm can't take as
 // proof of a refusal, so the registration would stay locked as unconfirmed until it expires.
 function keyregRangeError(keys: OnlineKeyreg, lastValid: number | bigint): string | null {
@@ -532,6 +535,8 @@ function keyregRangeError(keys: OnlineKeyreg, lastValid: number | bigint): strin
 		return 'The first round is after the last round, so nothing was sent. Check the rounds.';
 	if (keys.firstRound > Number(lastValid) + 1)
 		return 'These keys start too far in the future, so nothing was sent. Check the first round.';
+	if (keys.lastRound - keys.firstRound > MAX_KEYREG_ROUNDS)
+		return `Keys can cover at most ${MAX_KEYREG_ROUNDS.toLocaleString('en-US')} rounds, so nothing was sent. Check the rounds.`;
 	if (keys.lastRound < 1 || keys.keyDilution < 1)
 		return 'The last round and the key dilution must be above 0, so nothing was sent.';
 	return null;
