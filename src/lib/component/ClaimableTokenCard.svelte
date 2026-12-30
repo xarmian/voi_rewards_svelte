@@ -216,7 +216,7 @@
 	{/if}
 
 	{#if claimError}
-		<div class="mt-2 text-red-500 text-xs">
+		<div class="mt-2 text-red-500 text-xs [overflow-wrap:anywhere]">
 			{claimError}
 		</div>
 	{/if}

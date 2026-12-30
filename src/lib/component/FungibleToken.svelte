@@ -575,7 +575,7 @@
 											{/if}
 										</div>
 										{#if claimingError && claimingApproval === approval.transactionId}
-											<div class="mt-2 text-red-500 text-xs">
+											<div class="mt-2 text-red-500 text-xs [overflow-wrap:anywhere]">
 												{claimingError}
 											</div>
 										{/if}
@@ -752,7 +752,7 @@
 											{/if}
 										</div>
 										{#if claimingError && claimingApproval === approval.transactionId}
-											<div class="mt-2 text-red-500 text-xs">
+											<div class="mt-2 text-red-500 text-xs [overflow-wrap:anywhere]">
 												{claimingError}
 											</div>
 										{/if}
