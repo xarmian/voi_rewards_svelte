@@ -11,6 +11,7 @@
 	import OptOutModal from './OptOutModal.svelte';
 	import TokenTransfersModal from './TokenTransfersModal.svelte';
 	import ManageApprovalsModal from './ManageApprovalsModal.svelte';
+	import PendingClaimNotice from './PendingClaimNotice.svelte';
 	import { getEnvoiNames } from '$lib/utils/envoi';
 	import { calculateUserPoolAmounts, calculateUserPoolShare } from '$lib/tokens/lpStats';
 	import { algodClient } from '$lib/utils/algod';
@@ -39,6 +40,15 @@
 	let claimingError: string | null = null;
 	let claimSuccess: boolean = false;
 	let claimTxId: string | null = null;
+	// A claim that was sent but is not confirmed, with the wallet and token it belongs to.
+	let pendingClaim: {
+		walletId: string;
+		tokenId: string;
+		approvalId: string;
+		txId: string;
+	} | null = null;
+	$: shownPendingClaim =
+		pendingClaim?.walletId === walletId && pendingClaim?.tokenId === token.id ? pendingClaim : null;
 
 	function onImageError(event: Event) {
 		const img = event.target as HTMLImageElement;
@@ -214,7 +224,9 @@
 			claimingError = null;
 			claimSuccess = false;
 			claimTxId = null;
+			pendingClaim = null;
 
+			const tokenId = token.id;
 			const appId = Number(token.id);
 			const from = approval.owner;
 			const to = walletId;
@@ -236,8 +248,21 @@
 				}
 			);
 
-			if (!result.success) {
+			if (result.status === 'not-sent' || result.status === 'rejected') {
 				throw new Error(result.error || 'Transfer failed');
+			}
+
+			if (result.status === 'pending') {
+				pendingClaim = {
+					walletId: target,
+					tokenId,
+					approvalId: approval.transactionId,
+					txId: result.txId
+				};
+				claimingApproval = null;
+				// It may have landed, so the parent refreshes as after a success.
+				dispatch('tokenSent');
+				return;
 			}
 
 			// Handle success
@@ -256,9 +281,12 @@
 			console.error('Error claiming tokens:', error);
 			claimingError = (error as { message?: string }).message || 'Failed to claim tokens';
 		} finally {
-			setTimeout(() => {
-				claimingApproval = null;
-			}, 3000); // Keep status visible briefly before resetting
+			// Already reset for a pending claim: a late timer would end the next claim's spinner.
+			if (claimingApproval !== null) {
+				setTimeout(() => {
+					claimingApproval = null;
+				}, 3000); // Keep status visible briefly before resetting
+			}
 		}
 	}
 
@@ -545,6 +573,11 @@
 												{claimingError}
 											</div>
 										{/if}
+										{#if shownPendingClaim?.approvalId === approval.transactionId}
+											<div class="mt-2">
+												<PendingClaimNotice transactions={[{ txId: shownPendingClaim.txId }]} />
+											</div>
+										{/if}
 										{#if claimSuccess && claimingApproval === approval.transactionId && claimTxId}
 											<div class="mt-2 text-green-500 text-xs">
 												Transaction successful!
@@ -715,6 +748,11 @@
 										{#if claimingError && claimingApproval === approval.transactionId}
 											<div class="mt-2 text-red-500 text-xs">
 												{claimingError}
+											</div>
+										{/if}
+										{#if shownPendingClaim?.approvalId === approval.transactionId}
+											<div class="mt-2">
+												<PendingClaimNotice transactions={[{ txId: shownPendingClaim.txId }]} />
 											</div>
 										{/if}
 										{#if claimSuccess && claimingApproval === approval.transactionId && claimTxId}

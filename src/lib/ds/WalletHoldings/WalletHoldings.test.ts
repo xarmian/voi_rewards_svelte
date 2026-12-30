@@ -170,9 +170,14 @@ it('controller retains the full claim population and transaction-building body',
 	);
 	const body = (text: string) => text.match(/async function bulkClaimAllTokens\([^]*?\n\t\}/)![0];
 	const marker = 'const claimAccount = signer.address;';
-	expect(body(source).slice(body(source).indexOf(marker))).toBe(
-		body(original).slice(body(original).indexOf(marker))
-	);
+	// All but the submission itself, which reports an unknown outcome apart from a failure.
+	const submission = /\/\/ Submit the signed transactions\n[^]*?(?=\n\t{5}processedCount \+= )/;
+	const kept = (text: string) => {
+		const fromMarker = body(text).slice(body(text).indexOf(marker));
+		expect(fromMarker).toMatch(submission);
+		return fromMarker.replace(submission, '');
+	};
+	expect(kept(source)).toBe(kept(original));
 });
 it('native signing controls require page membership while history remains visible', () => {
 	const source = controller();

@@ -9,6 +9,7 @@
 	import { arc200TransferFrom } from '$lib/utils/arc200';
 	import { signTransactions, connectedWallets, capturePageSigner } from '$lib/chain/wallet.svelte';
 	import algosdk from 'algosdk';
+	import PendingClaimNotice from './PendingClaimNotice.svelte';
 
 	const dispatch = createEventDispatcher();
 
@@ -21,6 +22,8 @@
 	let isClaiming = false;
 	let claimError: string | null = null;
 	let claimSuccess = false;
+	// Claims that were sent but are not confirmed.
+	let pendingTxIds: string[] = [];
 
 	function formatNumber(value: number | undefined, decimals: number = 6): string {
 		if (value === undefined || !isFinite(value)) return '0';
@@ -53,6 +56,7 @@
 		isClaiming = true;
 		claimError = null;
 		claimSuccess = false;
+		pendingTxIds = [];
 
 		try {
 			// The account the user confirmed, taken before any await and kept for every approval.
@@ -86,19 +90,26 @@
 						}
 					);
 
-					if (!result.success) {
+					if (result.status === 'not-sent' || result.status === 'rejected') {
 						throw new Error(result.error || 'Transfer failed');
 					}
+					if (result.status === 'pending') pendingTxIds = [...pendingTxIds, result.txId];
 				}
 
-				claimSuccess = true;
-				dispatch('tokenClaimed', { tokenId: token.id, success: true });
+				const pending = pendingTxIds.length > 0;
+				claimSuccess = !pending;
+				dispatch('tokenClaimed', { tokenId: token.id, success: !pending, pending });
 			} else {
 				throw new Error('VSA token claiming not yet implemented');
 			}
 		} catch (error) {
 			claimError = error instanceof Error ? error.message : 'Unknown error';
-			dispatch('tokenClaimed', { tokenId: token.id, success: false, error: claimError });
+			dispatch('tokenClaimed', {
+				tokenId: token.id,
+				success: false,
+				pending: pendingTxIds.length > 0,
+				error: claimError
+			});
 		} finally {
 			isClaiming = false;
 		}
@@ -173,6 +184,12 @@
 				{/if}
 			</button>{/if}
 	</div>
+
+	{#if pendingTxIds.length > 0}
+		<div class="mt-2">
+			<PendingClaimNotice transactions={pendingTxIds.map((txId) => ({ txId }))} />
+		</div>
+	{/if}
 
 	{#if claimError}
 		<div class="mt-2 text-red-500 text-xs">

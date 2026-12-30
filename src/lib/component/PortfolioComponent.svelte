@@ -19,6 +19,7 @@
 	import type { NFTToken } from '$lib/types/assets';
 	import FungibleToken from './FungibleToken.svelte';
 	import ClaimableTokenCard from './ClaimableTokenCard.svelte';
+	import PendingClaimNotice from './PendingClaimNotice.svelte';
 	import type { FungibleTokenType, TokenApproval } from '$lib/types/assets';
 	import { algodClient, algodIndexer } from '$lib/utils/algod';
 	import { requireAccountInfo } from '$lib/stores/accounts';
@@ -27,6 +28,8 @@
 	import type { TransactionSigner } from '$lib/chain/wallet.svelte';
 	import { browser } from '$app/environment';
 	import { BRIDGE_ENABLED, hasPendingBridge } from '$lib/chain/bridgeAvailability';
+	import { sendAndConfirm } from '$lib/chain/sendAndConfirm';
+	import { createSendDeps } from '$lib/chain/trackingDeps';
 	import algosdk from 'algosdk';
 	export let parentWalletAddress: string | null = null;
 	export let walletAddress: string | undefined = undefined;
@@ -322,11 +325,25 @@
 	let bulkClaimProgress = 0;
 	let bulkClaimError: string | null = null;
 	let bulkClaimResults: Array<{
-		success: boolean;
+		/** null: sent but not confirmed, so it may still land. */
+		success: boolean | null;
 		tokenName: string;
 		wallet: string;
 		error?: string;
+		txId?: string;
 	}> = [];
+
+	$: unconfirmedBulkClaims = listUnconfirmed(bulkClaimResults, walletAddress);
+
+	// One entry per batch: its transactions land together or not at all, so one link covers it.
+	function listUnconfirmed(results: typeof bulkClaimResults, wallet: string | undefined) {
+		const batches = new Map<string, string[]>();
+		for (const { success, txId, tokenName, wallet: claimant } of results) {
+			if (success !== null || !txId || claimant !== wallet) continue;
+			batches.set(txId, [...(batches.get(txId) ?? []), tokenName]);
+		}
+		return [...batches].map(([txId, tokens]) => ({ txId, tokens }));
+	}
 
 	async function bulkClaimAllTokens() {
 		if (isBulkClaiming || !walletAddress) return;
@@ -473,19 +490,20 @@
 					}
 
 					// Submit the signed transactions
-					const response = await algodClient.sendRawTransaction(signedTxns).do();
+					const outcome = await sendAndConfirm(signedTxns, createSendDeps(algodClient));
+					if (outcome.status === 'rejected') throw new Error(outcome.error);
 
-					// Wait for confirmation
-					await algosdk.waitForConfirmation(algodClient, response.txid, 4);
-
-					// Mark all in this batch as successful
-					batch.tokens.forEach(({ token }) => {
-						bulkClaimResults.push({
-							success: true,
+					// Mark all in this batch as successful, or as not confirmed yet
+					const pending = outcome.status === 'pending';
+					bulkClaimResults = [
+						...bulkClaimResults,
+						...batch.tokens.map(({ token }) => ({
+							success: pending ? null : true,
 							tokenName: token.name,
-							wallet: claimAccount
-						});
-					});
+							wallet: claimAccount,
+							txId: outcome.txIds[0]
+						}))
+					];
 
 					processedCount += batch.tokens.length;
 					bulkClaimProgress = (processedCount / totalApprovals) * 100;
@@ -536,13 +554,14 @@
 	}
 
 	function handleTokenClaimed(event: CustomEvent) {
-		const { success, error } = event.detail;
+		const { success, pending, error } = event.detail;
 
 		if (success) {
 			// Refresh the portfolio to update the claimable tokens list
 			refreshPortfolio();
 			refreshTokens();
-		} else {
+		} else if (!pending || error) {
+			// No refresh for a claim that is only unconfirmed: it could remove the card and its notice.
 			console.error('Token claim failed:', error);
 		}
 	}
@@ -602,6 +621,9 @@
 
 {#snippet claims()}
 	{#if bulkClaimError}<p role="alert" class="break-all text-danger">{bulkClaimError}</p>{/if}
+	{#if unconfirmedBulkClaims.length > 0}
+		<div class="mb-4"><PendingClaimNotice transactions={unconfirmedBulkClaims} /></div>
+	{/if}
 	{#if claimableTokensSummary.length > 0}
 		<div class="min-w-0 space-y-4 rounded-ds-sm border border-line bg-surface-2 p-3">
 			<div class="flex flex-wrap items-center justify-between gap-2">

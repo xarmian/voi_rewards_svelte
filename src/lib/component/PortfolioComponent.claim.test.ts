@@ -1,8 +1,23 @@
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import algosdk from 'algosdk';
+import { readable } from 'svelte/store';
 import ts from 'typescript';
+import { sendAndConfirm } from '$lib/chain/sendAndConfirm';
 import { signerMatchesAccount, wrongSignerMessage } from '$lib/chain/signerGate';
 import { expect, test, vi } from 'vitest';
+import { renderWithState, signingHarness } from './pageSigningHarness';
+// Loaded here, outside the time limit of the test that renders it.
+import './PortfolioComponent.svelte';
+
+vi.mock('$lib/chain/wallet.svelte', () => ({
+	connectedWallets: readable([{ address: 'Y', app: 'pera', walletId: 'pera' }]),
+	signTransactions: vi.fn(),
+	capturePageSigner: vi.fn()
+}));
+vi.mock('$lib/utils/algod', () => ({ algodClient: {}, algodIndexer: {} }));
+vi.mock('$lib/mimir', () => ({ mimirClient: {} }));
+vi.mock('$lib/supabase', () => ({ supabasePublicClient: {} }));
 
 const source = readFileSync(new URL('./PortfolioComponent.svelte', import.meta.url), 'utf8');
 
@@ -181,4 +196,84 @@ test('every send and opt-out mount receives the displayed account', () => {
 	expect(source.match(/<svelte:component\s+this=\{SendTokenModal\}[^]*?\/>/)?.[0]).toMatch(
 		/accountAddress=\{walletAddress\}/
 	);
+});
+
+test('a batch whose answer was lost is reported as not confirmed yet, and the next one is sent', async () => {
+	const h = signingHarness('PortfolioComponent', 'bulkClaimAllTokens', 'Y');
+	const account = algosdk.generateAccount();
+	// Nine transactions for each claim, so the two claims do not fit in one group.
+	let amount = 0;
+	const claimTxns = () =>
+		Array.from({ length: 9 }, () => {
+			const txn = algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+				sender: account.addr,
+				receiver: account.addr,
+				amount: ++amount,
+				suggestedParams: {
+					fee: 1000,
+					minFee: 1000,
+					flatFee: true,
+					firstValid: 1,
+					lastValid: 95,
+					genesisID: 'voimain-v1.0',
+					genesisHash: new Uint8Array(32)
+				}
+			});
+			return Buffer.from(algosdk.encodeUnsignedTransaction(txn)).toString('base64');
+		});
+	const send = vi
+		.fn()
+		.mockRejectedValueOnce(new TypeError('fetch failed'))
+		.mockResolvedValueOnce({});
+	const signed: string[] = [];
+	Object.assign(h.context, {
+		algosdk,
+		sendAndConfirm,
+		createSendDeps: () => ({
+			send,
+			waitForConfirmation: async () => ({ 'confirmed-round': 11 })
+		}),
+		algodClient: { sendRawTransaction: (group: unknown) => ({ do: () => send(group) }) },
+		signTransactions: async ([group]: algosdk.Transaction[][]) => {
+			signed.push(group[0].txID());
+			return group.map((txn) => txn.signTxn(account.sk));
+		},
+		loadClaimBuilder: async () => ({
+			arc200: class {
+				async arc200_transferFrom() {
+					return { success: true, txns: claimTxns() };
+				}
+			}
+		}),
+		claimableTokensSummary: ['First', 'Second'].map((name, index) => ({
+			token: { type: 'arc200', id: String(index + 1), name },
+			approvals: [{ owner: 'OWNER', amount: '1' }]
+		})),
+		refreshPortfolio: vi.fn(),
+		refreshTokens: vi.fn()
+	});
+	await h.run();
+	expect(send).toHaveBeenCalledTimes(2);
+	expect(h.context.bulkClaimResults).toEqual([
+		{ success: null, tokenName: 'First', wallet: 'Y', txId: signed[0] },
+		{ success: true, tokenName: 'Second', wallet: 'Y', txId: signed[1] }
+	]);
+	expect(h.context.bulkClaimProgress).toBe(100);
+	expect(h.context.bulkClaimError).toBeNull();
+
+	// After the run, with nothing left in the claimable list.
+	const { bulkClaimResults, bulkClaimError, isBulkClaiming } = h.context;
+	const body = await renderWithState(
+		'PortfolioComponent',
+		{ bulkClaimResults, bulkClaimError, isBulkClaiming },
+		{ walletAddress: 'Y' }
+	);
+	expect(body).toContain(
+		'Your claim was sent but is not confirmed yet. Check the transaction before you claim again.'
+	);
+	expect(body.match(/voiager\.xyz\/transaction\/\w+/g)).toEqual([
+		`voiager.xyz/transaction/${signed[0]}`
+	]);
+	expect(body).toContain('First:');
+	expect(body).not.toContain('Second');
 });
