@@ -669,14 +669,15 @@ test.each([
 });
 
 test.each([
-	['2', [A, B, B], ['0.66666666', '1.33333332']],
-	['1', [A, B, C], ['0.33333333', '0.33333333', '0.33333333']]
+	['2', 8, [A, B, B], ['0.66666666', '1.33333333']],
+	['1', 8, [A, B, C], ['0.33333333', '0.33333333', '0.33333333']],
+	['10', 0, [A, A, A, B, B, B, C], ['4', '4', '1']]
 ])(
-	'total NFT pool %s floors each NFT share before multiplying holder counts',
-	async (amountValue, owners, expected) => {
+	'total NFT pool %s at %i decimals rounds each holder down once',
+	async (amountValue, decimals, owners, expected) => {
 		const modal = await openCollection(owners);
 		await modal.act(
-			`amountType = 'total-pool'; amountValue = '${amountValue}'; handleNFTCollectionImport()`
+			`decimals = ${decimals}; amountType = 'total-pool'; amountValue = '${amountValue}'; handleNFTCollectionImport()`
 		);
 		const amounts = modal.imports[0].map((r) => r.amount);
 		expect(amounts).toEqual(expected);

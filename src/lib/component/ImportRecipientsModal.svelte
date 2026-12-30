@@ -739,16 +739,12 @@
 
 			// Calculate total NFTs for total-pool distribution if needed
 			let totalNFTCount = 0;
-			let amountPerNFT = 0n;
+			let poolUnits = 0n;
 
 			if (amountType === 'total-pool') {
 				// Count total NFTs (excluding burned and zero address)
 				totalNFTCount = Array.from(holdersMap.values()).reduce((sum, count) => sum + count, 0);
-
-				// Calculate amount per NFT
-				if (totalNFTCount > 0) {
-					amountPerNFT = decimalToBaseUnits(amountValue, decimals) / BigInt(totalNFTCount);
-				}
+				poolUnits = decimalToBaseUnits(amountValue, decimals);
 			}
 
 			// Create recipients array directly instead of using parsedData
@@ -763,7 +759,11 @@
 					} else if (amountType === 'per-nft') {
 						amount = multiplyDecimal(amountValue, count, fractionDigits(amountValue)) ?? '';
 					} else if (amountType === 'total-pool') {
-						amount = baseUnitsToDecimal(amountPerNFT * BigInt(count), decimals);
+						// Round once per holder: a share rounded per NFT loses more with few decimals.
+						amount = baseUnitsToDecimal(
+							(poolUnits * BigInt(count)) / BigInt(totalNFTCount),
+							decimals
+						);
 					}
 				}
 
