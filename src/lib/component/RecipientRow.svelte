@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { decimalToBaseUnits } from '$lib/chain/baseUnits';
+	import { baseUnitsToDecimal, roundDownIfCut } from '$lib/chain/sendAmounts';
 	import { requireAccountInfo } from '$lib/stores/accounts';
 	import {
 		loadRecipientInfo,
@@ -173,6 +174,14 @@
 		const newAmount = enforceDecimals(input.value, selectedToken.decimals);
 		recipient.amount = newAmount;
 		onAmountChange(index, newAmount);
+	}
+
+	$: roundedAmount = roundDownIfCut(recipient.amount, decimals);
+
+	function useRoundedAmount() {
+		if (roundedAmount === null) return;
+		recipient.amount = roundedAmount;
+		onAmountChange(index, roundedAmount);
 	}
 
 	function handleNoteChange(e: Event) {
@@ -400,6 +409,8 @@
 							step={`${1 / Math.pow(10, selectedToken.decimals)}`}
 							placeholder={`${selectedToken.symbol}`}
 							on:input={handleAmountChange}
+							aria-invalid={roundedAmount === null ? undefined : true}
+							aria-describedby={roundedAmount === null ? undefined : `amount-decimals-${index}`}
 						/>
 						{#if isBelowMax(recipient.amount, maxAmount, decimals)}
 							<button
@@ -496,6 +507,29 @@
 						{/if}
 					</div>
 				</div>
+				{#if roundedAmount !== null}
+					<div
+						id="amount-decimals-{index}"
+						class="mt-1 text-xs text-amber-700 dark:text-amber-400 [overflow-wrap:anywhere]"
+					>
+						{#if decimals === 0}
+							{selectedToken.symbol} only comes in whole amounts.
+						{:else}
+							{selectedToken.symbol} has {decimals} decimal {decimals === 1 ? 'place' : 'places'}.
+						{/if}
+						{#if roundedAmount === '0'}
+							Enter at least {baseUnitsToDecimal(1n, decimals)}.
+						{:else}
+							<button
+								type="button"
+								class="block text-left font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 underline hover:no-underline"
+								on:click={useRoundedAmount}
+							>
+								Use {roundedAmount}
+							</button>
+						{/if}
+					</div>
+				{/if}
 			</div>
 		</div>
 	</div>

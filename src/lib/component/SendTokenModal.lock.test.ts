@@ -3,21 +3,27 @@ import { createContext, runInContext } from 'node:vm';
 import ts from 'typescript';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
+import algosdk from 'algosdk';
 import { expect, test, vi } from 'vitest';
+import type { FungibleTokenType } from '$lib/types/assets';
 import type { Recipient } from '$lib/types/recipients';
 // Loads the component's imports before the test starts, so they don't count against its timeout.
 import './SendTokenModal.svelte';
 
 const params = vi.hoisted(() => ({ get: vi.fn() }));
+const wallet = vi.hoisted(() => ({
+	sign: vi.fn(),
+	account: vi.fn((): Promise<unknown> => new Promise(() => {}))
+}));
 const PAGE = vi.hoisted(() => 'A'.repeat(52) + 'Y5HFKQ');
 vi.mock('$lib/utils/algod', () => ({
 	algodClient: { getTransactionParams: () => ({ do: params.get }) },
 	algodIndexer: {}
 }));
-vi.mock('$lib/stores/accounts', () => ({ requireAccountInfo: () => new Promise(() => {}) }));
+vi.mock('$lib/stores/accounts', () => ({ requireAccountInfo: wallet.account }));
 vi.mock('$lib/chain/wallet.svelte', async () => ({
 	connectedWallets: (await import('svelte/store')).writable([{ address: PAGE, app: 'pera' }]),
-	signTransactions: vi.fn(),
+	signTransactions: wallet.sign,
 	capturePageSigner: (address: string) => ({ address, walletId: 'pera' })
 }));
 
@@ -26,8 +32,15 @@ type FormState = {
 	isSending: boolean;
 	txState: string;
 	error: string | null;
+	selectedToken?: FungibleTokenType;
 };
-type Form = { handleSend: () => Promise<void>; state: () => FormState };
+type Form = {
+	handleSend: () => Promise<void>;
+	handlePasteModalConfirm: (rows: Recipient[]) => Promise<void>;
+	handleTokenChange: (token: FungibleTokenType) => void;
+	roundAllDown: () => void;
+	state: () => FormState;
+};
 
 // Vitest has no DOM here, so the real component is compiled for the server. Its own handleSend and
 // state are handed out, and each state is drawn by its real template.
@@ -35,8 +48,11 @@ async function loadModal() {
 	const source = readFileSync(new URL('./SendTokenModal.svelte', import.meta.url), 'utf8');
 	const seeded = source.replace(
 		'</script>',
-		`	({ recipients, isSending, txState, error } = testSeed);
-			testForm = { handleSend, state: () => ({ recipients, isSending, txState, error }) };
+		`	({ recipients, isSending, txState, error, selectedToken = selectedToken } = testSeed);
+			testForm = {
+				handleSend, handlePasteModalConfirm, handleTokenChange, roundAllDown,
+				state: () => ({ recipients, isSending, txState, error, selectedToken })
+			};
 		</script>`
 	);
 	const code = compile(seeded, { generate: 'server', filename: 'SendTokenModal.svelte' }).js.code;
@@ -128,4 +144,102 @@ test('locks the recipients while a send is in progress and unlocks them after it
 	const { html } = draw(failed);
 	expect(locks(html)).toEqual(unlocked);
 	expect(html.match(amount)?.[0]).toContain('value="1.25"');
+});
+
+const token = (id: string, decimals: number) =>
+	({ type: 'vsa', id, symbol: 'ABC', name: 'ABC', decimals, balance: 1e12 }) as FungibleTokenType;
+const ABC = token('7', 2);
+const row = (amount: string): Recipient => ({
+	address: PAGE,
+	amount,
+	note: '',
+	info: { balance: 1e6, hasOptedIn: true },
+	isLoading: false,
+	isValid: true
+});
+const idleForm = (recipients: Recipient[], selectedToken: FungibleTokenType): FormState => ({
+	recipients,
+	isSending: false,
+	txState: 'idle',
+	error: null,
+	selectedToken
+});
+const amounts = (html: string) =>
+	[...html.matchAll(new RegExp(amount, 'g'))].map(([input]) => input.match(/value="([^"]*)"/)?.[1]);
+
+function acceptPayments() {
+	wallet.sign.mockReset().mockResolvedValue(null);
+	wallet.account.mockResolvedValue({
+		amount: 1000000n,
+		minBalance: 100000n,
+		pendingRewards: 0n,
+		round: 1n,
+		status: 'Offline',
+		assets: [
+			{ assetId: 7n, amount: 0n },
+			{ assetId: 8n, amount: 0n }
+		]
+	});
+	params.get.mockResolvedValue({
+		fee: 1000,
+		minFee: 1000,
+		flatFee: true,
+		firstValid: 1,
+		lastValid: 1000,
+		genesisHash: new Uint8Array(32),
+		genesisID: 'test'
+	});
+}
+
+test('two groups with the same payments never reach the wallet', async () => {
+	acceptPayments();
+	const group = Array.from({ length: 16 }, (_, i) => String(i + 1));
+	const draw = await loadModal();
+	const { form } = draw(idleForm([...group, ...group].map(row), ABC));
+	await form.handleSend();
+	expect(wallet.sign).not.toHaveBeenCalled();
+	expect(draw(form.state()).html).toContain(
+		'Some payments are exact copies of each other, so the network would only accept one of them. Combine them, or give each a different note.'
+	);
+});
+
+test('imported amounts with too many decimals are only sent once they are rounded down', async () => {
+	acceptPayments();
+	const draw = await loadModal();
+	const { form } = draw(idleForm([{ ...row(''), address: null }], ABC));
+	const other = algosdk.generateAccount().addr.toString();
+	await form.handlePasteModalConfirm([row('1.239'), { ...row('1.239'), address: other }]);
+
+	const marked = draw(form.state());
+	expect(isDisabled(marked.html, button('Send'))).toBe(true);
+	expect(amounts(marked.html)).toEqual(['1.239', '1.239']);
+	expect(marked.html).toContain('2 amounts have more decimal places than ABC allows.');
+	await marked.form.handleSend();
+	expect(wallet.sign).not.toHaveBeenCalled();
+	expect(isDisabled(marked.html, button('Round all down'))).toBe(false);
+	marked.form.roundAllDown();
+
+	const rounded = draw(marked.form.state());
+	expect(amounts(rounded.html)).toEqual(['1.23', '1.23']);
+	expect(isDisabled(rounded.html, button('Send'))).toBe(false);
+	await rounded.form.handleSend();
+	const [[transactions]] = wallet.sign.mock.calls[0] as [algosdk.Transaction[][]];
+	expect(transactions.map((txn) => txn.assetTransfer?.amount)).toEqual([123n, 123n]);
+});
+
+test('a token with fewer decimals marks the amounts that no longer fit', async () => {
+	acceptPayments();
+	const draw = await loadModal();
+	const before = draw(idleForm([row('1.239')], token('8', 6)));
+	expect(before.html).not.toContain('decimal place');
+	expect(isDisabled(before.html, button('Send'))).toBe(false);
+
+	before.form.handleTokenChange(ABC);
+	await vi.waitFor(() => expect(before.form.state().recipients[0].isValid).toBe(true));
+	const { html } = draw(before.form.state());
+	expect(amounts(html)).toEqual(['1.239']);
+	expect(html).toContain('ABC has 2 decimal places.');
+	expect(isDisabled(html, button('Use 1.23'))).toBe(false);
+	expect(html).toContain('1 amount has more decimal places than ABC allows.');
+	expect(isDisabled(html, button('Send'))).toBe(true);
 });

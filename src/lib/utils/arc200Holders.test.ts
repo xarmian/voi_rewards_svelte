@@ -40,7 +40,7 @@ describe('ARC-200 holder filtering matches the algosdk 2 baseline', () => {
 		'preserves recipients with exact proportional amounts for %s at minimum %s',
 		(distribution, minimum) => {
 			const holders = filterHolders(balances, contractId, Number(minimum));
-			const recipients = buildHolderRecipients(holders, distribution, baseline.amountValue);
+			const recipients = buildHolderRecipients(holders, distribution, baseline.amountValue, 8);
 			const expected = baseline.recipients[distribution][minimum as '0' | '1.5'];
 			// Preserve the historical fixture, but replace its float-based proportional amounts.
 			const proportionalAmounts =
@@ -106,15 +106,24 @@ describe('ARC-200 proportional holder amounts', () => {
 			balance,
 			decimals: 6
 		}));
-		const amounts = buildHolderRecipients(holders, 'proportional', pool).map((row) => row.amount);
+		const amounts = buildHolderRecipients(holders, 'proportional', pool, 8).map(
+			(row) => row.amount
+		);
 		expect.soft(amounts).toEqual(expected);
 		expect(sumBaseUnits(amounts, 8)).toBeLessThanOrEqual(decimalToBaseUnits(pool, 8));
 	});
 
 	it.each(['', 'invalid', '1e3', '-1'])('leaves amounts blank for invalid pool %j', (pool) => {
 		const holders = [{ accountId: 'holder', balance: '1', decimals: 6 }];
-		expect(buildHolderRecipients(holders, 'proportional', pool).map((row) => row.amount)).toEqual([
-			''
-		]);
+		expect(
+			buildHolderRecipients(holders, 'proportional', pool, 8).map((row) => row.amount)
+		).toEqual(['']);
+	});
+
+	it('gives a token with 6 decimals no more than 6', () => {
+		const holders = ['1', '2'].map((balance) => ({ accountId: balance, balance, decimals: 8 }));
+		expect(buildHolderRecipients(holders, 'proportional', '1', 6).map((row) => row.amount)).toEqual(
+			['0.333333', '0.666666']
+		);
 	});
 });

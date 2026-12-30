@@ -38,11 +38,13 @@ export function filterHolders<T extends HolderBalance>(
 
 export type HolderDistributionType = 'equal' | 'proportional' | 'per-holder';
 
-// Who is paid and how much, from the holders that passed filterHolders.
+// Who is paid and how much, from the holders that passed filterHolders. `decimals` are those of the
+// token that is sent, not of the token that is held.
 export function buildHolderRecipients(
 	validHolders: HolderBalance[],
 	distributionType: HolderDistributionType,
-	amountValue: string
+	amountValue: string,
+	decimals: number
 ): Recipient[] {
 	let totalBalance = 0n;
 	let poolUnits = 0n;
@@ -50,7 +52,7 @@ export function buildHolderRecipients(
 	if (distributionType === 'proportional') {
 		totalBalance = validHolders.reduce((sum, holder) => sum + BigInt(holder.balance ?? '0'), 0n);
 		try {
-			poolUnits = decimalToBaseUnits(amountValue, 8);
+			poolUnits = decimalToBaseUnits(amountValue, decimals);
 		} catch {
 			// Leave amounts blank when the pool is not a valid decimal.
 		}
@@ -66,7 +68,7 @@ export function buildHolderRecipients(
 				amount = String(amountValue);
 			} else if (distributionType === 'proportional' && totalBalance > 0n) {
 				const share = (poolUnits * BigInt(holder.balance ?? '0')) / totalBalance;
-				amount = share === 0n ? '' : baseUnitsToDecimal(share, 8);
+				amount = share === 0n ? '' : baseUnitsToDecimal(share, decimals);
 			}
 		} else {
 			// Equal distribution (amount will be calculated by the recipient table)

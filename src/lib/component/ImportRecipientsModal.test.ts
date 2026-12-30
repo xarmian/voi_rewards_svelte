@@ -95,7 +95,7 @@ async function openModal() {
 	const scope = globalThis as unknown as { confirmImport: (rows: Row[]) => void };
 	scope.confirmImport = (rows) =>
 		imports.push(rows.map(({ address, amount, note }) => ({ address, amount, note })));
-	instance.run('onConfirm = globalThis.confirmImport');
+	instance.run('onConfirm = globalThis.confirmImport; decimals = 8');
 	update();
 
 	const get = <T>(expression: string) => instance.run(expression) as T;

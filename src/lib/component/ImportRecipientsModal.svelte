@@ -1,5 +1,10 @@
 <script lang="ts">
-	import { isDecimalAmount, multiplyDecimal, baseUnitsToDecimal } from '$lib/chain/sendAmounts';
+	import {
+		baseUnitsToDecimal,
+		fractionDigits,
+		isDecimalAmount,
+		multiplyDecimal
+	} from '$lib/chain/sendAmounts';
 	import { decimalToBaseUnits } from '$lib/chain/baseUnits';
 	import { Modal, Button, Select, Input, Label } from 'flowbite-svelte';
 	import type { Recipient } from '$lib/types/recipients';
@@ -24,6 +29,8 @@
 	} from '$lib/utils/recipientImport';
 
 	export let open = false;
+	/** Decimals of the token that is sent. */
+	export let decimals: number;
 	export let onClose = () => {};
 	export let onConfirm: (recipients: Recipient[]) => void = () => {};
 
@@ -691,15 +698,11 @@
 				throw new Error('No valid holders found for this token');
 			}
 
-			onConfirm(buildHolderRecipients(validHolders, arc200DistributionType, amountValue));
+			onConfirm(buildHolderRecipients(validHolders, arc200DistributionType, amountValue, decimals));
 			handleClose();
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Failed to import token holders';
 		}
-	}
-
-	function fractionDigits(value: string): number {
-		return value.trim().split('.')[1]?.length ?? 0;
 	}
 
 	function handleNFTCollectionImport() {
@@ -744,7 +747,7 @@
 
 				// Calculate amount per NFT
 				if (totalNFTCount > 0) {
-					amountPerNFT = decimalToBaseUnits(amountValue, 8) / BigInt(totalNFTCount);
+					amountPerNFT = decimalToBaseUnits(amountValue, decimals) / BigInt(totalNFTCount);
 				}
 			}
 
@@ -760,7 +763,7 @@
 					} else if (amountType === 'per-nft') {
 						amount = multiplyDecimal(amountValue, count, fractionDigits(amountValue)) ?? '';
 					} else if (amountType === 'total-pool') {
-						amount = baseUnitsToDecimal(amountPerNFT * BigInt(count), 8);
+						amount = baseUnitsToDecimal(amountPerNFT * BigInt(count), decimals);
 					}
 				}
 
