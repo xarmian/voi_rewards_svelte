@@ -82,7 +82,6 @@
 			}
 			// Only handle ARC-200 tokens for now
 			if (token.type === 'arc200') {
-				let anyConfirmed = false;
 				// Claim all approvals for this token
 				for (const approval of approvals) {
 					const appId = Number(token.id);
@@ -115,13 +114,14 @@
 						const { txId, lastValid } = result;
 						pendingClaims = [...pendingClaims, { approvalIds, txId, lastValid }];
 					} else {
-						anyConfirmed = true;
+						// Also when a later one fails: the claimed approval must leave the list.
+						refreshDue = true;
 					}
 				}
 
 				const pending = pendingClaims.some(isUnsettled);
 				claimSuccess = !pending;
-				refreshDue = pending && (refreshDue || anyConfirmed);
+				if (!pending) refreshDue = false;
 				dispatch('tokenClaimed', { tokenId: token.id, success: !pending, pending });
 			} else {
 				throw new Error('VSA token claiming not yet implemented');
