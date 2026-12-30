@@ -258,6 +258,7 @@ function sendRow(address: string | null = null, extra: Context = {}) {
 					isNativeToken: () => true,
 					isARC200Token: () => false,
 					isValidTotalAmount: true,
+					decimalsError: null,
 					isSending: false
 				})
 			);
