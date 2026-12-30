@@ -4,8 +4,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 const mocks = vi.hoisted(() => ({
 	from: vi.fn(),
 	rpc: vi.fn(),
-	supply: vi.fn(),
-	vestige: vi.fn()
+	supply: vi.fn()
 }));
 
 vi.mock('$lib/mimir', () => ({
@@ -27,7 +26,6 @@ vi.mock('$env/static/public', () => ({
 	PUBLIC_MIMIR_ANON_KEY: 'test'
 }));
 vi.mock('$lib/utils/voi', () => ({ fetchCirculatingSupply: mocks.supply }));
-vi.mock('$lib/utils/vestige', () => ({ fetchVestigeMarketsForAsset: mocks.vestige }));
 
 import { GET as marketsGET } from '../../routes/api/markets/+server';
 import { GET as tokenGET, OPTIONS as tokenOPTIONS } from '../../routes/api/token-analytics/+server';
@@ -79,7 +77,6 @@ beforeEach(() => {
 	mocks.from.mockImplementation((table: string) => query(table === 'pool_catalog' ? [pool] : null));
 	mocks.rpc.mockResolvedValue({ data: [], error: null });
 	mocks.supply.mockResolvedValue({ circulatingSupply: '10', percentDistributed: '1' });
-	mocks.vestige.mockResolvedValue([]);
 	vi.spyOn(console, 'log').mockImplementation(() => {});
 	vi.spyOn(console, 'warn').mockImplementation(() => {});
 	vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -140,7 +137,6 @@ describe('TASK-29 markets response caching', () => {
 	it.each(['ok', 'stale'])('caches a complete result with %s VOI/USD status', async (status) => {
 		mocks.from.mockImplementationOnce(() => query([]));
 		mocks.from.mockImplementationOnce(() => query([pool]));
-		mocks.from.mockImplementationOnce(() => query(null, { code: 'PGRST116' }));
 		const time = new Date(Date.now() - (status === 'stale' ? 7_200_000 : 0)).toISOString();
 		const fetcher = vi.fn().mockResolvedValue(Response.json([{ time, value: 0.01 }]));
 		const response = await marketsGET(event('/api/markets?tokenId=123', fetcher));
@@ -250,115 +246,40 @@ describe('TASK-29 markets response caching', () => {
 		expect(response.headers.has('Cache-Control')).toBe(false);
 	});
 
-	it.each(['query error', 'throw'])('does not cache an algo-id %s', async (failure) => {
-		mocks.from.mockImplementationOnce(() => query([]));
-		mocks.from.mockImplementationOnce(() => query([pool]));
-		mocks.from.mockImplementationOnce(() => {
-			if (failure === 'throw') throw new Error('algo id unavailable');
-			return query(null, { code: 'XX000' });
-		});
-		const fetcher = vi
-			.fn()
-			.mockResolvedValue(Response.json([{ time: new Date().toISOString(), value: 0.01 }]));
-		const response = await marketsGET(event('/api/markets?tokenId=123', fetcher));
-		expect(response.status).toBe(200);
-		expect((await response.json()).voiUsdStatus).toBe('ok');
-		expect(response.headers.has('Cache-Control')).toBe(false);
-	});
-
 	it('drops a retired exchange from every merged market source (TASK-88)', async () => {
-		mocks.from.mockImplementationOnce(() => query([]));
-		mocks.from.mockImplementationOnce(() =>
-			query([
-				pool,
-				{ ...pool, pool_id: (pool as { pool_id: number }).pool_id + 1, exchange: 'nomadex' }
-			])
-		);
-		mocks.from.mockImplementationOnce(() => query({ algo_asset_id: 456 }));
-		mocks.vestige.mockResolvedValue([
-			{
-				exchange: 'Nomadex',
-				network: 'Algorand',
-				trading_pair_id: 999,
-				price: 1,
-				volume_24h: 5,
-				tvl: 5
+		// The two snapshots differ only by pair id and exchange name, so only retirement can drop one.
+		const snapshot = (trading_pair_id: number, name: string) => ({
+			trading_pair_id,
+			price: 1,
+			volume_24h: 5,
+			tvl: 5,
+			timestamp: new Date().toISOString(),
+			trading_pairs: {
+				id: trading_pair_id,
+				is_price_source: true,
+				base_token: 'VOI',
+				quote_token: 'USDC',
+				exchange: { name, type: 'dex', network: 'Algorand' }
 			}
-		]);
+		});
+		const tables: Record<string, unknown[]> = {
+			pool_catalog: [pool, { ...pool, pool_id: pool.pool_id + 1, exchange: 'nomadex' }],
+			market_snapshots: [snapshot(998, 'Nomadex'), snapshot(999, 'Tinyman')]
+		};
+		mocks.from.mockImplementation((table: string) => query(tables[table] ?? []));
 		const fetcher = vi
 			.fn()
 			.mockResolvedValue(Response.json([{ time: new Date().toISOString(), value: 0.01 }]));
-		const response = await marketsGET(event('/api/markets?tokenId=123', fetcher));
+		const response = await marketsGET(event('/api/markets?tokenId=0', fetcher));
 		expect(response.status).toBe(200);
 		const { marketData } = await response.json();
-		expect(marketData).toHaveLength(1);
+		expect(
+			marketData.map((market: { trading_pair_id: number }) => market.trading_pair_id).sort()
+		).toEqual([1, 999]);
 		expect(
 			marketData.map((market: { exchange: string }) => market.exchange.toLowerCase())
 		).not.toContain('nomadex');
 	});
-
-	it('does not cache a Vestige throw', async () => {
-		mocks.from.mockImplementationOnce(() => query([]));
-		mocks.from.mockImplementationOnce(() => query([pool]));
-		mocks.from.mockImplementationOnce(() => query({ algo_asset_id: 456 }));
-		mocks.vestige.mockRejectedValue(new Error('Vestige unavailable'));
-		const fetcher = vi
-			.fn()
-			.mockResolvedValue(Response.json([{ time: new Date().toISOString(), value: 0.01 }]));
-		const response = await marketsGET(event('/api/markets?tokenId=123', fetcher));
-		expect(mocks.vestige).toHaveBeenCalled();
-		expect(response.status).toBe(200);
-		expect((await response.json()).marketData).toHaveLength(1);
-		expect(response.headers.has('Cache-Control')).toBe(false);
-	});
-
-	it.each(['pool throw', 'pool HTTP error', 'asset HTTP error', 'protocol throw'])(
-		'does not cache a swallowed Vestige %s',
-		async (failure) => {
-			const actual =
-				await vi.importActual<typeof import('$lib/utils/vestige')>('$lib/utils/vestige');
-			mocks.vestige.mockImplementation(actual.fetchVestigeMarketsForAsset);
-			mocks.from.mockImplementationOnce(() => query([]));
-			mocks.from.mockImplementationOnce(() => query([pool]));
-			mocks.from.mockImplementationOnce(() => query({ algo_asset_id: 456 }));
-			vi.stubGlobal(
-				'fetch',
-				vi.fn(async (url: string) => {
-					if (url.includes('/pools?')) {
-						if (failure === 'pool throw') throw new Error('Vestige unavailable');
-						if (failure === 'pool HTTP error') return new Response('', { status: 503 });
-						return Response.json({
-							results: [
-								{
-									id: 99,
-									asset_1_id: 456,
-									asset_2_id: 789,
-									asset_1_supply: 10,
-									asset_2_supply: 10,
-									protocol_id: 0
-								}
-							]
-						});
-					}
-					if (url.includes('/assets?')) {
-						if (failure === 'asset HTTP error') return new Response('', { status: 503 });
-						return Response.json([
-							{ id: 456, ticker: 'USDC', decimals: 0 },
-							{ id: 789, ticker: 'USDT', decimals: 0 }
-						]);
-					}
-					throw new Error('protocol unavailable');
-				})
-			);
-			const fetcher = vi
-				.fn()
-				.mockResolvedValue(Response.json([{ time: new Date().toISOString(), value: 0.01 }]));
-			const response = await marketsGET(event('/api/markets?tokenId=123', fetcher));
-			expect(response.status).toBe(200);
-			expect((await response.json()).voiUsdStatus).toBe('ok');
-			expect(response.headers.has('Cache-Control')).toBe(false);
-		}
-	);
 
 	it.each(['unavailable', 'invalid'])('does not cache %s VOI/USD results', async (status) => {
 		const fetcher = vi

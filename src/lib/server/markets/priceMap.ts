@@ -118,14 +118,3 @@ export function resolveSymbolUsd(
 	}
 	return symbolUsd;
 }
-
-export function vestigePriceMap(symbolUsd: Map<string, number>) {
-	// Create a price map from our symbol USD prices for TVL calculation
-	const priceMapForVestige = new Map<string, number>();
-	for (const [symbol, usdPrice] of symbolUsd) {
-		if (usdPrice > 0) {
-			priceMapForVestige.set(symbol, usdPrice);
-		}
-	}
-	return priceMapForVestige;
-}

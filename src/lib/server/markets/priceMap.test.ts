@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fixture from '../__fixtures__/poolAggregates.json';
 import type { PoolAggregate } from '$lib/server/poolAggregates';
 import type { MarketPair } from './pairs';
-import { latestSwapsByPool, resolveSymbolUsd, vestigePriceMap } from './priceMap';
+import { latestSwapsByPool, resolveSymbolUsd } from './priceMap';
 
 function pair(
 	poolId: number,
@@ -129,21 +129,5 @@ describe('price resolution', () => {
 		const agg = { ...aggregate(xVoi, 4), latest_base_token_id: 98, latest_quote_token_id: 99 };
 		const latest = latestSwapsByPool(new Map([[1, agg]]));
 		expect(resolveSymbolUsd([xVoi], latest, 0.02).get('X')).toBe(0);
-	});
-
-	it('copies only positive prices for Vestige in insertion order', () => {
-		const usd = new Map([
-			['X', 0],
-			['VOI', 0.02],
-			['BAD', -1],
-			['USDC', 1]
-		]);
-		const result = vestigePriceMap(usd);
-		expect([...result]).toEqual([
-			['VOI', 0.02],
-			['USDC', 1]
-		]);
-		expect(result).not.toBe(usd);
-		expect(usd.has('X')).toBe(true);
 	});
 });
