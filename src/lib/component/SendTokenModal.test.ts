@@ -575,11 +575,13 @@ test('retry restores the rejected recipient and amount with the latest balance o
 		[
 			'handleRetryFailedTransactions',
 			'resetState',
+			'blankRecipient',
 			'handleTokenChange',
 			'recheckRecipients',
 			'invalidateRows'
 		],
 		{
+			lastRecipientId: 0,
 			tokenKey,
 			retryRecipients,
 			nextLookupId,

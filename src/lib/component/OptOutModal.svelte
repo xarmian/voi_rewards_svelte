@@ -107,7 +107,7 @@
 				</div>
 			{/if}
 
-			<p class="mb-6 text-gray-700 dark:text-gray-300">
+			<p class="mb-6 text-gray-700 dark:text-gray-300 [overflow-wrap:anywhere]">
 				Signing account: {accountAddress}
 			</p>
 

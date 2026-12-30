@@ -12,3 +12,8 @@ export interface Recipient {
 	isValid: boolean;
 	lookupError?: string | null;
 }
+
+/** A recipient in the send dialog. Its row is keyed by the id, so no two may share one. */
+export interface ListedRecipient extends Recipient {
+	id: number;
+}

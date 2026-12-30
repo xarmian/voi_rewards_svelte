@@ -60,7 +60,7 @@
 	import CopyComponent from '$lib/component/ui/CopyComponent.svelte';
 	import ImportRecipientsModal from './ImportRecipientsModal.svelte';
 	import RecipientRow from './RecipientRow.svelte';
-	import type { Recipient } from '$lib/types/recipients';
+	import type { ListedRecipient, Recipient } from '$lib/types/recipients';
 	import { rowKeys } from '$lib/utils/rowKeys';
 
 	// Constants for Algorand transaction limits
@@ -226,9 +226,20 @@
 	$: maxAmountString = formatMaxAmount(spendableUnits, selectedToken.decimals);
 	$: maxAmount = maxAmountString;
 
-	let recipients: Recipient[] = [
-		{ address: null, amount: '', note: '', info: null, isLoading: false, isValid: false }
-	];
+	let lastRecipientId = 0;
+	function blankRecipient(): ListedRecipient {
+		return {
+			id: ++lastRecipientId,
+			address: null,
+			amount: '',
+			note: '',
+			info: null,
+			isLoading: false,
+			isValid: false
+		};
+	}
+
+	let recipients: ListedRecipient[] = [blankRecipient()];
 	let isSending = false;
 	let txState: 'idle' | 'building' | 'awaiting' | 'sending' = 'idle';
 	$: sendLockMessage = !isSending
@@ -247,7 +258,7 @@
 	let showImportModal = false;
 	let showCombineOptions = false;
 	let groupOutcomes: (TrackedOutcome | undefined)[] = [];
-	let recipientsByGroup: Recipient[][] = [];
+	let recipientsByGroup: ListedRecipient[][] = [];
 	let pendingController: AbortController | undefined;
 	const sendDeps = createSendDeps(algodClient);
 	const trackingDeps = createTrackingDeps(algodClient, algodIndexer);
@@ -462,10 +473,7 @@
 		multiplyDecimal(amountToDistribute, recipients.length, selectedToken.decimals) ?? '0';
 
 	function addRecipient() {
-		recipients = [
-			...recipients,
-			{ address: null, amount: '', note: '', info: null, isLoading: false, isValid: false }
-		];
+		recipients = [...recipients, blankRecipient()];
 	}
 
 	const LOOKUP_BANNER =
@@ -689,13 +697,13 @@
 	// Helper function to create optimized transaction groups
 	function createOptimizedGroups(
 		allTransactions: algosdk.Transaction[][],
-		groupRecipients: Recipient[]
+		groupRecipients: ListedRecipient[]
 	): algosdk.Transaction[][] {
 		// First, separate all transactions into payments and non-payments, maintaining the relationship
 		const txPairs: {
 			payment: algosdk.Transaction | null;
 			nonPayment: algosdk.Transaction | null;
-			recipient: Recipient;
+			recipient: ListedRecipient;
 		}[] = [];
 
 		allTransactions.forEach((txSet, index) => {
@@ -870,7 +878,7 @@
 				// Handle non-ARC200 tokens (native VOI and VSA)
 				const suggestedParams = await algodClient.getTransactionParams().do();
 				let currentGroup: algosdk.Transaction[] = [];
-				let currentRecipients: Recipient[] = [];
+				let currentRecipients: ListedRecipient[] = [];
 
 				for (const recipient of sendRecipients) {
 					if (!recipient.address || !recipient.amount) continue;
@@ -1035,9 +1043,7 @@
 		groupOutcomes = [];
 		recipientsByGroup = [];
 		txState = 'idle';
-		recipients = [
-			{ address: null, amount: '', note: '', info: null, isLoading: false, isValid: false }
-		];
+		recipients = [blankRecipient()];
 		error = null;
 		notice = null;
 		showResults = false;
@@ -1049,9 +1055,7 @@
 	}
 
 	function clearAllRecipients() {
-		recipients = [
-			{ address: null, amount: '', note: '', info: null, isLoading: false, isValid: false }
-		];
+		recipients = [blankRecipient()];
 		error = null;
 		notice = null;
 	}
@@ -1074,7 +1078,7 @@
 			}
 
 			return [...acc, { ...curr }];
-		}, [] as Recipient[]);
+		}, [] as ListedRecipient[]);
 
 		// If we found and combined any duplicates, update the recipients
 		if (combined.length < recipients.length) {
@@ -1133,7 +1137,7 @@
 		open = false;
 	}
 
-	function invalidateRows(rows: Recipient[]) {
+	function invalidateRows(rows: ListedRecipient[]) {
 		const work: { address: string; ticket: number }[] = [];
 		const invalidatedRows = rows.map((row) => {
 			const invalidated = {
@@ -1150,7 +1154,8 @@
 		return { rows: invalidatedRows, work };
 	}
 
-	async function handlePasteModalConfirm(importedRecipients: Recipient[]) {
+	async function handlePasteModalConfirm(imported: Recipient[]) {
+		const importedRecipients = imported.map((row) => ({ ...row, id: ++lastRecipientId }));
 		const { rows, work } = invalidateRows(importedRecipients);
 		// If we already have one empty recipient, remove it
 		if (recipients.length === 1 && !recipients[0].address) {
@@ -1295,7 +1300,7 @@
 		</div>
 	{/if}
 	<div
-		class="w-full sm:max-w-3xl mx-auto flex flex-col max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-6rem)]"
+		class="w-full sm:max-w-3xl mx-auto flex flex-col max-h-[calc(100vh-7rem)] sm:max-h-[calc(100vh-6rem)]"
 	>
 		<div class="flex-none">
 			<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
@@ -1663,7 +1668,7 @@
 							>
 								<!-- Header -->
 								<div
-									class="grid grid-cols-[minmax(200px,1fr),minmax(80px,120px)] sm:grid-cols-[minmax(280px,420px),120px] gap-4 p-3 bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400"
+									class="grid grid-cols-[minmax(0,1fr),7rem] sm:grid-cols-[minmax(280px,420px),120px] gap-2 sm:gap-4 p-3 pr-11 sm:pr-3 bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400"
 								>
 									<div>Recipient</div>
 									<div>Amount</div>
@@ -1671,7 +1676,7 @@
 
 								<!-- Recipients -->
 								<div class="divide-y divide-gray-200 dark:divide-gray-700 relative">
-									{#each recipients, index}
+									{#each recipients as recipient, index (recipient.id)}
 										<RecipientRow
 											bind:recipient={recipients[index]}
 											{index}
@@ -1765,7 +1770,7 @@
 							</button>
 						{/if}
 					</div>
-					<p class="text-sm text-gray-500 dark:text-gray-400">
+					<p class="text-sm text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
 						Signing account: {flow.address ?? accountAddress}
 					</p>
 
