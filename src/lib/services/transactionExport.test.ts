@@ -233,6 +233,34 @@ describe('SDK boundary', () => {
 		expect(builder.nextToken).toHaveBeenCalledWith('next');
 		expect(builder.do).toHaveBeenLastCalledWith(undefined, { signal });
 	});
+	it('retries a page from an indexer behind the snapshot instead of ending the history there', async () => {
+		const builder = {
+			excludeCloseTo: vi.fn().mockReturnThis(),
+			address: vi.fn().mockReturnThis(),
+			limit: vi.fn().mockReturnThis(),
+			maxRound: vi.fn().mockReturnThis(),
+			afterTime: vi.fn().mockReturnThis(),
+			beforeTime: vi.fn().mockReturnThis(),
+			nextToken: vi.fn().mockReturnThis(),
+			do: vi
+				.fn()
+				.mockResolvedValueOnce({ currentRound: 100n, transactions: [] })
+				.mockResolvedValueOnce({ currentRound: 98n, transactions: [] })
+				.mockResolvedValue({
+					currentRound: 100n,
+					transactions: [raw('NEW', { confirmedRound: 99n })]
+				})
+		};
+		const { bootstrap, readPage } = createIndexerReader({
+			searchForTransactions: () => builder,
+			lookupAssetByID: vi.fn()
+		});
+		const { run } = setup([], { bootstrap, readPage });
+		const result = await run.start();
+		expect(result.status).toBe('complete-indexed');
+		expect(result.rows.map((row) => row.txId)).toContain('NEW');
+		expect(builder.do).toHaveBeenCalledTimes(3);
+	});
 });
 
 describe('bounded sequential scans', () => {
@@ -1323,7 +1351,7 @@ it('uses the same SDK reader without an address for the date lower-bound search'
 		afterTime: vi.fn().mockReturnThis(),
 		beforeTime: vi.fn().mockReturnThis(),
 		nextToken: vi.fn().mockReturnThis(),
-		do: vi.fn(async () => ({ transactions: [{ confirmedRound: 2000n }] }))
+		do: vi.fn(async () => ({ currentRound: 3000n, transactions: [{ confirmedRound: 2000n }] }))
 	};
 	const reader = createIndexerReader({
 		searchForTransactions: () => builder,

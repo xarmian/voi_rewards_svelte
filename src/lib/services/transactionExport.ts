@@ -273,6 +273,9 @@ export function createIndexerReader(
 			if (query.beforeTime) request = request.beforeTime(query.beforeTime);
 			if (query.nextToken) request = request.nextToken(query.nextToken);
 			const response = object(await request.do(undefined, { signal }));
+			// Backends can differ: one behind the snapshot omits the newest rounds, so it is retried.
+			if (positive(response.currentRound) < query.maxRound)
+				throw new Error('The indexer is behind the snapshot round; retry shortly.');
 			return validatePage(response);
 		},
 		async readAsset(id: bigint, signal: AbortSignal): Promise<unknown> {
