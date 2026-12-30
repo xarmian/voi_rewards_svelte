@@ -87,8 +87,8 @@ export function circulatingMarketCap(
 	circulatingSupply: { circulatingSupply: number } | null | undefined
 ): number | null {
 	if ((selectedToken?.symbol || 'VOI') !== 'VOI') return 0;
-	// TASK-107: an unknown supply means an unknown market cap, not $0.
-	return circulatingSupply
+	// TASK-107: an unknown supply or price means an unknown market cap, not $0.
+	return circulatingSupply && weightedAveragePrice > 0
 		? weightedAveragePrice * Number(circulatingSupply.circulatingSupply)
 		: null;
 }
@@ -114,7 +114,9 @@ export function fullyDilutedMarketCap(
 	tokenTotalSupplyAdjusted: number | null,
 	weightedAveragePrice: number,
 	selectedToken: SelectedToken
-) {
+): number | null {
+	// A price of 0 means that no market has one.
+	if (!(weightedAveragePrice > 0)) return null;
 	return tokenTotalSupplyAdjusted
 		? weightedAveragePrice * tokenTotalSupplyAdjusted
 		: (selectedToken?.symbol || 'VOI') === 'VOI'

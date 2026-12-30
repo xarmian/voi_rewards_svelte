@@ -394,17 +394,17 @@
 	$: shownPriceHistory = hasVoiPriceHistory(selectedToken?.id) ? priceHistory : [];
 	$: displayPrice = getDisplayPrice(weightedAveragePrice, aggregates, shownPriceHistory);
 
-	// Calculate market caps
+	// Market caps use the price the page shows, so the two always go together.
 	// VOI: use circulating supply from server; Others: use totalSupply from tokenInfo (FDV)
 	$: circulatingMarketCap = getCirculatingMarketCap(
 		selectedToken,
-		weightedAveragePrice,
+		displayPrice,
 		realCirculatingSupply
 	);
 	$: tokenTotalSupplyAdjusted = getTokenTotalSupplyAdjusted(tokenInfo);
 	$: fullyDilutedMarketCap = getFullyDilutedMarketCap(
 		tokenTotalSupplyAdjusted,
-		weightedAveragePrice,
+		displayPrice,
 		selectedToken
 	);
 
