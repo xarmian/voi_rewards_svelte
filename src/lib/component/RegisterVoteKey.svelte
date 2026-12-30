@@ -850,7 +850,7 @@
 </script>
 
 <Modal bind:showModal size="xl" labelledby="register-participation-key-title">
-	<div slot="header" class="flex items-center justify-between w-full">
+	<div slot="header" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 w-full">
 		<div class="flex items-center gap-2">
 			<i class="fas fa-key text-blue-500"></i>
 			<span
@@ -858,7 +858,7 @@
 				class="text-lg font-semibold text-gray-900 dark:text-white">Register Participation Key</span
 			>
 		</div>
-		<div class="flex items-center gap-2">
+		<div class="flex flex-wrap items-center gap-2">
 			<button
 				on:click={handlePasteAll}
 				class="px-3 py-1.5 text-sm font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-md transition-colors flex items-center gap-2"

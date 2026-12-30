@@ -60,7 +60,7 @@
 	import CopyComponent from '$lib/component/ui/CopyComponent.svelte';
 	import ImportRecipientsModal from './ImportRecipientsModal.svelte';
 	import RecipientRow from './RecipientRow.svelte';
-	import type { Recipient } from '$lib/types/recipients';
+	import type { ListedRecipient, Recipient } from '$lib/types/recipients';
 	import { rowKeys } from '$lib/utils/rowKeys';
 
 	// Constants for Algorand transaction limits
@@ -226,9 +226,20 @@
 	$: maxAmountString = formatMaxAmount(spendableUnits, selectedToken.decimals);
 	$: maxAmount = maxAmountString;
 
-	let recipients: Recipient[] = [
-		{ address: null, amount: '', note: '', info: null, isLoading: false, isValid: false }
-	];
+	let lastRecipientId = 0;
+	function blankRecipient(): ListedRecipient {
+		return {
+			id: ++lastRecipientId,
+			address: null,
+			amount: '',
+			note: '',
+			info: null,
+			isLoading: false,
+			isValid: false
+		};
+	}
+
+	let recipients: ListedRecipient[] = [blankRecipient()];
 	let isSending = false;
 	let txState: 'idle' | 'building' | 'awaiting' | 'sending' = 'idle';
 	$: sendLockMessage = !isSending
@@ -247,7 +258,7 @@
 	let showImportModal = false;
 	let showCombineOptions = false;
 	let groupOutcomes: (TrackedOutcome | undefined)[] = [];
-	let recipientsByGroup: Recipient[][] = [];
+	let recipientsByGroup: ListedRecipient[][] = [];
 	let pendingController: AbortController | undefined;
 	const sendDeps = createSendDeps(algodClient);
 	const trackingDeps = createTrackingDeps(algodClient, algodIndexer);
@@ -462,10 +473,7 @@
 		multiplyDecimal(amountToDistribute, recipients.length, selectedToken.decimals) ?? '0';
 
 	function addRecipient() {
-		recipients = [
-			...recipients,
-			{ address: null, amount: '', note: '', info: null, isLoading: false, isValid: false }
-		];
+		recipients = [...recipients, blankRecipient()];
 	}
 
 	const LOOKUP_BANNER =
@@ -689,13 +697,13 @@
 	// Helper function to create optimized transaction groups
 	function createOptimizedGroups(
 		allTransactions: algosdk.Transaction[][],
-		groupRecipients: Recipient[]
+		groupRecipients: ListedRecipient[]
 	): algosdk.Transaction[][] {
 		// First, separate all transactions into payments and non-payments, maintaining the relationship
 		const txPairs: {
 			payment: algosdk.Transaction | null;
 			nonPayment: algosdk.Transaction | null;
-			recipient: Recipient;
+			recipient: ListedRecipient;
 		}[] = [];
 
 		allTransactions.forEach((txSet, index) => {
@@ -870,7 +878,7 @@
 				// Handle non-ARC200 tokens (native VOI and VSA)
 				const suggestedParams = await algodClient.getTransactionParams().do();
 				let currentGroup: algosdk.Transaction[] = [];
-				let currentRecipients: Recipient[] = [];
+				let currentRecipients: ListedRecipient[] = [];
 
 				for (const recipient of sendRecipients) {
 					if (!recipient.address || !recipient.amount) continue;
@@ -1035,9 +1043,7 @@
 		groupOutcomes = [];
 		recipientsByGroup = [];
 		txState = 'idle';
-		recipients = [
-			{ address: null, amount: '', note: '', info: null, isLoading: false, isValid: false }
-		];
+		recipients = [blankRecipient()];
 		error = null;
 		notice = null;
 		showResults = false;
@@ -1049,9 +1055,7 @@
 	}
 
 	function clearAllRecipients() {
-		recipients = [
-			{ address: null, amount: '', note: '', info: null, isLoading: false, isValid: false }
-		];
+		recipients = [blankRecipient()];
 		error = null;
 		notice = null;
 	}
@@ -1074,7 +1078,7 @@
 			}
 
 			return [...acc, { ...curr }];
-		}, [] as Recipient[]);
+		}, [] as ListedRecipient[]);
 
 		// If we found and combined any duplicates, update the recipients
 		if (combined.length < recipients.length) {
@@ -1133,7 +1137,7 @@
 		open = false;
 	}
 
-	function invalidateRows(rows: Recipient[]) {
+	function invalidateRows(rows: ListedRecipient[]) {
 		const work: { address: string; ticket: number }[] = [];
 		const invalidatedRows = rows.map((row) => {
 			const invalidated = {
@@ -1150,7 +1154,8 @@
 		return { rows: invalidatedRows, work };
 	}
 
-	async function handlePasteModalConfirm(importedRecipients: Recipient[]) {
+	async function handlePasteModalConfirm(imported: Recipient[]) {
+		const importedRecipients = imported.map((row) => ({ ...row, id: ++lastRecipientId }));
 		const { rows, work } = invalidateRows(importedRecipients);
 		// If we already have one empty recipient, remove it
 		if (recipients.length === 1 && !recipients[0].address) {
@@ -1259,7 +1264,7 @@
 	dismissable={!closeNeedsConfirm}
 	size="lg"
 	on:close={handleClose}
-	class="overflow-visible max-h-[calc(100vh-1rem)] sm:max-h-[calc(100vh-2rem)]"
+	class="send-dialog overflow-visible max-h-[calc(100vh-1rem)] sm:max-h-[calc(100vh-2rem)]"
 >
 	{#if closeNeedsConfirm}
 		<button
@@ -1295,19 +1300,19 @@
 		</div>
 	{/if}
 	<div
-		class="w-full sm:max-w-3xl mx-auto flex flex-col max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-6rem)]"
+		class="w-full sm:max-w-3xl mx-auto flex flex-col max-h-[calc(100vh-7rem)] sm:max-h-[calc(100vh-6rem)]"
 	>
 		<div class="flex-none">
 			<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
 				<div class="flex items-center gap-4">
 					<h3 class="text-xl font-bold text-gray-900 dark:text-white">Send</h3>
 					<div
-						class="relative flex-1 sm:flex-none"
+						class="relative flex-1 min-w-0 sm:flex-none"
 						use:clickOutside={() => (showTokenSelect = false)}
 					>
 						<button
 							type="button"
-							class="w-64 px-3 py-2 text-left bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+							class="w-64 max-sm:max-w-full px-3 py-2 text-left bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
 							disabled={isSending || showResults}
 							on:click={() => {
 								if (!isSending && !showResults) showTokenSelect = !showTokenSelect;
@@ -1332,7 +1337,7 @@
 						</button>
 						{#if showTokenSelect}
 							<div
-								class="absolute left-0 mt-1 w-64 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50 max-h-60 overflow-y-auto"
+								class="absolute left-0 mt-1 w-64 max-sm:max-w-full bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50 max-h-60 overflow-y-auto"
 							>
 								{#each availableTokens as token, i (tokenKeys[i])}
 									{@const iconId = isNativeToken(token) ? '0' : String(token.id ?? '')}
@@ -1439,12 +1444,15 @@
 
 		{#if !showResults}
 			<!-- Grid, not flex: in Chromium a fieldset that is a flex item lets its list grow past it instead of scrolling. -->
-			<div class="grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] flex-1 min-h-0">
+			<!-- On a phone the fieldset has no box of its own, so its toolbar and list are rows of this grid and the list can have a minimum height. -->
+			<div
+				class="grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(12.25rem,1fr)_auto] sm:grid-rows-[minmax(0,1fr)_auto] flex-1 min-h-0"
+			>
 				<fieldset
 					disabled={isSending}
 					aria-label="Recipients"
-					class="flex flex-col min-h-0 min-w-0 {isSending
-						? 'opacity-60 [&_input:disabled]:opacity-100'
+					class="flex max-sm:contents flex-col min-h-0 min-w-0 {isSending
+						? 'opacity-60 max-sm:[&>*]:opacity-60 [&_input:disabled]:opacity-100'
 						: ''}"
 				>
 					<div class="flex-none">
@@ -1663,7 +1671,7 @@
 							>
 								<!-- Header -->
 								<div
-									class="grid grid-cols-[minmax(200px,1fr),minmax(80px,120px)] sm:grid-cols-[minmax(280px,420px),120px] gap-4 p-3 bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400"
+									class="grid grid-cols-[minmax(0,1fr),7rem] sm:grid-cols-[minmax(280px,420px),120px] gap-2 sm:gap-4 p-3 pr-11 sm:pr-3 bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700 text-sm font-medium text-gray-500 dark:text-gray-400"
 								>
 									<div>Recipient</div>
 									<div>Amount</div>
@@ -1671,7 +1679,7 @@
 
 								<!-- Recipients -->
 								<div class="divide-y divide-gray-200 dark:divide-gray-700 relative">
-									{#each recipients, index}
+									{#each recipients as recipient, index (recipient.id)}
 										<RecipientRow
 											bind:recipient={recipients[index]}
 											{index}
@@ -1699,7 +1707,8 @@
 					</div>
 				</fieldset>
 
-				<div class="flex-none pt-4 mt-auto">
+				<!-- The padding that the margin takes back stays below the buttons when the dialog scrolls. -->
+				<div class="flex-none pt-4 mt-auto max-sm:pb-4 max-sm:-mb-4">
 					{#if error}
 						<div
 							class="mb-4 p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 rounded-lg text-sm"
@@ -1765,7 +1774,7 @@
 							</button>
 						{/if}
 					</div>
-					<p class="text-sm text-gray-500 dark:text-gray-400">
+					<p class="text-sm text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
 						Signing account: {flow.address ?? accountAddress}
 					</p>
 
@@ -2009,6 +2018,13 @@
 	}
 	:global(.overflow-visible > div > div) {
 		overflow: visible !important;
+	}
+	/* On a phone the whole dialog scrolls when the screen is too short for the list's minimum height. */
+	@media (max-width: 639.98px) {
+		:global(.send-dialog > [role='document']) {
+			position: relative;
+			overflow-y: auto !important;
+		}
 	}
 	:global(.modal) {
 		width: 100%;

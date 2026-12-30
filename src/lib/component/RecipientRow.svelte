@@ -15,7 +15,7 @@
 	import { algodClient, algodIndexer } from '$lib/utils/algod';
 	import { arc200 as Contract } from 'ulujs';
 	import { fade } from 'svelte/transition';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import type { Recipient } from '$lib/types/recipients';
 
 	export let recipient: Recipient;
@@ -40,7 +40,7 @@
 
 	let recipientText = recipient.address || '';
 	let selectedAddress = recipient.address;
-	// Imported or reordered rows can replace the recipient without recreating this component.
+	// An address set from outside this row replaces its text.
 	$: if (recipient.address !== selectedAddress) {
 		selectedAddress = recipient.address;
 		recipientText = recipient.address || '';
@@ -92,6 +92,11 @@
 		return token.type === 'arc200';
 	}
 
+	let destroyed = false;
+	onDestroy(() => {
+		destroyed = true;
+	});
+
 	async function fetchRecipientInfo(address: string) {
 		recipient.lookupId = nextLookupId();
 		const ticket = recipient.lookupId;
@@ -117,6 +122,8 @@
 				};
 			}
 		});
+		// The row can be removed while its lookup runs.
+		if (destroyed) return;
 		if (
 			!(
 				recipient.lookupId === ticket &&
@@ -279,10 +286,10 @@
 	{/if}
 	<div class="flex-1 pr-8">
 		<div
-			class="grid grid-cols-[minmax(200px,1fr),minmax(80px,120px)] sm:grid-cols-[minmax(280px,420px),120px,auto] gap-2 sm:gap-4"
+			class="grid grid-cols-[minmax(0,1fr),7rem] sm:grid-cols-[minmax(280px,420px),120px,auto] gap-2 sm:gap-4"
 		>
 			<!-- Recipient Column -->
-			<div class="space-y-2">
+			<div class="space-y-2 max-sm:[&_input]:min-w-0">
 				<WalletSearch
 					onEdit={handleRecipientEdit}
 					onSubmit={(addr) => handleRecipientSelected(addr)}

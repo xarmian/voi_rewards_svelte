@@ -227,6 +227,7 @@ function sendRow(address: string | null = null, extra: Context = {}) {
 			nextLookupId,
 			tokenKey,
 			onMount: vi.fn(),
+			onDestroy: vi.fn(),
 			console,
 			loadRecipientInfo: async () => ({ status: 'loaded', info: { balance: 7, hasOptedIn: true } })
 		},

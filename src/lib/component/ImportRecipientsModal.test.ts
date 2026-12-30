@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
+import { parse } from 'svelte/compiler';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import algosdk from 'algosdk';
 import { decimalToBaseUnits, sumBaseUnits } from '../chain/baseUnits';
@@ -18,6 +19,44 @@ interface Row {
 	address: string;
 	amount: string;
 	note?: string;
+}
+
+interface TemplateNode {
+	type: string;
+	name?: string;
+	data?: string;
+	attributes?: TemplateNode[];
+	expression?: { start: number; end: number };
+	children?: TemplateNode[];
+}
+
+/** The code that the paste box and its Continue button have in the template. */
+function pasteArea() {
+	const nodes: TemplateNode[] = [];
+	const visit = (node: unknown) => {
+		if (!node || typeof node !== 'object') return;
+		if ('type' in node) nodes.push(node as TemplateNode);
+		Object.values(node).forEach(visit);
+	};
+	visit(parse(source, { modern: false }).html);
+	const code = (node: TemplateNode | undefined, name: string) => {
+		const attribute = node?.attributes?.find((a) => a.name === name);
+		const [value] = (attribute as { value?: TemplateNode[] })?.value ?? [];
+		const expression = attribute?.expression ?? value?.expression;
+		return expression && source.slice(expression.start, expression.end);
+	};
+	const box = nodes.find(({ type, name }) => type === 'Element' && name === 'textarea');
+	const button = nodes.find(
+		({ name, children }) =>
+			name === 'Button' && children?.some(({ data }) => data?.trim() === 'Continue')
+	);
+	return {
+		text: code(box, 'value'),
+		onPaste: code(box, 'paste'),
+		onInput: code(box, 'input'),
+		onContinue: code(button, 'click'),
+		continueDisabled: code(button, 'disabled')
+	};
 }
 
 /** Run the component's whole script, with its reactive statements, without a DOM renderer. */
@@ -105,16 +144,43 @@ async function openModal() {
 		await Promise.race([done, settle()]);
 		update();
 	};
+	const area = pasteArea();
+	const typeInBox = async (value: string) => {
+		if (area.text) await act(`${area.text} = ${JSON.stringify(value)}`);
+		if (area.onInput) {
+			const handler = get<(event: unknown) => void>(`(${area.onInput})`);
+			handler({ currentTarget: { value } });
+			update();
+		}
+	};
 	return {
 		imports,
+		typeInBox,
+		/** Like a browser, put the pasted text in the box unless the handler prevents that. */
+		paste: async (text: string) => {
+			let prevented = false;
+			const handler = get<(event: unknown) => void>(`(${area.onPaste})`);
+			handler(
+				Object.assign(new ClipboardEvent('paste'), {
+					clipboardData: { getData: () => text },
+					preventDefault: () => (prevented = true)
+				})
+			);
+			update();
+			await settle();
+			update();
+			if (!prevented && get('importStep') !== 'preview') {
+				await typeInBox(get<string>(area.text!) + text);
+			}
+		},
+		canContinue: () => !get<boolean>(area.continueDisabled!),
+		pressContinue: () => act(`(${area.onContinue})()`),
 		get,
 		act,
 		settle: async () => {
 			await settle();
 			update();
 		},
-		paste: (text: string) =>
-			act(`handlePasteContent({ currentTarget: { value: ${JSON.stringify(text)} } })`),
 		selectRow: (row: number) => act(`toggleRow(${row})`),
 		type: (field: 'Arc200TokenId' | 'CollectionId' | 'RoundNumber', value: string) =>
 			act(`handle${field}Change({ target: { value: ${JSON.stringify(value)} } })`),
@@ -684,3 +750,26 @@ test.each([
 		expect(sumBaseUnits(amounts, 8)).toBeLessThanOrEqual(decimalToBaseUnits(amountValue, 8));
 	}
 );
+
+test('typed text waits for Continue, and only a paste into an empty box is read at once', async () => {
+	const modal = await openModal();
+	await modal.typeInBox(A[0]);
+	expect(modal.get('importStep')).toBe('initial');
+	await modal.typeInBox(' \n');
+	expect(modal.canContinue()).toBe(false);
+	await modal.typeInBox(`${A},1\n`);
+	expect(modal.canContinue()).toBe(true);
+	await modal.paste(`${B},2`);
+	expect(modal.get('importStep')).toBe('initial');
+	await modal.pressContinue();
+	expect(modal.get('importStep')).toBe('preview');
+	await modal.importAll();
+	expect(modal.imports[0]).toMatchObject([
+		{ address: A, amount: '1' },
+		{ address: B, amount: '2' }
+	]);
+
+	const empty = await openModal();
+	await empty.paste(`${A},1`);
+	expect(empty.get('importStep')).toBe('preview');
+});

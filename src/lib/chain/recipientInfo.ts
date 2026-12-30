@@ -27,12 +27,12 @@ export type RecipientInfoResult =
 	| { status: 'loaded'; info: { balance: number; hasOptedIn: boolean; assetBalance: number } }
 	| { status: 'unavailable'; error: string };
 
-export function applyRecipientLookup(
-	rows: Recipient[],
+export function applyRecipientLookup<T extends Recipient>(
+	rows: T[],
 	address: string,
 	lookupId: number,
 	result: RecipientInfoResult
-): Recipient[] {
+): T[] {
 	return rows.map((row) => {
 		if (row.address !== address || !row.isLoading || row.lookupId !== lookupId) return row;
 		return {

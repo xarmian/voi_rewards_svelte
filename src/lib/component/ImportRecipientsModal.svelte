@@ -52,6 +52,7 @@
 	let isDragging = false;
 	let importStep: 'initial' | 'nft-collection' | 'arc200-token' | 'preview' = 'initial';
 	let showPasteArea = false;
+	let pasteText = '';
 	let collectionId = '';
 	let tempCollectionId = '';
 	let amountType: 'none' | 'per-holder' | 'per-nft' | 'total-pool' = 'none';
@@ -225,12 +226,12 @@
 		}
 	}
 
-	function handlePasteContent(event: ClipboardEvent | { currentTarget: HTMLTextAreaElement }) {
-		const text =
-			event instanceof ClipboardEvent
-				? event.clipboardData?.getData('text')
-				: event.currentTarget.value;
-		if (text) showSource(text);
+	// A paste into a box with text only adds to it: the person may want to add more.
+	function handlePasteContent(event: ClipboardEvent) {
+		const text = event.clipboardData?.getData('text');
+		if (!text?.trim() || pasteText.trim()) return;
+		event.preventDefault();
+		showSource(text);
 	}
 
 	function showSource(content: string) {
@@ -252,6 +253,7 @@
 	/** Forget the imported rows, and with them any file read or name lookup still on its way. */
 	function clearSource() {
 		latestRead++;
+		pasteText = '';
 		parsedData = [];
 		columnTitles = [];
 		nameLookup = { rows: [], column: 0, addresses: new Map(), pending: false };
@@ -950,23 +952,31 @@
 						<div class="w-full max-w-4xl mx-auto space-y-4">
 							<div class="text-gray-500 dark:text-gray-400">
 								<p class="text-lg mb-2">Paste Your Data</p>
-								<p class="text-sm">Paste your data below or press Ctrl+V (Cmd+V on Mac)</p>
+								<p class="text-sm">Paste your data here, or type it and press Continue.</p>
 							</div>
 							<textarea
 								class="w-full h-48 p-3 text-sm font-mono bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-600"
 								placeholder="Paste your data here..."
+								bind:value={pasteText}
 								on:paste={handlePasteContent}
-								on:input={(e) => handlePasteContent(e)}
 							></textarea>
 							<div class="flex justify-end gap-3">
 								<Button
 									color="alternative"
 									on:click={() => {
 										showPasteArea = false;
+										pasteText = '';
 										error = null;
 									}}
 								>
 									Cancel
+								</Button>
+								<Button
+									color="blue"
+									disabled={!pasteText.trim()}
+									on:click={() => showSource(pasteText)}
+								>
+									Continue
 								</Button>
 							</div>
 						</div>

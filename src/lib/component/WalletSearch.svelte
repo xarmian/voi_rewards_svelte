@@ -275,7 +275,9 @@
 			const { bottom, left, width } = componentElement.getBoundingClientRect();
 			panel.style.top = `${bottom + 8}px`;
 			panel.style.left = `${left}px`;
-			panel.style.width = `${width}px`;
+			// A narrow field still gets a panel wide enough to tell similar names apart.
+			const room = document.documentElement.clientWidth - left - 16;
+			panel.style.width = `${Math.max(width, Math.min(320, room))}px`;
 			frame = requestAnimationFrame(place);
 		};
 		place();
@@ -421,7 +423,7 @@
 												</span>
 											</div>
 										{/if}
-										<div class="flex flex-col">
+										<div class="flex flex-col min-w-0">
 											<span class="text-lg font-medium truncate">{result.name}</span>
 											<span class="text-sm text-gray-500 dark:text-gray-400 font-mono truncate"
 												>{result.address}</span

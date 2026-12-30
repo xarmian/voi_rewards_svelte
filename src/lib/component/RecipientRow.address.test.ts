@@ -51,6 +51,7 @@ test('editing clears selection and drops an in-flight result for its old ticket'
 	const onError = vi.fn();
 	const context = createContext({
 		recipient,
+		destroyed: false,
 		selectedToken: { type: 'native' },
 		isNativeToken: () => true,
 		loadRecipientInfo: () => pending.promise,

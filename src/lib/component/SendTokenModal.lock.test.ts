@@ -10,14 +10,17 @@ import type { Recipient } from '$lib/types/recipients';
 // Loads the component's imports before the test starts, so they don't count against its timeout.
 import './SendTokenModal.svelte';
 
-const params = vi.hoisted(() => ({ get: vi.fn() }));
+const params = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 const wallet = vi.hoisted(() => ({
 	sign: vi.fn(),
 	account: vi.fn((): Promise<unknown> => new Promise(() => {}))
 }));
 const PAGE = vi.hoisted(() => 'A'.repeat(52) + 'Y5HFKQ');
 vi.mock('$lib/utils/algod', () => ({
-	algodClient: { getTransactionParams: () => ({ do: params.get }) },
+	algodClient: {
+		getTransactionParams: () => ({ do: params.get }),
+		sendRawTransaction: () => ({ do: params.post })
+	},
 	algodIndexer: {}
 }));
 vi.mock('$lib/stores/accounts', () => ({ requireAccountInfo: wallet.account }));
@@ -28,7 +31,7 @@ vi.mock('$lib/chain/wallet.svelte', async () => ({
 }));
 
 type FormState = {
-	recipients: Recipient[];
+	recipients: (Recipient & { id?: number })[];
 	isSending: boolean;
 	txState: string;
 	error: string | null;
@@ -39,6 +42,11 @@ type Form = {
 	handlePasteModalConfirm: (rows: Recipient[]) => Promise<void>;
 	handleTokenChange: (token: FungibleTokenType) => void;
 	roundAllDown: () => void;
+	addRecipient: () => void;
+	removeRecipient: (index: number) => void;
+	clearAllRecipients: () => void;
+	combineRecipients: (method: 'sum') => void;
+	handleRetryFailedTransactions: () => void;
 	state: () => FormState;
 };
 
@@ -48,9 +56,11 @@ async function loadModal() {
 	const source = readFileSync(new URL('./SendTokenModal.svelte', import.meta.url), 'utf8');
 	const seeded = source.replace(
 		'</script>',
-		`	({ recipients, isSending, txState, error, selectedToken = selectedToken } = testSeed);
+		`	({ recipients = recipients, isSending, txState, error, selectedToken = selectedToken } = testSeed);
 			testForm = {
 				handleSend, handlePasteModalConfirm, handleTokenChange, roundAllDown,
+				addRecipient, removeRecipient, clearAllRecipients, combineRecipients,
+				handleRetryFailedTransactions,
 				state: () => ({ recipients, isSending, txState, error, selectedToken })
 			};
 		</script>`
@@ -67,7 +77,7 @@ async function loadModal() {
 		Error,
 		AbortController,
 		TextEncoder,
-		testSeed: undefined as FormState | undefined,
+		testSeed: undefined as Partial<FormState> | undefined,
 		testForm: undefined as Form | undefined
 	});
 	runInContext(
@@ -76,7 +86,7 @@ async function loadModal() {
 		}).outputText,
 		context
 	);
-	return (state: FormState) => {
+	return (state: Partial<FormState>) => {
 		context.testSeed = state;
 		const { body } = render(context.exports.default, {
 			props: {
@@ -242,4 +252,61 @@ test('a token with fewer decimals marks the amounts that no longer fit', async (
 	expect(isDisabled(html, button('Use 1.23'))).toBe(false);
 	expect(html).toContain('1 amount has more decimal places than ABC allows.');
 	expect(isDisabled(html, button('Send'))).toBe(true);
+});
+
+test('every way to fill the rows gives each row its own id', async () => {
+	acceptPayments();
+	const draw = await loadModal();
+	const { form }: { form: Form } = draw({
+		isSending: false,
+		txState: 'idle',
+		error: null,
+		selectedToken: ABC
+	});
+	const other = algosdk.generateAccount().addr.toString();
+	const ids = (count: number) => {
+		const found = form.state().recipients.map(({ id }) => id);
+		expect(found).toHaveLength(count);
+		expect(found).not.toContain(undefined);
+		expect(new Set(found).size).toBe(count);
+		return found;
+	};
+
+	const [initial] = ids(1);
+	form.addRecipient();
+	const [first, second] = ids(2);
+	expect(first).toBe(initial);
+	form.removeRecipient(0);
+	expect(ids(1)).toEqual([second]);
+
+	await form.handlePasteModalConfirm([row('1'), row('2')]);
+	ids(2);
+	await form.handlePasteModalConfirm([row('4'), { ...row('5'), address: other }]);
+	const imported = ids(4);
+	form.combineRecipients('sum');
+	expect(ids(2)).toEqual([imported[0], imported[3]]);
+	expect(form.state().recipients.map(({ amount }) => amount)).toEqual(['7', '5']);
+
+	const refusal = `TransactionPool.Remember: transaction ${'A'.repeat(52)}: overspend`;
+	params.post.mockRejectedValue(Object.assign(new Error(refusal), { response: { status: 400 } }));
+	wallet.sign.mockImplementation(async ([group]: algosdk.Transaction[][]) =>
+		group.map((txn) => algosdk.encodeUnsignedSimulateTransaction(txn))
+	);
+	await form.handleSend();
+	form.clearAllRecipients();
+	form.handleRetryFailedTransactions();
+	ids(2);
+	expect(form.state().recipients.map(({ amount }) => amount)).toEqual(['7', '5']);
+
+	form.clearAllRecipients();
+	const [cleared] = ids(1);
+	form.clearAllRecipients();
+	expect(ids(1)).not.toEqual([cleared]);
+});
+
+test('the recipient rows are keyed by their id', () => {
+	const source = readFileSync(new URL('./SendTokenModal.svelte', import.meta.url), 'utf8');
+	expect(source.match(/\{#each [^}]*\}(?=\s*<RecipientRow\s)/)?.[0]).toBe(
+		'{#each recipients as recipient, index (recipient.id)}'
+	);
 });
