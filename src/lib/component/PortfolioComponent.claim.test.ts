@@ -279,7 +279,7 @@ test('a batch whose answer was lost is reported as not confirmed yet, and the ne
 			success: true,
 			tokenName: 'Second',
 			wallet: 'Y',
-			approvalId: 'APPROVAL-2',
+			tokenId: '2',
 			txId: signed[1]
 		}
 	]);
@@ -322,14 +322,14 @@ test('a batch the node refuses is a failure, and the next one is still sent', as
 			success: false,
 			tokenName: 'First',
 			wallet: 'Y',
-			approvalId: 'APPROVAL-1',
+			tokenId: '1',
 			error: refusal.message
 		},
 		{
 			success: true,
 			tokenName: 'Second',
 			wallet: 'Y',
-			approvalId: 'APPROVAL-2',
+			tokenId: '2',
 			txId: signed[1]
 		}
 	]);
@@ -352,24 +352,12 @@ test('a refused retry keeps the notice of the batch sent before it', async () =>
 	]);
 });
 
-// The notice after a run, on a page that still lists both tokens as claimable.
+// The notice after a run, on a page whose list no longer has the approvals.
 async function failureNotice({ context }: ReturnType<typeof bulkClaim>) {
-	const { bulkClaimResults, bulkClaimError, isBulkClaiming, claimableTokensSummary } = context;
-	const fungibleTokens = claimableTokensSummary.map(
-		({ token, approvals }: { token: object; approvals: object[] }) => ({
-			...token,
-			approvals,
-			symbol: 'TOK',
-			balance: 0,
-			decimals: 0,
-			value: 0,
-			imageUrl: '',
-			verified: false
-		})
-	);
+	const { bulkClaimResults, bulkClaimError, isBulkClaiming } = context;
 	const body = await renderWithState(
 		'PortfolioComponent',
-		{ bulkClaimResults, bulkClaimError, isBulkClaiming, fungibleTokens },
+		{ bulkClaimResults, bulkClaimError, isBulkClaiming },
 		{ walletAddress: 'Y' }
 	);
 	return body.match(/<div role="alert"[^]*?<\/div>/)?.[0] ?? '';
@@ -379,19 +367,21 @@ test('the page names the token whose batch the node refused, with the reason', a
 	const h = bulkClaim(vi.fn().mockRejectedValueOnce(refusal).mockResolvedValueOnce({}));
 	await h.run();
 	const notice = await failureNotice(h);
-	expect(notice).toContain('1 claim did not go through.');
+	expect(notice).toContain('1 claim did not go through in the last Claim All.');
 	expect(notice).toContain(`First: ${refusal.message}`);
 	expect(notice).not.toContain('Second');
 });
 
 test('a cancel in the wallet stops the run, and the page names the tokens not tried', async () => {
 	const h = bulkClaim(vi.fn());
-	const signTransactions = vi.fn().mockRejectedValue(new Error('User Rejected Request'));
+	const signTransactions = vi
+		.fn()
+		.mockRejectedValue({ code: 5000, message: 'User Rejected Request' });
 	h.context.signTransactions = signTransactions;
 	await h.run();
 	expect(signTransactions).toHaveBeenCalledOnce();
 	const notice = await failureNotice(h);
-	expect(notice).toContain('2 claims did not go through.');
+	expect(notice).toContain('2 claims did not go through in the last Claim All.');
 	expect(notice).toContain('First: User Rejected Request');
 	expect(notice).toContain('Second: Not tried, because Claim All stopped.');
 });

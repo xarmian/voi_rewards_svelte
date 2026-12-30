@@ -402,11 +402,11 @@
 		const recordNotClaimed = (items: typeof arc200Approvals, error: string) => {
 			bulkClaimResults = [
 				...bulkClaimResults,
-				...items.map(({ token, approval }) => ({
+				...items.map(({ token }) => ({
 					success: false,
 					tokenName: token.name,
 					wallet: claimAccount,
-					approvalId: approval.transactionId,
+					tokenId: token.id,
 					error
 				}))
 			];
@@ -527,11 +527,11 @@
 					if (outcome.status !== 'pending') {
 						bulkClaimResults = [
 							...bulkClaimResults,
-							...batch.tokens.map(({ token, approval }) => ({
+							...batch.tokens.map(({ token }) => ({
 								success: outcome.status === 'confirmed',
 								tokenName: token.name,
 								wallet: claimAccount,
-								approvalId: approval.transactionId,
+								tokenId: token.id,
 								...(outcome.status === 'rejected' ? { error: outcome.error } : { txId })
 							}))
 						];
@@ -555,7 +555,12 @@
 					bulkClaimProgress = (processedCount / totalApprovals) * 100;
 				} catch (error) {
 					// If user cancels or batch fails, mark all in batch as failed
-					const message = (error instanceof Error && error.message) || 'Batch failed';
+					// A WalletConnect wallet refuses with a plain { code, message }, not an Error.
+					const reason =
+						typeof error === 'object' && error !== null && 'message' in error
+							? error.message
+							: error;
+					const message = typeof reason === 'string' && reason ? reason : 'Batch failed';
 					recordNotClaimed(batch.tokens, message);
 
 					// A signer error (disconnected wallet, watch-only account, sender mismatch, or a wallet
@@ -592,9 +597,10 @@
 	}
 
 	function handleTokenClaimed(event: CustomEvent) {
-		const { success, pending, error } = event.detail;
+		const { tokenId, success, pending, error } = event.detail;
 
 		if (success) {
+			bulkClaimResults = bulkClaimResults.filter((result) => result.tokenId !== tokenId);
 			// Refresh the portfolio to update the claimable tokens list
 			refreshPortfolio();
 			refreshTokens();
@@ -664,14 +670,7 @@
 			<PendingClaimNotice claims={shownBulkClaims} on:settled={handleBulkClaimSettled} />
 		</div>
 	{/if}
-	<!-- An approval that leaves the claimable list was claimed some other way, so its line goes too. -->
-	{@const failureLines = failedClaimLines(
-		bulkClaimResults,
-		walletAddress,
-		claimableTokensSummary.flatMap(({ approvals }) =>
-			approvals.map(({ transactionId }) => transactionId)
-		)
-	)}
+	{@const failureLines = failedClaimLines(bulkClaimResults, walletAddress)}
 	{#if !isBulkClaiming && failureLines.length > 0}
 		<div
 			role="alert"
