@@ -8,28 +8,37 @@ import {
 	contractKeyregCost,
 	INCENTIVE_KEYREG_FEE,
 	incentiveKeyregFee,
-	keyregSendFailure,
+	keyregSubmitError,
 	MIN_KEYREG_FEE,
 	onChainKeyregOffer,
 	participateGroupTxns,
 	participatePayment,
-	sendWalletKeyreg
+	sendKeyreg
 } from '$lib/chain/keyreg';
 import { signerMatchesAccount, wrongSignerMessage } from '$lib/chain/signerGate';
 import { FALLBACK_BLOCK_TIME } from '$lib/chain/blockTime';
 import {
-	activeKeyregLock,
+	dropKeyregLock,
 	KEYREG_LOCKED_MESSAGE,
+	loadKeyregLocks,
 	lockKeyreg,
-	RECHECK_FAILED_MESSAGE,
 	resetKeyregLocks
 } from '$lib/chain/keyregLock';
+import { trackPending, type TrackingDependencies } from '$lib/chain/sendAndConfirm';
 import {
 	BLOCK_REWARD_MAX_MICROVOI,
 	BLOCK_REWARD_MIN_MICROVOI
 } from '$lib/rewards/blockRewardConstants';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import Panel from './OnChainEligibilityPanel.svelte';
+import RegisterVoteKey from './RegisterVoteKey.svelte';
+
+vi.mock('$lib/chain/wallet.svelte', async () => ({
+	connectedWallets: (await import('svelte/store')).readable([]),
+	signTransactions: vi.fn(),
+	capturePageSigner: vi.fn()
+}));
+vi.mock('$lib/utils/algod', () => ({ algodClient: {}, algodIndexer: {} }));
 
 // One click for an account that is online without the incentive fee: re-register the keys already
 // on chain with the 2 VOI fee. There is no DOM runner (TASK-124), so the handlers run from the
@@ -51,12 +60,9 @@ const LAST_VALID = 5_001_000;
 // Locks are module state shared by every harness, as by every modal mount.
 beforeEach(() => resetKeyregLocks());
 
-// What the library throws for a group it submitted but could not confirm.
-const unconfirmedSubmission = () =>
-	Object.assign(new Error('confirmation timed out'), {
-		code: 'SIGNER_SUBMISSION_FAILED',
-		groups: [{ state: 'submitted-unconfirmed' }]
-	});
+// A definite refusal: the node names the transaction it looked up.
+const REFUSAL = `TransactionPool.Remember: transaction ${'A'.repeat(52)}: overspend`;
+const nodeRefusal = () => Object.assign(new Error(REFUSAL), { response: { status: 400 } });
 
 function record(
 	changes: Record<string, unknown> = {},
@@ -90,6 +96,47 @@ const params = {
 	genesisHash: new Uint8Array(32).fill(1)
 };
 
+// The participate group as CONTRACT.custom returns it: the payment, then the app call. Any key signs.
+const signingKey = algosdk.generateAccount();
+const group = algosdk.assignGroupID([
+	algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+		sender: OWNER,
+		receiver: CONTRACT_ACCOUNT,
+		amount: 1000,
+		suggestedParams: params
+	}),
+	algosdk.makeApplicationNoOpTxnFromObject({
+		sender: OWNER,
+		appIndex: CONTRACT_ID,
+		suggestedParams: params
+	})
+]);
+const groupTxns = group.map((txn) =>
+	Buffer.from(algosdk.encodeUnsignedTransaction(txn)).toString('base64')
+);
+const APP_TXID = group[1].txID();
+
+// What the network says about a transaction being tracked.
+const never = () => new Promise<never>(() => {});
+const unsettled: TrackingDependencies = {
+	pendingInfo: never,
+	algodRound: never,
+	indexerHasBlock: never,
+	indexerSearch: never
+};
+const landed: TrackingDependencies = {
+	...unsettled,
+	pendingInfo: async () => ({ 'confirmed-round': ROUND + 1 })
+};
+const neverLanded: TrackingDependencies = {
+	pendingInfo: async () => ({}),
+	algodRound: async () => LAST_VALID + 10,
+	indexerHasBlock: async () => true,
+	indexerSearch: async () => ({ 'current-round': LAST_VALID + 10, transactions: [] })
+};
+
+type Sign = (groups: algosdk.Transaction[][], signer: unknown) => Promise<Uint8Array[]>;
+
 function harness(opts: {
 	contract?: boolean;
 	contractIncentive?: string;
@@ -97,16 +144,22 @@ function harness(opts: {
 	recheck?: string;
 	// What the signer funds check returns (its own algod read is tested in the send tests).
 	fundsError?: string | null;
+	tracking?: TrackingDependencies;
 }) {
 	const functions = [
 		'signerOrError',
+		'submitKeyreg',
+		'handleSubmit',
 		'registerWalletVoteKey',
 		'registerStakingContractVoteKey',
 		'registerOnChainKeys',
 		'goOfflineWalletVoteKey',
 		'goOfflineStakingContractVoteKey',
 		'loadAccountRecord',
-		'recheckLock'
+		'syncLocks',
+		'refuseIfLocked',
+		'trackLock',
+		'settledText'
 	]
 		.map((fn) => {
 			const body = source.match(new RegExp(`(?:async )?function ${fn}\\([^]*?\\n\\t\\}`))?.[0];
@@ -115,9 +168,7 @@ function harness(opts: {
 		})
 		.join('\n');
 	// The offer the panel shows; extracted when present, so the send tests run without it.
-	const displayed = ['displayedOffer', 'displayedLock']
-		.map((fn) => source.match(new RegExp(`function ${fn}\\([^]*?\\n\\t\\}`))?.[0] ?? '')
-		.join('\n');
+	const displayed = source.match(/function displayedOffer\([^]*?\n\t\}/)?.[0] ?? '';
 	const contract = opts.contract ?? false;
 	const reads = [...(opts.reads ?? [record()])];
 	const accountInformation = vi.fn(() => ({
@@ -130,10 +181,16 @@ function harness(opts: {
 		})
 	}));
 	const getTransactionParams = vi.fn(() => ({ do: async () => params }));
-	const signAndSendTransactions = vi.fn().mockResolvedValue(true);
+	const signTransactions = vi.fn<Sign>(async (groups) =>
+		groups.flat().map((txn) => txn.signTxn(signingKey.sk))
+	);
+	const sendDeps = {
+		send: vi.fn().mockResolvedValue({}),
+		waitForConfirmation: vi.fn().mockResolvedValue({ 'confirmed-round': ROUND + 1 })
+	};
 	const setExtraTxns = vi.fn();
 	const participate = vi.fn().mockResolvedValue({ obj: {} });
-	const custom = vi.fn().mockResolvedValue({ txns: ['txn1', 'txn2'] });
+	const custom = vi.fn().mockResolvedValue({ txns: groupTxns });
 	const CONTRACT = vi.fn(function () {
 		return {
 			participate,
@@ -153,6 +210,8 @@ function harness(opts: {
 		Buffer,
 		Number,
 		String,
+		AbortController,
+		Uint8Array,
 		canSignTransactions: true,
 		capturePageSigner: () => ({ address: signer }),
 		signerMatchesAccount,
@@ -172,10 +231,7 @@ function harness(opts: {
 		CONTRACT,
 		abi: { custom: {} },
 		algodClient: { accountInformation, getTransactionParams },
-		algosdk: {
-			waitForConfirmation: vi.fn().mockResolvedValue({}),
-			decodeUnsignedTransaction: () => ({ txID: () => 'tx', lastValid: BigInt(LAST_VALID) })
-		},
+		algosdk: { decodeUnsignedTransaction: algosdk.decodeUnsignedTransaction },
 		votingKey: '',
 		selectionKey: '',
 		stateProofKey: '',
@@ -186,13 +242,15 @@ function harness(opts: {
 		keyregPasteAccount: 'SOMEONE',
 		pastedUriFee: 1000,
 		incentiveNotice: 'old notice',
-		signAndSendTransactions,
+		signTransactions,
+		sendDeps,
+		sendingTxid: null,
 		onSuccess: vi.fn(),
 		onChainKeyregOffer,
 		buildWalletKeyregTxn,
-		sendWalletKeyreg,
+		sendKeyreg,
 		incentiveKeyregFee,
-		keyregSendFailure,
+		keyregSubmitError,
 		participatePayment,
 		contractIncentiveOf,
 		signerFundsError,
@@ -201,25 +259,36 @@ function harness(opts: {
 		MIN_KEYREG_FEE,
 		NO_OFFER: { kind: 'none' },
 		BALANCE_RANGE,
-		lockKeyreg,
-		activeKeyregLock,
+		loadKeyregLocks,
+		dropKeyregLock,
 		KEYREG_LOCKED_MESSAGE,
-		RECHECK_FAILED_MESSAGE,
-		accountRecord: null,
-		shownLock: null,
-		rechecking: false
+		trackPending,
+		trackingDeps: opts.tracking ?? unsettled,
+		trackers: new Map(),
+		trackedAccount: null,
+		lockAccount: contract ? CONTRACT_ACCOUNT : WALLET,
+		destroyed: false,
+		locks: [],
+		settled: [],
+		accountRecord: null
 	});
-	runInContext(ts.transpileModule(`${functions}\n${displayed}`, {}).outputText, context);
+	runInContext(
+		ts.transpileModule(`${functions}\n${displayed}`, {
+			compilerOptions: { target: ts.ScriptTarget.ES2022 }
+		}).outputText,
+		context
+	);
 	return {
 		context,
 		accountInformation,
 		getTransactionParams,
-		signAndSendTransactions,
+		signTransactions,
+		sendDeps,
 		participate,
 		setExtraTxns,
 		contractIncentiveOf,
 		signerFundsError,
-		sends: [CONTRACT, participate, custom, setExtraTxns, signAndSendTransactions],
+		sends: [CONTRACT, participate, custom, setExtraTxns, signTransactions, sendDeps.send],
 		run: () => runInContext('registerOnChainKeys()', context) as Promise<void>,
 		call: (name: string) => runInContext(`${name}()`, context) as Promise<void>,
 		// The mount read of the keyreg account's record.
@@ -230,16 +299,36 @@ function harness(opts: {
 				'displayedOffer(accountRecord, currentAccount, isStakingContract, contractIncentive)',
 				context
 			),
-		// The lock the panel is given.
-		shownLock: () => runInContext('displayedLock(shownLock, currentAccount)', context)
+		// A Register Key click, until its send (which handleSubmit doesn't wait for) has ended.
+		submit: async () => {
+			await runInContext('handleSubmit()', context);
+			await vi.waitFor(() => expect(context.transactionStatus).toMatch(/^(idle|success)$/));
+		},
+		// The component's reactive statement: on open, an account change or a storage event.
+		sync: () => runInContext('syncLocks(lockAccount)', context),
+		// The pending changes the footer shows.
+		shownLocks: () => context.locks,
+		settledTexts: () => runInContext('settled.map((entry) => settledText(entry, locks))', context)
 	};
 }
 
 const bytes = (key: Uint8Array | undefined) => Array.from(key ?? []);
 
+// The dialog as it opens, rendered on the server over the locks held now.
+const dialog = (contract = false) =>
+	render(RegisterVoteKey, {
+		props: {
+			pageAddress: contract ? OWNER : WALLET,
+			walletAddress: contract ? CONTRACT_ACCOUNT : WALLET,
+			parentWalletAddress: contract ? OWNER : null,
+			contractId: contract ? CONTRACT_ID : null,
+			onSuccess: vi.fn()
+		}
+	}).body.replace(/\s+/g, ' ');
+
 function sentWalletTxn(h: ReturnType<typeof harness>): algosdk.Transaction {
-	expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
-	const [groups] = h.signAndSendTransactions.mock.calls[0];
+	expect(h.signTransactions).toHaveBeenCalledOnce();
+	const [groups] = h.signTransactions.mock.calls[0];
 	expect(groups).toHaveLength(1);
 	expect(groups[0]).toHaveLength(1);
 	return groups[0][0];
@@ -342,8 +431,8 @@ describe('re-registering the on-chain keys', () => {
 			Array.from(stateProof)
 		]);
 		expect(h.setExtraTxns.mock.calls[0][0][0].payment).toBe(2_000_000);
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
-		expect(h.signAndSendTransactions.mock.calls[0][1]).toEqual({ address: OWNER });
+		expect(h.signTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions.mock.calls[0][1]).toEqual({ address: OWNER });
 		expect(h.context.transactionStatus).toBe('success');
 	});
 
@@ -389,7 +478,7 @@ describe('re-registering the on-chain keys', () => {
 		const h = harness({ reads: [fresh] });
 		h.context.votingKey = 'UNCHANGED';
 		await h.run();
-		expect(h.signAndSendTransactions).not.toHaveBeenCalled();
+		expect(h.signTransactions).not.toHaveBeenCalled();
 		expect(h.getTransactionParams).not.toHaveBeenCalled();
 		expect(h.context.error).toMatch(/nothing was sent/);
 		expect(h.context.transactionStatus).toBe('idle');
@@ -411,7 +500,7 @@ describe('re-registering the on-chain keys', () => {
 		const second = h.run();
 		await Promise.all([first, second]);
 		expect(h.accountInformation).toHaveBeenCalledOnce();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 	});
 
 	test('a click during a paste or another transaction does nothing', async () => {
@@ -450,83 +539,99 @@ function fillForm(h: ReturnType<typeof harness>) {
 		stateProofKey: Buffer.from(stateProof).toString('base64'),
 		firstRound: '4000000',
 		lastRound: '9000000',
-		keyDilution: '2237'
+		keyDilution: '2237',
+		keyregPasteAccount: null
 	});
 }
-
-const lockOf = (account: string) => activeKeyregLock(account, ROUND);
 
 describe('every keyreg send that may have landed locks its account', () => {
 	// Manual registration runs the same send functions handleSubmit calls, with the form filled.
 	test.each([
-		['manual registration', 'registerWalletVoteKey'],
-		['one-click', 'registerOnChainKeys'],
-		['go offline', 'goOfflineWalletVoteKey']
-	])('%s from a wallet: a send not confirmed in time', async (_, name) => {
+		['manual registration', 'registerWalletVoteKey', 'register'],
+		['one-click', 'registerOnChainKeys', 'register'],
+		['go offline', 'goOfflineWalletVoteKey', 'offline']
+	])('%s from a wallet: a send not confirmed in time', async (_, name, action) => {
 		const h = harness({});
 		fillForm(h);
-		h.context.algosdk.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
+		h.sendDeps.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
 		await h.call(name);
 		const tx = sentWalletTxn(h);
-		expect(h.context.error).toMatch(/not confirmed/);
-		const lock = { account: WALLET, txid: tx.txID(), lastValid: LAST_VALID };
-		expect(lockOf(WALLET)).toEqual(lock);
-		expect(h.shownLock()).toEqual(lock);
+		// The footer's pending change says it, so there is no error beside it.
+		expect(h.context.error).toBeNull();
+		const lock = {
+			account: WALLET,
+			txid: tx.txID(),
+			lastValid: LAST_VALID,
+			action,
+			createdAt: expect.any(Number)
+		};
+		expect(loadKeyregLocks(WALLET)).toEqual([lock]);
+		expect(h.shownLocks()).toEqual([lock]);
 	});
 
 	test.each([
-		['manual registration', 'registerStakingContractVoteKey'],
-		['one-click', 'registerOnChainKeys'],
-		['go offline', 'goOfflineStakingContractVoteKey']
-	])('%s from a staking contract', async (_, name) => {
-		for (const outcome of ['unconfirmed', 'no result'] as const) {
+		['manual registration', 'registerStakingContractVoteKey', 'register'],
+		['one-click', 'registerOnChainKeys', 'register'],
+		['go offline', 'goOfflineStakingContractVoteKey', 'offline']
+	])('%s from a staking contract', async (_, name, action) => {
+		for (const outcome of ['unconfirmed', 'no answer'] as const) {
 			resetKeyregLocks();
 			const h = harness({ contract: true });
 			fillForm(h);
 			if (outcome === 'unconfirmed')
-				h.signAndSendTransactions.mockRejectedValueOnce(unconfirmedSubmission());
-			else h.signAndSendTransactions.mockResolvedValueOnce(undefined);
+				h.sendDeps.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
+			else h.sendDeps.send.mockRejectedValueOnce(new Error('network disconnected'));
 			await h.call(name);
-			expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
-			const lock = { account: CONTRACT_ACCOUNT, txid: 'tx', lastValid: LAST_VALID };
-			expect(lockOf(CONTRACT_ACCOUNT), outcome).toEqual(lock);
-			expect(h.shownLock(), outcome).toEqual(lock);
+			expect(h.signTransactions).toHaveBeenCalledOnce();
+			const lock = {
+				account: CONTRACT_ACCOUNT,
+				txid: APP_TXID,
+				lastValid: LAST_VALID,
+				action,
+				createdAt: expect.any(Number)
+			};
+			expect(loadKeyregLocks(CONTRACT_ACCOUNT), outcome).toEqual([lock]);
+			expect(h.shownLocks(), outcome).toEqual([lock]);
 		}
 	});
 
 	test.each([
-		'registerWalletVoteKey',
-		'registerStakingContractVoteKey',
-		'goOfflineWalletVoteKey',
-		'goOfflineStakingContractVoteKey'
-	])('%s sets the lock in the send path itself', (name) => {
+		['registerWalletVoteKey', 'account: sender', 'register'],
+		['registerStakingContractVoteKey', 'account', 'register'],
+		['goOfflineWalletVoteKey', 'account: sender', 'offline'],
+		['goOfflineStakingContractVoteKey', 'account', 'offline']
+	])('%s sets the lock in the send path itself', (name, account, action) => {
 		const body = source.match(new RegExp(`async function ${name}\\([^]*?\\n\\t\\}`))?.[0] ?? '';
-		expect(body).toMatch(/shownLock = lockKeyreg\(/);
+		expect(body).toMatch(
+			new RegExp(`submitKeyreg\\(\\s*\\{ ${account}, action: '${action}', txns`)
+		);
 	});
 });
 
 describe('a failure that cannot have landed does not lock', () => {
 	test.each([
-		['a wallet rejection', () => new Error('User rejected')],
-		[
-			'a library error that sent nothing',
-			() =>
-				Object.assign(new Error('rejected'), {
-					code: 'SIGNER_SUBMISSION_FAILED',
-					groups: [{ state: 'not-sent' }]
-				})
-		]
-	])('%s keeps the one-click available', async (_, failure) => {
+		['a refused signature', 'User rejected'],
+		['a definite refusal by the node', REFUSAL]
+	])('%s shows its error, leaves no lock and keeps the one-click available', async (_, message) => {
 		for (const contract of [false, true]) {
 			resetKeyregLocks();
+			const account = contract ? CONTRACT_ACCOUNT : WALLET;
 			const h = harness({ contract });
-			h.signAndSendTransactions.mockRejectedValueOnce(failure());
+			const lockedAtSend: number[] = [];
+			if (message === REFUSAL) {
+				h.sendDeps.send.mockImplementationOnce(async () => {
+					lockedAtSend.push(loadKeyregLocks(account).length);
+					throw nodeRefusal();
+				});
+			} else h.signTransactions.mockRejectedValueOnce(new Error(message));
 			await h.run();
-			expect(h.context.error).toBe(failure().message);
-			expect(lockOf(contract ? CONTRACT_ACCOUNT : WALLET)).toBeNull();
-			expect(h.shownLock()).toBeNull();
+			expect(h.context.error).toBe(message);
+			expect(lockedAtSend).toEqual(message === REFUSAL ? [1] : []);
+			expect(h.sendDeps.waitForConfirmation).not.toHaveBeenCalled();
+			expect(loadKeyregLocks(account)).toEqual([]);
+			expect(h.shownLocks()).toEqual([]);
 			await h.run();
-			expect(h.signAndSendTransactions).toHaveBeenCalledTimes(2);
+			expect(h.signTransactions).toHaveBeenCalledTimes(2);
 			expect(h.context.transactionStatus).toBe('success');
 		}
 	});
@@ -539,12 +644,12 @@ describe('a failure that cannot have landed does not lock', () => {
 	])('a wallet rejection in %s does not lock', async (name) => {
 		const h = harness({ contract: name.includes('StakingContract') });
 		fillForm(h);
-		h.signAndSendTransactions.mockRejectedValueOnce(new Error('User rejected'));
+		h.signTransactions.mockRejectedValueOnce(new Error('User rejected'));
 		await h.call(name);
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 		expect(h.context.error).toBe('User rejected');
-		expect(lockOf(WALLET)).toBeNull();
-		expect(lockOf(CONTRACT_ACCOUNT)).toBeNull();
+		expect(loadKeyregLocks(WALLET)).toEqual([]);
+		expect(loadKeyregLocks(CONTRACT_ACCOUNT)).toEqual([]);
 	});
 
 	test('a failure before signing keeps the one-click available', async () => {
@@ -556,9 +661,9 @@ describe('a failure that cannot have landed does not lock', () => {
 		}));
 		await h.run();
 		expect(h.context.error).toBe('algod down');
-		expect(lockOf(WALLET)).toBeNull();
+		expect(loadKeyregLocks(WALLET)).toEqual([]);
 		await h.run();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 		expect(h.context.transactionStatus).toBe('success');
 	});
 
@@ -570,8 +675,8 @@ describe('a failure that cannot have landed does not lock', () => {
 		const h = harness(opts);
 		await h.run();
 		expect(h.context.error).toMatch(/nothing was sent/);
-		expect(lockOf(WALLET)).toBeNull();
-		expect(lockOf(CONTRACT_ACCOUNT)).toBeNull();
+		expect(loadKeyregLocks(WALLET)).toEqual([]);
+		expect(loadKeyregLocks(CONTRACT_ACCOUNT)).toEqual([]);
 	});
 
 	test.each([
@@ -588,15 +693,15 @@ describe('a failure that cannot have landed does not lock', () => {
 		expect(h.context.error).toBe('short of funds');
 		for (const call of h.sends) expect(call).not.toHaveBeenCalled();
 		expect(h.context.transactionStatus).toBe('idle');
-		expect(lockOf(WALLET)).toBeNull();
-		expect(lockOf(CONTRACT_ACCOUNT)).toBeNull();
+		expect(loadKeyregLocks(WALLET)).toEqual([]);
+		expect(loadKeyregLocks(CONTRACT_ACCOUNT)).toEqual([]);
 	});
 
 	test('a signer refused before the send keeps the one-click available', async () => {
 		const h = harness({ contract: true });
 		h.context.capturePageSigner = () => ({ address: 'SOMEONE ELSE' });
 		await h.run();
-		expect(lockOf(CONTRACT_ACCOUNT)).toBeNull();
+		expect(loadKeyregLocks(CONTRACT_ACCOUNT)).toEqual([]);
 	});
 });
 
@@ -606,28 +711,29 @@ describe('the one-click while a keyreg may still land', () => {
 	test('a manual registration that timed out blocks the one-click', async () => {
 		const h = harness({});
 		fillForm(h);
-		h.context.algosdk.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
+		h.sendDeps.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
 		await h.call('registerWalletVoteKey');
 		const txid = sentWalletTxn(h).txID();
 		await h.run();
 		expect(h.accountInformation).toHaveBeenCalledOnce();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 		expect(h.getTransactionParams).toHaveBeenCalledOnce();
 		expect(h.context.error).toMatch(LOCKED);
 		expect(h.context.transactionStatus).toBe('idle');
-		expect(h.shownLock()).toMatchObject({ txid });
+		expect(h.shownLocks()).toMatchObject([{ txid }]);
 	});
 
 	test('a one-click that timed out blocks it again after the modal is reopened', async () => {
 		const first = harness({});
-		first.context.algosdk.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
+		first.sendDeps.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
 		await first.run();
 		const txid = sentWalletTxn(first).txID();
 
 		const reopened = harness({});
 		await reopened.mount();
+		reopened.sync();
 		expect(reopened.shown()).toMatchObject({ kind: 'offer' });
-		expect(reopened.shownLock()).toEqual({ account: WALLET, txid, lastValid: LAST_VALID });
+		expect(reopened.shownLocks()).toMatchObject([{ account: WALLET, txid, lastValid: LAST_VALID }]);
 		const body = render(Panel, {
 			props: {
 				offer: reopened.shown(),
@@ -635,175 +741,217 @@ describe('the one-click while a keyreg may still land', () => {
 				canRegister: true,
 				disabled: false,
 				onRegister: vi.fn(),
-				unconfirmed: reopened.shownLock()
+				locked: reopened.shownLocks().length > 0
 			}
 		}).body.replace(/\s+/g, ' ');
 		expect(body).not.toContain('<button');
-		expect(body).toContain('may still go through');
-		expect(body).toContain(`href="https://block.voi.network/explorer/transaction/${txid}"`);
+		const footer = dialog();
+		expect(footer).toContain('may still go through');
+		expect(footer).toContain(`href="https://block.voi.network/explorer/transaction/${txid}"`);
 
 		await reopened.run();
-		expect(reopened.signAndSendTransactions).not.toHaveBeenCalled();
+		expect(reopened.signTransactions).not.toHaveBeenCalled();
 		expect(reopened.getTransactionParams).not.toHaveBeenCalled();
 		expect(reopened.context.error).toMatch(LOCKED);
 	});
 
-	test('a contract one-click with no result blocks it again after the modal is reopened', async () => {
+	test('a contract one-click with no answer blocks it again after the modal is reopened', async () => {
 		const first = harness({ contract: true });
-		first.signAndSendTransactions.mockResolvedValueOnce(undefined);
+		first.sendDeps.send.mockRejectedValueOnce(new Error('network disconnected'));
 		await first.run();
 		const reopened = harness({ contract: true });
-		await reopened.mount();
-		expect(reopened.shownLock()).toMatchObject({ txid: 'tx' });
+		reopened.sync();
+		expect(reopened.shownLocks()).toMatchObject([{ txid: APP_TXID }]);
 		await reopened.run();
 		for (const call of reopened.sends) expect(call).not.toHaveBeenCalled();
 		expect(reopened.context.error).toMatch(LOCKED);
 	});
 
-	test('a lock holds through its last valid round and clears after it', async () => {
-		const first = harness({});
-		first.context.algosdk.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
-		await first.run();
-
-		const atLast = harness({ reads: [record({ round: BigInt(LAST_VALID) })] });
-		await atLast.mount();
-		expect(atLast.shownLock()).not.toBeNull();
-		await atLast.run();
-		expect(atLast.signAndSendTransactions).not.toHaveBeenCalled();
-
-		const after = harness({ reads: [record({ round: BigInt(LAST_VALID + 1) })] });
-		await after.mount();
-		expect(after.shownLock()).toBeNull();
-		await after.run();
-		expect(after.context.error).toBeNull();
-		expect(after.signAndSendTransactions).toHaveBeenCalledOnce();
-		expect(after.context.transactionStatus).toBe('success');
-	});
-
-	test('a lock clears at the fresh read once its round has passed', async () => {
-		lockKeyreg(WALLET, 'OLD', LAST_VALID);
-		const h = harness({ reads: [record(), record({ round: BigInt(LAST_VALID + 1) })] });
-		await h.mount();
-		expect(h.shownLock()).toMatchObject({ txid: 'OLD' });
-		await h.run();
-		expect(h.shownLock()).toBeNull();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
-	});
-
-	test('checking again after the last valid round clears the lock without reopening', async () => {
-		lockKeyreg(WALLET, 'OLD', LAST_VALID);
-		const h = harness({
-			reads: [record({ round: BigInt(LAST_VALID) }), record({ round: BigInt(LAST_VALID + 1) })]
-		});
-		await h.mount();
-		expect(h.shownLock()).toMatchObject({ txid: 'OLD' });
-		await h.call('recheckLock');
-		expect(h.shownLock()).toBeNull();
-		expect(h.shown()).toMatchObject({ kind: 'offer' });
-		expect(h.context.rechecking).toBe(false);
-		for (const call of h.sends) expect(call).not.toHaveBeenCalled();
-	});
-
-	test('checking again clears the refusal message once the lock has ended', async () => {
-		lockKeyreg(WALLET, 'OLD', LAST_VALID);
-		const h = harness({
-			reads: [record({ round: BigInt(LAST_VALID) }), record({ round: BigInt(LAST_VALID + 1) })]
-		});
-		await h.run();
-		expect(h.context.error).toMatch(LOCKED);
-		await h.call('recheckLock');
-		expect(h.shownLock()).toBeNull();
-		expect(h.context.error).toBeNull();
-	});
-
-	test('checking again at or before the last valid round keeps the lock and the message', async () => {
-		lockKeyreg(WALLET, 'OLD', LAST_VALID);
-		const h = harness({ reads: [record({ round: BigInt(LAST_VALID) })] });
-		await h.run();
-		await h.call('recheckLock');
-		expect(h.shownLock()).toMatchObject({ txid: 'OLD' });
-		expect(h.context.error).toMatch(LOCKED);
-		expect(h.signAndSendTransactions).not.toHaveBeenCalled();
-	});
-
-	test('a check that cannot read the account says so and keeps the lock', async () => {
-		lockKeyreg(WALLET, 'OLD', LAST_VALID);
-		const h = harness({ reads: [record({ round: BigInt(LAST_VALID) }), new Error('algod down')] });
-		await h.mount();
-		await h.call('recheckLock');
-		expect(h.shownLock()).toMatchObject({ txid: 'OLD' });
-		expect(h.context.error).toMatch(/Couldn't read this account/);
-		expect(h.context.rechecking).toBe(false);
-	});
-
-	test('checking again leaves a message from another action alone, whatever the read', async () => {
-		const other = 'Warning: The address in the pasted partkeyinfo does not match the account';
-		lockKeyreg(WALLET, 'OLD', LAST_VALID);
-		const ended = harness({ reads: [record({ round: BigInt(LAST_VALID + 1) })] });
-		ended.context.error = other;
-		await ended.call('recheckLock');
-		expect(ended.shownLock()).toBeNull();
-		expect(ended.context.error).toBe(other);
-
-		lockKeyreg(WALLET, 'OLD', LAST_VALID);
-		const failed = harness({ reads: [new Error('algod down')] });
-		failed.context.error = other;
-		await failed.call('recheckLock');
-		expect(failed.context.error).toBe(other);
-	});
-
-	test('a successful check after a failed one drops the read-failure message', async () => {
-		lockKeyreg(WALLET, 'OLD', LAST_VALID);
-		const h = harness({ reads: [new Error('algod down'), record({ round: BigInt(LAST_VALID) })] });
-		await h.call('recheckLock');
-		expect(h.context.error).toBe(RECHECK_FAILED_MESSAGE);
-		await h.call('recheckLock');
-		expect(h.shownLock()).toMatchObject({ txid: 'OLD' });
-		expect(h.context.error).toBeNull();
-	});
-
-	test('a check that returns after a send started leaves the message alone', async () => {
-		lockKeyreg(WALLET, 'OLD', LAST_VALID);
-		const h = harness({ reads: [record({ round: BigInt(LAST_VALID + 1) })] });
-		h.context.error = KEYREG_LOCKED_MESSAGE;
-		const check = h.call('recheckLock');
-		// A form send starts while the read is in flight.
-		h.context.transactionStatus = 'building';
-		await check;
-		expect(h.context.error).toBe(KEYREG_LOCKED_MESSAGE);
-	});
-
-	test('checking again does nothing while a transaction is in progress', async () => {
-		lockKeyreg(WALLET, 'OLD', LAST_VALID);
-		const h = harness({ reads: [record({ round: BigInt(LAST_VALID + 1) })] });
-		h.context.transactionStatus = 'signing';
-		await h.call('recheckLock');
-		expect(h.accountInformation).not.toHaveBeenCalled();
-	});
-
 	test("another account's lock does not block the one-click", async () => {
-		lockKeyreg(OWNER, 'OTHER', LAST_VALID);
+		lockKeyreg(OWNER, 'OTHER', LAST_VALID, 'register');
 		const h = harness({});
-		await h.mount();
-		expect(h.shownLock()).toBeNull();
+		h.sync();
+		expect(h.shownLocks()).toEqual([]);
 		await h.run();
-		expect(h.signAndSendTransactions).toHaveBeenCalledOnce();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
 	});
 
 	test('the lock is shown only for the account it was read for', () => {
+		lockKeyreg(OWNER, 'OTHER', LAST_VALID, 'register');
 		const h = harness({});
-		h.context.shownLock = { account: OWNER, txid: 'OTHER', lastValid: LAST_VALID };
-		expect(h.shownLock()).toBeNull();
-		h.context.shownLock = { account: WALLET, txid: 'MINE', lastValid: LAST_VALID };
-		expect(h.shownLock()).toMatchObject({ txid: 'MINE' });
+		h.sync();
+		expect(h.shownLocks()).toEqual([]);
+		lockKeyreg(WALLET, 'MINE', LAST_VALID, 'register');
+		h.sync();
+		expect(h.shownLocks()).toMatchObject([{ txid: 'MINE' }]);
 	});
 
-	test('a mount read that fails shows no lock and no offer', async () => {
-		lockKeyreg(WALLET, 'OLD', LAST_VALID);
+	test('a mount read that fails shows no offer, and the lock is still shown', async () => {
+		lockKeyreg(WALLET, 'OLD', LAST_VALID, 'register');
 		const h = harness({ reads: [new Error('algod down')] });
+		h.sync();
 		await h.mount();
 		expect(h.shown()).toEqual({ kind: 'none' });
-		expect(h.shownLock()).toBeNull();
+		expect(h.shownLocks()).toMatchObject([{ txid: 'OLD' }]);
+	});
+});
+
+describe('a keyreg that may still land', () => {
+	// A send whose confirmation is lost.
+	const loseAnswer = (h: ReturnType<typeof harness>) =>
+		h.sendDeps.waitForConfirmation.mockRejectedValueOnce(new Error('timeout'));
+
+	test.each([
+		['a wallet account', false],
+		['a staking contract', true]
+	])('Register Key again after a timeout asks %s to sign once in total', async (_, contract) => {
+		const h = harness({ contract });
+		fillForm(h);
+		loseAnswer(h);
+		await h.submit();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
+		await h.submit();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
+		expect(h.context.error).toBe(KEYREG_LOCKED_MESSAGE);
+	});
+
+	test.each([
+		['a wallet account', false, 'goOfflineWalletVoteKey'],
+		['a staking contract', true, 'goOfflineStakingContractVoteKey']
+	])('going offline still reaches signing for %s', async (_, contract, goOffline) => {
+		const account = contract ? CONTRACT_ACCOUNT : WALLET;
+		lockKeyreg(account, 'REGISTRATION', LAST_VALID, 'register');
+		const h = harness({ contract });
+		h.sync();
+		await h.call(goOffline);
+		expect(h.signTransactions).toHaveBeenCalledOnce();
+		expect(h.context.transactionStatus).toBe('success');
+		expect(h.shownLocks()).toMatchObject([{ txid: 'REGISTRATION' }]);
+	});
+
+	test('a tracked confirmation drops the lock, says so and sends nothing', async () => {
+		lockKeyreg(WALLET, 'OLD', LAST_VALID, 'register');
+		const h = harness({ tracking: landed, reads: [record({ incentiveEligible: true })] });
+		h.context.accountRecord = { account: WALLET, info: record() };
+		h.sync();
+		expect(h.shownLocks()).toMatchObject([{ txid: 'OLD' }]);
+		await vi.waitFor(() => expect(h.context.onSuccess).toHaveBeenCalledExactlyOnceWith(true));
+		expect(loadKeyregLocks(WALLET)).toEqual([]);
+		expect(h.shownLocks()).toEqual([]);
+		expect(h.settledTexts()).toEqual(['The earlier registration went through.']);
+		await vi.waitFor(() => expect(h.context.accountRecord).not.toBeNull());
+		expect(h.shown()).toEqual({ kind: 'none' });
+		for (const call of h.sends) expect(call).not.toHaveBeenCalled();
+	});
+
+	test('an expired one drops the lock, says so and lets Register Key send again', async () => {
+		const h = harness({ tracking: neverLanded });
+		fillForm(h);
+		loseAnswer(h);
+		await h.submit();
+		await vi.waitFor(() => expect(h.settledTexts()).toHaveLength(1));
+		expect(h.settledTexts()).toEqual([
+			'The earlier registration did not go through. You can make it again.'
+		]);
+		expect(loadKeyregLocks(WALLET)).toEqual([]);
+		expect(h.context.onSuccess).not.toHaveBeenCalled();
+		expect(h.signTransactions).toHaveBeenCalledOnce();
+		await h.submit();
+		expect(h.signTransactions).toHaveBeenCalledTimes(2);
+		expect(h.context.transactionStatus).toBe('success');
+	});
+});
+
+describe('a keyreg being sent', () => {
+	const accounts = [
+		['a wallet account', false],
+		['a staking contract', true]
+	] as const;
+
+	// A Register Key click that has been submitted and waits for its confirmation.
+	async function submitting(opts: Parameters<typeof harness>[0]) {
+		const h = harness(opts);
+		fillForm(h);
+		const confirmation = Promise.withResolvers<{ 'confirmed-round': number }>();
+		h.sendDeps.waitForConfirmation.mockReturnValueOnce(confirmation.promise);
+		const done = h.submit();
+		await vi.waitFor(() => expect(h.sendDeps.waitForConfirmation).toHaveBeenCalledOnce());
+		return {
+			h,
+			confirm: async () => {
+				confirmation.resolve({ 'confirmed-round': ROUND + 1 });
+				await done;
+			}
+		};
+	}
+
+	test.each(accounts)(
+		'a second dialog lists it and asks for no signature, for %s',
+		async (_, contract) => {
+			const account = contract ? CONTRACT_ACCOUNT : WALLET;
+			const first = await submitting({ contract });
+			const txid = first.h.signTransactions.mock.calls[0][0][0].at(-1)?.txID();
+
+			const second = harness({ contract });
+			fillForm(second);
+			second.sync();
+			expect(second.shownLocks()).toMatchObject([{ account, txid, action: 'register' }]);
+			await second.submit();
+			expect(second.signTransactions).not.toHaveBeenCalled();
+			expect(second.context.error).toBe(KEYREG_LOCKED_MESSAGE);
+
+			await first.confirm();
+			expect(first.h.context.transactionStatus).toBe('success');
+			expect(loadKeyregLocks(account)).toEqual([]);
+		}
+	);
+
+	test.each(accounts)(
+		'of two dialogs that both reached signing only the first submits, for %s',
+		async (_, contract) => {
+			const [first, second] = [harness({ contract }), harness({ contract })];
+			const signatures = [first, second].map((h) => {
+				fillForm(h);
+				const asked = Promise.withResolvers<void>();
+				const sign = h.signTransactions.getMockImplementation()!;
+				h.signTransactions.mockImplementationOnce(async (groups, signer) => {
+					await asked.promise;
+					return sign(groups, signer);
+				});
+				return asked;
+			});
+			first.sendDeps.waitForConfirmation.mockReturnValueOnce(never());
+			void runInContext('handleSubmit()', first.context);
+			const secondDone = second.submit();
+			await vi.waitFor(() => {
+				expect(first.signTransactions).toHaveBeenCalledOnce();
+				expect(second.signTransactions).toHaveBeenCalledOnce();
+			});
+
+			signatures[0].resolve();
+			await vi.waitFor(() => expect(first.sendDeps.send).toHaveBeenCalledOnce());
+			signatures[1].resolve();
+			await secondDone;
+			expect(second.sendDeps.send).not.toHaveBeenCalled();
+			expect(second.context.error).toBe(KEYREG_LOCKED_MESSAGE);
+			expect(second.context.transactionStatus).toBe('idle');
+			// The first one's lock is untouched, and the second dialog now lists it.
+			expect(loadKeyregLocks(contract ? CONTRACT_ACCOUNT : WALLET)).toHaveLength(1);
+			expect(second.shownLocks()).toHaveLength(1);
+		}
+	);
+
+	test('a storage event does not list it in its own dialog, and onSuccess runs once', async () => {
+		const { h, confirm } = await submitting({ tracking: landed });
+		expect(loadKeyregLocks(WALLET)).toHaveLength(1);
+		h.sync();
+		expect(h.shownLocks()).toEqual([]);
+		// Time for a tracker, had one started, to report that it landed.
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(h.context.onSuccess).not.toHaveBeenCalled();
+		await confirm();
+		expect(h.context.onSuccess).toHaveBeenCalledExactlyOnceWith(true);
+		expect(h.settledTexts()).toEqual([]);
 	});
 });
 
@@ -865,15 +1013,6 @@ describe('the eligibility panel', () => {
 			}
 		}).body.replace(/\s+/g, ' ');
 
-	test('offers Check again on the lock line, instead of the button, when given a recheck', () => {
-		const body = html({ unconfirmed: { txid: 'TXID123' }, onRecheck: vi.fn() });
-		expect(body).toContain('Check again');
-		expect(body).not.toContain('Pay 2 VOI and re-register');
-		const busy = html({ unconfirmed: { txid: 'TXID123' }, onRecheck: vi.fn(), rechecking: true });
-		expect(busy).toMatch(/<button[^>]*disabled[^>]*>[^]*Check again/);
-		expect(busy).toMatch(/<button[^>]*aria-busy="true"/);
-	});
-
 	test('explains the re-registration and shows the key end and the button', () => {
 		const body = html({});
 		expect(body).toContain('Make your current registration eligible');
@@ -902,13 +1041,20 @@ describe('the eligibility panel', () => {
 		expect(html({ disabled: true })).toMatch(/<button[^>]*\sdisabled(?:=|[\s>])/);
 	});
 
-	test('after a send that may have landed, links the transaction and shows no button', () => {
-		const body = html({ unconfirmed: { txid: 'TXID123' } });
-		expect(body).not.toContain('<button');
-		expect(body).toContain(
-			'An earlier registration for this account may still go through. Check the transaction in the explorer before trying again.'
-		);
-		expect(body).toContain('href="https://block.voi.network/explorer/transaction/TXID123"');
+	test('after a send that may have landed, shows no button and the footer links the transaction', () => {
+		expect(html({ locked: true })).not.toContain('<button');
+		for (const [contract, account] of [
+			[false, WALLET],
+			[true, CONTRACT_ACCOUNT]
+		] as const) {
+			lockKeyreg(account, 'TXID123', LAST_VALID, 'register');
+			const body = dialog(contract);
+			expect(body).toContain(
+				'A registration was sent but is not confirmed yet. It may still go through.'
+			);
+			expect(body).toContain('You can register again once it is settled.');
+			expect(body).toContain('href="https://block.voi.network/explorer/transaction/TXID123"');
+		}
 	});
 
 	test('shows the text without a button for an account that cannot sign here', () => {
@@ -968,15 +1114,13 @@ describe('the modal wiring', () => {
 		);
 		expect(panel).toContain("disabled={transactionStatus !== 'idle' || isLoading}");
 		expect(panel).toContain('onRegister={registerOnChainKeys}');
-		expect(panel).toContain('unconfirmed={displayedLock(shownLock, currentAccount)}');
-		expect(panel).toContain('onRecheck={recheckLock}');
-		expect(panel).toContain('{rechecking}');
+		expect(panel).toContain('locked={locks.length > 0}');
 		expect(panel).toMatch(
 			/cost=\{isStakingContract\s*\? contractKeyregCost\(INCENTIVE_KEYREG_FEE\) \/ 1e6\s*: walletKeyregFee\(INCENTIVE_KEYREG_FEE, minFee\) \/ 1e6\}/
 		);
 	});
 
-	test('the mount reads the account record and its lock', () => {
+	test('the mount reads the account record', () => {
 		expect(source).toMatch(
 			/onMount\(async \(\) => \{[^]*?\n\t\tawait loadAccountRecord\(\);\n\t\}\);/
 		);

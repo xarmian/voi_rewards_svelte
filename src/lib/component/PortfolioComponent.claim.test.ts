@@ -47,12 +47,10 @@ test.each(['FungibleToken', 'ClaimableTokenCard', 'RegisterVoteKey', 'OptOutModa
 		const functions = [...text.matchAll(/\tasync function \w+\([^]*?\n\t\}/g)].map(
 			(match) => match[0]
 		);
-		const signing = functions.filter((body) =>
-			/(?:signTransactions|signAndSendTransactions|sendWalletKeyreg)\(/.test(body)
-		);
+		const signing = functions.filter((body) => /(?:signTransactions|submitKeyreg)\(/.test(body));
 		expect(signing.length).toBeGreaterThan(0);
 		for (const body of signing) {
-			const index = body.search(/(?:signTransactions|signAndSendTransactions|sendWalletKeyreg)\(/);
+			const index = body.search(/(?:signTransactions|submitKeyreg)\(/);
 			expect(body.slice(index)).not.toContain('$selectedWallet');
 		}
 	}

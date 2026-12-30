@@ -1,5 +1,13 @@
 import * as algosdk from 'algosdk';
 import { FALLBACK_BLOCK_TIME } from '$lib/chain/blockTime';
+import {
+	dropKeyregLock,
+	KEYREG_LOCKED_MESSAGE,
+	loadKeyregLocks,
+	lockKeyreg,
+	type KeyregAction
+} from '$lib/chain/keyregLock';
+import { sendAndConfirm, type Outcome, type SendDependencies } from '$lib/chain/sendAndConfirm';
 
 // Keyreg input parsing and plain-account keyreg construction (TASK-67).
 // Accepts `goal account partkeyinfo` output or an ARC-90 keyreg URI, as emitted by
@@ -517,6 +525,23 @@ export function keyregFee(
 	return Math.max(fee ?? min, min);
 }
 
+// The protocol's MaxKeyregValidPeriod.
+const MAX_KEYREG_ROUNDS = 256 * 65536 - 1;
+
+// The node refuses these ranges before its pool sees them, in words sendAndConfirm can't take as
+// proof of a refusal, so the registration would stay locked as unconfirmed until it expires.
+function keyregRangeError(keys: OnlineKeyreg, lastValid: number | bigint): string | null {
+	if (keys.firstRound > keys.lastRound)
+		return 'The first round is after the last round, so nothing was sent. Check the rounds.';
+	if (keys.firstRound > Number(lastValid) + 1)
+		return 'These keys start too far in the future, so nothing was sent. Check the first round.';
+	if (keys.lastRound - keys.firstRound > MAX_KEYREG_ROUNDS)
+		return `Keys can cover at most ${MAX_KEYREG_ROUNDS.toLocaleString('en-US')} rounds, so nothing was sent. Check the rounds.`;
+	if (keys.lastRound < 1 || keys.keyDilution < 1)
+		return 'The last round and the key dilution must be above 0, so nothing was sent.';
+	return null;
+}
+
 // Always a flat fee: algod's suggested params come back with flatFee false, which
 // makes algosdk treat `fee` as per-byte (TASK-67: 396000 online, 212000 offline).
 export function buildWalletKeyregTxn(input: WalletKeyregInput): algosdk.Transaction {
@@ -529,6 +554,8 @@ export function buildWalletKeyregTxn(input: WalletKeyregInput): algosdk.Transact
 			suggestedParams: { ...input.params, minFee, fee: minFee, flatFee: true }
 		});
 	}
+	const invalid = keyregRangeError(input, input.params.lastValid);
+	if (invalid) throw new Error(invalid);
 	return algosdk.makeKeyRegistrationTxnWithSuggestedParamsFromObject({
 		sender: input.sender,
 		voteKey: Buffer.from(input.votingKey, 'base64'),
@@ -546,61 +573,53 @@ export function buildWalletKeyregTxn(input: WalletKeyregInput): algosdk.Transact
 	});
 }
 
-/** The wallet sent the transaction, but our confirmation wait failed: it may still confirm. */
-export class KeyregUnconfirmedError extends Error {
-	constructor(readonly txid: string) {
-		super(
-			`Transaction ${txid} was sent but not confirmed within 4 rounds. Check it in the explorer before retrying.`
-		);
-		this.name = 'KeyregUnconfirmedError';
-	}
-}
+type KeyregSend = {
+	/** The keyreg account the lock is kept under. */
+	account: string;
+	action: KeyregAction;
+	txns: algosdk.Transaction[];
+	/** The transaction the lock names: the keyreg, or the contract's participate call. */
+	txid: string;
+};
 
 /**
- * The wallet library signs, submits and waits for confirmation in one call, and reports a failed
- * submission as a SignerSubmissionError (code SIGNER_SUBMISSION_FAILED) carrying one state per
- * group. A group that is 'submitted-unconfirmed' may have landed (a confirmation timeout, a send
- * that errored without an algod rejection, "already in ledger"), so retrying could register twice.
- * 'not-sent' means this call never sent it or algod rejected it, which is an ordinary failure.
- * Matched by shape, so this module stays free of the library.
+ * Signs a keyreg, then sends it. Its lock is written before anything is submitted, so another tab, a
+ * reopened dialog or a reload knows of it while it can still land. A lock that appeared while the
+ * wallet was signing refuses a registration; going offline is never refused.
+ * Throws when nothing was submitted. Once submitted it always returns an outcome.
  */
-export function mayHaveLanded(error: unknown): boolean {
-	if (typeof error !== 'object' || error === null) return false;
-	const { code, groups } = error as { code?: unknown; groups?: unknown };
-	return (
-		code === 'SIGNER_SUBMISSION_FAILED' &&
-		Array.isArray(groups) &&
-		groups.some((group) => group?.state === 'submitted-unconfirmed')
-	);
-}
-
-/** Turn a submission that may have landed into the unconfirmed error; rethrow anything else. */
-export function keyregSendFailure(error: unknown, txid: string): unknown {
-	return mayHaveLanded(error) ? new KeyregUnconfirmedError(txid) : error;
-}
-
-export async function sendWalletKeyreg(
-	tx: algosdk.Transaction,
+export async function sendKeyreg(
+	{ account, action, txns, txid }: KeyregSend,
 	deps: {
-		signAndSend: (groups: algosdk.Transaction[][]) => Promise<unknown>;
-		waitForConfirmation: (txid: string) => Promise<unknown>;
-		onSubmitted?: (txid: string) => void;
+		sign: (txns: algosdk.Transaction[]) => Promise<Uint8Array[]>;
+		send: SendDependencies;
+		/** The lock is written and the submission starts. */
+		onSubmitting?: () => void;
+		onConfirming?: () => void;
 	}
-): Promise<string> {
-	const txid = tx.txID();
-	let result: unknown;
-	try {
-		result = await deps.signAndSend([[tx]]);
-	} catch (error) {
-		throw keyregSendFailure(error, txid);
-	}
-	if (!result) throw new Error('Failed to send wallet key registration transaction');
-	deps.onSubmitted?.(txid);
-	// Wallet providers wait one round and swallow errors, so a failed wait here is not a failed send.
-	try {
-		await deps.waitForConfirmation(txid);
-	} catch {
-		throw new KeyregUnconfirmedError(txid);
-	}
-	return txid;
+): Promise<Outcome> {
+	const signed = await deps.sign(txns);
+	if (!signed || signed.length === 0) throw new Error('Failed to sign transaction');
+	const outcome = await sendAndConfirm(
+		signed,
+		{
+			send: deps.send.send,
+			waitForConfirmation: (id) => {
+				deps.onConfirming?.();
+				return deps.send.waitForConfirmation(id);
+			}
+		},
+		{
+			beforeSend: ({ lastValid }) => {
+				// No await between the check and the lock, or two dialogs could both pass it.
+				if (action === 'register' && loadKeyregLocks(account).length > 0) {
+					throw new Error(KEYREG_LOCKED_MESSAGE);
+				}
+				lockKeyreg(account, txid, lastValid, action);
+				deps.onSubmitting?.();
+			}
+		}
+	);
+	if (outcome.status !== 'pending') dropKeyregLock(account, txid);
+	return outcome;
 }

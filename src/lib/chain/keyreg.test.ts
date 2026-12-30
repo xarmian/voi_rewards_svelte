@@ -16,15 +16,12 @@ import {
 	keyregSubmitError,
 	EXPIRING_SOON_SECONDS,
 	formatMicroVoi,
-	mayHaveLanded,
 	ONCHAIN_KEYREG_MIN_ROUNDS_LEFT,
 	onChainKeyregOffer,
 	parseKeyregInput,
 	participateGroupTxns,
 	participatePayment,
 	programHash,
-	KeyregUnconfirmedError,
-	sendWalletKeyreg,
 	shortfallMessage,
 	signerShortfall
 } from './keyreg';
@@ -244,6 +241,26 @@ describe('buildWalletKeyregTxn', () => {
 		expect(txn.fee).toBe(2000000n);
 	});
 
+	it.each([
+		['a first round after the last', { firstRound: keys.lastRound + 1 }, /first round is after/],
+		[
+			'keys that start after the next valid round',
+			{ firstRound: params.lastValid + 2 },
+			/too far in the future/
+		],
+		[
+			'more rounds than the protocol allows',
+			{ firstRound: 1, lastRound: 16_777_217 },
+			/at most 16,777,215 rounds/
+		],
+		['no key dilution', { keyDilution: 0 }, /must be above 0/]
+	])('refuses %s before anything is signed', (_, change, message) => {
+		expect(() => buildWalletKeyregTxn({ ...online, ...change })).toThrow(message);
+		expect(() =>
+			buildWalletKeyregTxn({ ...online, firstRound: params.lastValid + 1 })
+		).not.toThrow();
+	});
+
 	it('uses the flat minimum fee offline', () => {
 		const txn = buildWalletKeyregTxn({ params, sender: address, offline: true });
 		expect(txn.fee).toBe(1000n);
@@ -300,81 +317,6 @@ describe('buildWalletKeyregTxn', () => {
 			suggestedParams: { ...params, fee: 1000, flatFee: false }
 		});
 		expect(txn.fee).toBeGreaterThan(1000n);
-	});
-});
-
-describe('sendWalletKeyreg', () => {
-	it.each([{ result: true }, { result: ['provider-result'] }])(
-		'confirms the local transaction ID for a truthy wallet result: $result',
-		async ({ result }) => {
-			const tx = buildWalletKeyregTxn({ params, sender: address, ...keys });
-			const txid = tx.txID();
-			const signAndSend = vi.fn().mockResolvedValue(result);
-			const waitForConfirmation = vi.fn().mockResolvedValue({});
-
-			await expect(sendWalletKeyreg(tx, { signAndSend, waitForConfirmation })).resolves.toBe(txid);
-			expect(signAndSend).toHaveBeenCalledExactlyOnceWith([[tx]]);
-			expect(waitForConfirmation).toHaveBeenCalledExactlyOnceWith(txid);
-		}
-	);
-
-	it.each([undefined, false])('rejects a falsy wallet result: %s', async (result) => {
-		const tx = buildWalletKeyregTxn({ params, sender: address, ...keys });
-		const signAndSend = vi.fn().mockResolvedValue(result);
-		const waitForConfirmation = vi.fn();
-
-		await expect(sendWalletKeyreg(tx, { signAndSend, waitForConfirmation })).rejects.toThrow(
-			'Failed to send wallet key registration transaction'
-		);
-		expect(waitForConfirmation).not.toHaveBeenCalled();
-	});
-
-	it('propagates the wallet error unchanged without waiting for confirmation', async () => {
-		const tx = buildWalletKeyregTxn({ params, sender: address, ...keys });
-		const error = new Error('Wallet rejected the transaction');
-		const signAndSend = vi.fn().mockRejectedValue(error);
-		const waitForConfirmation = vi.fn();
-
-		await expect(sendWalletKeyreg(tx, { signAndSend, waitForConfirmation })).rejects.toBe(error);
-		expect(waitForConfirmation).not.toHaveBeenCalled();
-	});
-
-	it('reports submission before the confirmation wait, and never for a falsy result', async () => {
-		const tx = buildWalletKeyregTxn({ params, sender: address, ...keys });
-		const calls: string[] = [];
-		const onSubmitted = vi.fn((id: string) => calls.push(`submitted ${id}`));
-		const waitForConfirmation = vi.fn(async (id: string) => calls.push(`wait ${id}`));
-
-		await sendWalletKeyreg(tx, {
-			signAndSend: vi.fn().mockResolvedValue(true),
-			waitForConfirmation,
-			onSubmitted
-		});
-		expect(calls).toEqual([`submitted ${tx.txID()}`, `wait ${tx.txID()}`]);
-
-		onSubmitted.mockClear();
-		await expect(
-			sendWalletKeyreg(tx, {
-				signAndSend: vi.fn().mockResolvedValue(undefined),
-				waitForConfirmation,
-				onSubmitted
-			})
-		).rejects.toThrow('Failed to send');
-		expect(onSubmitted).not.toHaveBeenCalled();
-	});
-
-	it('reports a failed wait after a send as unconfirmed, with the txid, not as a failed send', async () => {
-		const tx = buildWalletKeyregTxn({ params, sender: address, ...keys });
-		const rejection = sendWalletKeyreg(tx, {
-			signAndSend: vi.fn().mockResolvedValue(true),
-			waitForConfirmation: vi
-				.fn()
-				.mockRejectedValue(new Error('Transaction not confirmed after 4 rounds'))
-		});
-
-		await expect(rejection).rejects.toBeInstanceOf(KeyregUnconfirmedError);
-		await expect(rejection).rejects.toMatchObject({ txid: tx.txID() });
-		await expect(rejection).rejects.toThrow(`Transaction ${tx.txID()} was sent but not confirmed`);
 	});
 });
 
@@ -600,61 +542,6 @@ describe('staking contract incentive fee', () => {
 	it('costs the payment plus the payment and app call fees', () => {
 		expect(contractKeyregCost(1000)).toBe(3000);
 		expect(contractKeyregCost(2_000_000)).toBe(2_002_000);
-	});
-});
-
-// The v2 wallet library submits and confirms inside signAndSend, so it reports a failed wait as a
-// submission error with one state per group (TASK-138). A group that may have landed must not read as
-// a plain failure, or the user retries and registers the keys twice.
-describe('sendWalletKeyreg with the library submission error', () => {
-	const submissionError = (state: string) =>
-		Object.assign(new Error('Submission failed at group 0: timeout'), {
-			code: 'SIGNER_SUBMISSION_FAILED',
-			groups: [{ index: 0, txIds: ['T'], state }]
-		});
-
-	it('reports a submitted-unconfirmed group as unconfirmed, naming the local transaction id', async () => {
-		const tx = buildWalletKeyregTxn({ params, sender: address, ...keys });
-		const signAndSend = vi.fn().mockRejectedValue(submissionError('submitted-unconfirmed'));
-		const waitForConfirmation = vi.fn();
-		const outcome = await sendWalletKeyreg(tx, { signAndSend, waitForConfirmation }).catch(
-			(error) => error
-		);
-		expect(outcome).toBeInstanceOf(KeyregUnconfirmedError);
-		expect(outcome.txid).toBe(tx.txID());
-		expect(waitForConfirmation).not.toHaveBeenCalled();
-	});
-
-	it('keeps a not-sent group as the original failure, so a retry stays possible', async () => {
-		const tx = buildWalletKeyregTxn({ params, sender: address, ...keys });
-		const error = submissionError('not-sent');
-		const signAndSend = vi.fn().mockRejectedValue(error);
-		await expect(sendWalletKeyreg(tx, { signAndSend, waitForConfirmation: vi.fn() })).rejects.toBe(
-			error
-		);
-	});
-
-	it('does not mistake other errors for an unconfirmed send', () => {
-		for (const error of [
-			new Error('plain'),
-			Object.assign(new Error('x'), { code: 'SIGNER_DISCONNECTED' }),
-			Object.assign(new Error('x'), { code: 'SIGNER_SUBMISSION_FAILED' }),
-			Object.assign(new Error('x'), { code: 'SIGNER_SUBMISSION_FAILED', groups: [null] }),
-			null,
-			'text'
-		])
-			expect(mayHaveLanded(error)).toBe(false);
-	});
-
-	it('treats any submitted-unconfirmed group in a multi-group failure as possibly landed', () => {
-		const error = Object.assign(new Error('x'), {
-			code: 'SIGNER_SUBMISSION_FAILED',
-			groups: [
-				{ index: 0, txIds: ['A'], state: 'confirmed' },
-				{ index: 1, txIds: ['B'], state: 'submitted-unconfirmed' }
-			]
-		});
-		expect(mayHaveLanded(error)).toBe(true);
 	});
 });
 

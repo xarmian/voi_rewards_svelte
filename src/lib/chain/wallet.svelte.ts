@@ -18,12 +18,10 @@ import type { ConnectedAccount, TransactionSigner } from 'avm-wallet-svelte';
 
 export {
 	signTransactions,
-	signAndSendTransactions,
 	SignerDisconnectedError,
 	SignerTransactionMismatchError,
 	SignerWatchOnlyError,
-	SignerResultMismatchError,
-	SignerSubmissionError
+	SignerResultMismatchError
 } from 'avm-wallet-svelte';
 export type { TransactionSigner } from 'avm-wallet-svelte';
 

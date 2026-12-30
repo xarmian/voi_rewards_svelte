@@ -6,13 +6,13 @@
 	} from '$lib/chain/signerGate';
 	import Modal from './ui/Modal.svelte';
 	import {
-		signAndSendTransactions,
+		signTransactions,
 		connectedWallets,
 		capturePageSigner,
 		type TransactionSigner
 	} from '$lib/chain/wallet.svelte';
 	import algosdk from 'algosdk';
-	import { algodClient } from '$lib/utils/algod';
+	import { algodClient, algodIndexer } from '$lib/utils/algod';
 	import {
 		buildWalletKeyregTxn,
 		contractIncentiveOf,
@@ -24,7 +24,6 @@
 		keyregAccount,
 		keyregFee as walletKeyregFee,
 		isKeyregUri,
-		keyregSendFailure,
 		keyregSubmitError,
 		keptTickNotice,
 		MIN_KEYREG_FEE,
@@ -35,17 +34,20 @@
 		parseKeyregInput,
 		participateGroupTxns,
 		participatePayment,
-		sendWalletKeyreg,
+		sendKeyreg,
 		shortfallMessage,
 		signerShortfall
 	} from '$lib/chain/keyreg';
 	import {
-		activeKeyregLock,
+		dropKeyregLock,
+		isKeyregLockKey,
 		KEYREG_LOCKED_MESSAGE,
-		lockKeyreg,
-		RECHECK_FAILED_MESSAGE,
+		loadKeyregLocks,
+		type KeyregAction,
 		type KeyregLock
 	} from '$lib/chain/keyregLock';
+	import { trackPending } from '$lib/chain/sendAndConfirm';
+	import { createSendDeps, createTrackingDeps } from '$lib/chain/trackingDeps';
 	import {
 		BLOCK_REWARD_MAX_MICROVOI,
 		BLOCK_REWARD_MIN_MICROVOI
@@ -54,7 +56,7 @@
 	import VoiSwarmInstructions from './node-instructions/VoiSwarmInstructions.svelte';
 	import FuncInstructions from './node-instructions/FuncInstructions.svelte';
 	import OnChainEligibilityPanel from './OnChainEligibilityPanel.svelte';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 
 	$: accountState = pageAccountState(pageAddress, $connectedWallets);
 	$: canSignTransactions = accountState.state === 'yours';
@@ -119,9 +121,22 @@
 		isStakingContract,
 		contractIncentive
 	);
-	// A keyreg that may still land (see keyregLock), as last read or set here: while it is active
-	// the one-click sends nothing and the panel links it instead of the button.
-	let shownLock: KeyregLock | null = null;
+	type SettledKeyreg = KeyregLock & { landed: boolean };
+	const sendDeps = createSendDeps(algodClient);
+	const trackingDeps = createTrackingDeps(algodClient, algodIndexer);
+	const trackers = new Map<string, AbortController>();
+	// The account whose locks are tracked now.
+	let trackedAccount: string | null = null;
+	// Keyregs of the current account that may still land (see keyregLock): no registration is sent
+	// while there is one. Going offline is always allowed.
+	let locks: KeyregLock[] = [];
+	let settled: SettledKeyreg[] = [];
+	// This dialog's own keyreg until its outcome is known: the progress line shows it, not the locks.
+	let sendingTxid: string | null = null;
+	let destroyed = false;
+	$: lockAccount = showModal ? currentAccount : null;
+	$: syncLocks(lockAccount);
+	$: shownSettled = settled.filter((entry) => entry.account === currentAccount);
 	const BALANCE_RANGE = { min: BLOCK_REWARD_MIN_MICROVOI, max: BLOCK_REWARD_MAX_MICROVOI };
 
 	// The offer the panel shows: none for a record read for another account than the current one.
@@ -139,9 +154,60 @@
 		});
 	}
 
-	// The lock the panel shows: none for a lock on another account than the current one.
-	function displayedLock(lock: KeyregLock | null, account: string): KeyregLock | null {
-		return lock !== null && lock.account === account ? lock : null;
+	// Lists the account's locks and tracks exactly those.
+	function syncLocks(account: string | null) {
+		if (destroyed) return;
+		if (account !== trackedAccount) {
+			for (const controller of trackers.values()) controller.abort();
+			trackers.clear();
+			trackedAccount = account;
+		}
+		locks = account ? loadKeyregLocks(account).filter((lock) => lock.txid !== sendingTxid) : [];
+		for (const lock of locks) if (!trackers.has(lock.txid)) void trackLock(lock);
+	}
+
+	async function trackLock(lock: KeyregLock) {
+		const { account, txid, lastValid } = lock;
+		const controller = new AbortController();
+		trackers.set(txid, controller);
+		const outcome = await trackPending(
+			{ status: 'pending', txIds: [txid], firstTxId: txid, lastValid },
+			trackingDeps,
+			{ signal: controller.signal }
+		);
+		if (outcome.status !== 'confirmed' && outcome.status !== 'expired') return;
+		dropKeyregLock(account, txid);
+		// Settled just as the dialog closed or turned to another account: nothing to show here.
+		if (controller.signal.aborted || account !== currentAccount) return;
+		trackers.delete(txid);
+		const landed = outcome.status === 'confirmed';
+		settled = [...settled, { ...lock, landed }];
+		syncLocks(lockAccount);
+		if (locks.length === 0 && error === KEYREG_LOCKED_MESSAGE) error = null;
+		if (!landed) return;
+		// The record from before it landed would still offer to pay the fee.
+		accountRecord = null;
+		void loadAccountRecord();
+		onSuccess?.(true);
+	}
+
+	// True, with the message, while a keyreg for the account may still land. Reads the locks again,
+	// since another tab may have added one.
+	function refuseIfLocked(account: string): boolean {
+		syncLocks(lockAccount);
+		if (loadKeyregLocks(account).length === 0) return false;
+		error = KEYREG_LOCKED_MESSAGE;
+		return true;
+	}
+
+	function settledText(entry: SettledKeyreg, pending: KeyregLock[]): string {
+		const what = entry.action === 'register' ? 'registration' : 'request to go offline';
+		if (entry.landed) return `The earlier ${what} went through.`;
+		const failed = `The earlier ${what} did not go through.`;
+		// Registering stays blocked while another change is pending; going offline never is.
+		return entry.action === 'offline' || pending.length === 0
+			? `${failed} You can make it again.`
+			: failed;
 	}
 
 	// What the one-click sends instead of the form: the keys read from chain and the 2 VOI choice.
@@ -167,8 +233,21 @@
 		await loadAccountRecord();
 	});
 
-	// The keyreg account's record for the offer, and any lock on it at the record's round. False
-	// when the read failed (the record and lock shown are left as they were).
+	onMount(() => {
+		function handleStorage(event: StorageEvent) {
+			// A null key means the whole storage was cleared.
+			if (event.key === null || isKeyregLockKey(event.key)) syncLocks(lockAccount);
+		}
+		window.addEventListener('storage', handleStorage);
+		return () => window.removeEventListener('storage', handleStorage);
+	});
+
+	onDestroy(() => {
+		syncLocks(null);
+		destroyed = true;
+	});
+
+	// The keyreg account's record for the offer. A failed read leaves the record as it was.
 	async function loadAccountRecord() {
 		try {
 			// The keyreg account: the contract's application address for a staking contract.
@@ -177,35 +256,8 @@
 				account,
 				info: await algodClient.accountInformation(account).exclude('all').do()
 			};
-			shownLock = activeKeyregLock(account, accountRecord.info.round);
-			return true;
 		} catch (err) {
 			console.error('Error loading account eligibility:', err);
-			return false;
-		}
-	}
-
-	// True while the lock line's Check again re-reads the account.
-	let rechecking = false;
-
-	// The lock line's Check again: re-read the record, which drops a lock past its last valid round,
-	// so the button comes back without reopening the modal. Sends nothing. It replaces or clears only
-	// the messages it owns (the lock refusal and its own failed read), and none once another action
-	// has started, so a warning from a paste or a send is never lost.
-	async function recheckLock() {
-		if (transactionStatus !== 'idle' || isLoading || rechecking) return;
-		rechecking = true;
-		try {
-			const read = await loadAccountRecord();
-			const owned =
-				error === null || error === KEYREG_LOCKED_MESSAGE || error === RECHECK_FAILED_MESSAGE;
-			if (transactionStatus !== 'idle' || !owned) return;
-			if (!read) error = RECHECK_FAILED_MESSAGE;
-			else if (error === RECHECK_FAILED_MESSAGE) error = null;
-			// The earlier keyreg can no longer land: the refusal about it no longer applies.
-			else if (displayedLock(shownLock, currentAccount) === null) error = null;
-		} finally {
-			rechecking = false;
 		}
 	}
 
@@ -294,6 +346,8 @@
 		// capture the minimum payment. The button is disabled too; this covers a racing click.
 		if (isStakingContract && contractIncentive === 'checking') return;
 		error = null;
+		settled = [];
+		if (refuseIfLocked(currentAccount)) return;
 		console.log('Submitting participation key details');
 
 		// check for all required fields
@@ -360,6 +414,38 @@
 		} catch (err) {
 			console.error('Error reading the signing account balance:', err);
 			return "Couldn't read the signing account's balance from the network, so nothing was sent. Try again.";
+		}
+	}
+
+	// Signs and sends a keyreg built from what was captured at the click. Throws the message to show
+	// when nothing was sent or the node refused it.
+	async function submitKeyreg(
+		keyreg: { account: string; action: KeyregAction; txns: algosdk.Transaction[]; txid: string },
+		signer: TransactionSigner
+	) {
+		transactionStatus = 'signing';
+		try {
+			const outcome = await sendKeyreg(keyreg, {
+				sign: (txns) => signTransactions([txns], signer),
+				send: sendDeps,
+				onSubmitting: () => {
+					sendingTxid = keyreg.txid;
+					transactionStatus = 'submitting';
+				},
+				onConfirming: () => (transactionStatus = 'confirming')
+			});
+			if (outcome.status === 'rejected') throw new Error(outcome.error);
+			if (outcome.status === 'pending') {
+				// It may still land: the footer's notice says so.
+				transactionStatus = 'idle';
+				return;
+			}
+			transactionId = keyreg.txid;
+			transactionStatus = 'success';
+			onSuccess?.(true);
+		} finally {
+			sendingTxid = null;
+			syncLocks(lockAccount);
 		}
 	}
 
@@ -437,8 +523,6 @@
 			return;
 		}
 
-		// The participate app call, once built: its last valid round ends the lock.
-		let sent: algosdk.Transaction | null = null;
 		try {
 			const schema = {
 				name: 'Participate',
@@ -501,40 +585,14 @@
 			ci.setExtraTxns([txnO]);
 			const customR = await ci.custom();
 
-			transactionStatus = 'signing';
 			const txns: algosdk.Transaction[] = participateGroupTxns(customR).map((txn: string) =>
 				algosdk.decodeUnsignedTransaction(new Uint8Array(Buffer.from(txn, 'base64')))
 			);
 
-			const txid = txns[1].txID();
-			sent = txns[1];
-
-			transactionStatus = 'submitting';
-
-			let result;
-			try {
-				result = await signAndSendTransactions([txns], signer);
-			} catch (sendError) {
-				// The library confirms inside the call: a wait that failed may still have landed.
-				throw keyregSendFailure(sendError, txid);
-			}
-			if (result) {
-				transactionStatus = 'success';
-				transactionId = txid;
-				onSuccess?.(true);
-			} else {
-				// No result says neither that it was sent nor that it wasn't: it may land.
-				shownLock = lockKeyreg(account, txid, sent.lastValid);
-				error = 'Failed to register vote key';
-				transactionStatus = 'idle';
-			}
+			await submitKeyreg({ account, action: 'register', txns, txid: txns[1].txID() }, signer);
 		} catch (err) {
 			console.error('Error registering vote key:', err);
 			error = err instanceof Error ? err.message : 'Failed to register vote key';
-			// Sent but not confirmed: it may land. By name: the harnesses run this without imports.
-			if ((err as { name?: unknown } | null)?.name === 'KeyregUnconfirmedError' && sent) {
-				shownLock = lockKeyreg(account, sent.txID(), sent.lastValid);
-			}
 			transactionStatus = 'idle';
 		}
 	}
@@ -545,7 +603,6 @@
 		if (!signer) return;
 		// The sender at the click: the prop may change during the awaits below.
 		const sender = walletAddress;
-		let sent: algosdk.Transaction | null = null;
 		try {
 			transactionStatus = 'building';
 			// The keys and fee at the click: an edit during the await below must not change them.
@@ -577,27 +634,14 @@
 				transactionStatus = 'idle';
 				return;
 			}
-			sent = tx;
 
-			transactionStatus = 'signing';
-			const txid = await sendWalletKeyreg(tx, {
-				signAndSend: (groups) => signAndSendTransactions(groups, signer),
-				waitForConfirmation: (id) => algosdk.waitForConfirmation(algodClient, id, 4),
-				onSubmitted: (id) => {
-					transactionId = id;
-					transactionStatus = 'confirming';
-				}
-			});
-			transactionId = txid;
-			transactionStatus = 'success';
-			onSuccess?.(true);
+			await submitKeyreg(
+				{ account: sender, action: 'register', txns: [tx], txid: tx.txID() },
+				signer
+			);
 		} catch (err) {
 			console.error('Error registering vote key:', err);
 			error = err instanceof Error ? err.message : 'Failed to register vote key';
-			// Sent but not confirmed: it may land. By name: the harnesses run this without imports.
-			if ((err as { name?: unknown } | null)?.name === 'KeyregUnconfirmedError' && sent) {
-				shownLock = lockKeyreg(sent.sender.toString(), sent.txID(), sent.lastValid);
-			}
 			transactionStatus = 'idle';
 		}
 	}
@@ -607,6 +651,7 @@
 	async function registerOnChainKeys() {
 		if (transactionStatus !== 'idle' || isLoading) return;
 		error = null;
+		settled = [];
 		if (!canSignTransactions || pageAddress !== (parentWalletAddress ?? walletAddress)) {
 			error = wrongSignerMessage();
 			return;
@@ -615,13 +660,10 @@
 		transactionStatus = 'building';
 		const account = currentAccount;
 		let offer: OnChainKeyregOffer;
-		let lock: KeyregLock | null;
 		try {
 			const info = await algodClient.accountInformation(account).exclude('all').do();
 			// The panel shows the fresh record: it hides when this is no longer an offer.
 			accountRecord = { account, info };
-			lock = activeKeyregLock(account, info.round);
-			shownLock = lock;
 			offer = onChainKeyregOffer(account, info, {
 				isStakingContract,
 				contractIncentive,
@@ -635,8 +677,7 @@
 			return;
 		}
 		// An earlier keyreg for this account may still land: a second could register twice.
-		if (lock !== null) {
-			error = KEYREG_LOCKED_MESSAGE;
+		if (refuseIfLocked(account)) {
 			transactionStatus = 'idle';
 			return;
 		}
@@ -661,11 +702,11 @@
 
 	async function goOfflineWalletVoteKey() {
 		error = null;
+		settled = [];
 		const signer = signerOrError();
 		if (!signer) return;
 		// The sender at the click: the prop may change during the awaits below.
 		const sender = walletAddress;
-		let sent: algosdk.Transaction | null = null;
 		try {
 			transactionStatus = 'building';
 			const params = await algodClient.getTransactionParams().do();
@@ -678,33 +719,21 @@
 				transactionStatus = 'idle';
 				return;
 			}
-			sent = tx;
 
-			transactionStatus = 'signing';
-			const txid = await sendWalletKeyreg(tx, {
-				signAndSend: (groups) => signAndSendTransactions(groups, signer),
-				waitForConfirmation: (id) => algosdk.waitForConfirmation(algodClient, id, 4),
-				onSubmitted: (id) => {
-					transactionId = id;
-					transactionStatus = 'confirming';
-				}
-			});
-			transactionId = txid;
-			transactionStatus = 'success';
-			onSuccess?.(true);
+			await submitKeyreg(
+				{ account: sender, action: 'offline', txns: [tx], txid: tx.txID() },
+				signer
+			);
 		} catch (err) {
 			console.error('Error going offline:', err);
 			error = err instanceof Error ? err.message : 'Failed to go offline';
-			// Sent but not confirmed: it may land. By name: the harnesses run this without imports.
-			if ((err as { name?: unknown } | null)?.name === 'KeyregUnconfirmedError' && sent) {
-				shownLock = lockKeyreg(sent.sender.toString(), sent.txID(), sent.lastValid);
-			}
 			transactionStatus = 'idle';
 		}
 	}
 
 	async function goOfflineStakingContractVoteKey() {
 		error = null;
+		settled = [];
 		console.log('Going offline for staking contract');
 		const signer = signerOrError();
 		if (!signer) return;
@@ -735,8 +764,6 @@
 			return;
 		}
 
-		// The participate app call, once built: its last valid round ends the lock.
-		let sent: algosdk.Transaction | null = null;
 		try {
 			const schema = {
 				name: 'Participate',
@@ -799,40 +826,14 @@
 			ci.setExtraTxns([txnO]);
 			const customR = await ci.custom();
 
-			transactionStatus = 'signing';
 			const txns: algosdk.Transaction[] = participateGroupTxns(customR).map((txn: string) =>
 				algosdk.decodeUnsignedTransaction(new Uint8Array(Buffer.from(txn, 'base64')))
 			);
 
-			const txid = txns[1].txID();
-			sent = txns[1];
-
-			transactionStatus = 'submitting';
-
-			let result;
-			try {
-				result = await signAndSendTransactions([txns], signer);
-			} catch (sendError) {
-				// The library confirms inside the call: a wait that failed may still have landed.
-				throw keyregSendFailure(sendError, txid);
-			}
-			if (result) {
-				transactionStatus = 'success';
-				transactionId = txid;
-				onSuccess?.(true);
-			} else {
-				// No result says neither that it was sent nor that it wasn't: it may land.
-				shownLock = lockKeyreg(account, txid, sent.lastValid);
-				error = 'Failed to go offline';
-				transactionStatus = 'idle';
-			}
+			await submitKeyreg({ account, action: 'offline', txns, txid: txns[1].txID() }, signer);
 		} catch (err) {
 			console.error('Error going offline:', err);
 			error = err instanceof Error ? err.message : 'Failed to go offline';
-			// Sent but not confirmed: it may land. By name: the harnesses run this without imports.
-			if ((err as { name?: unknown } | null)?.name === 'KeyregUnconfirmedError' && sent) {
-				shownLock = lockKeyreg(account, sent.txID(), sent.lastValid);
-			}
 			transactionStatus = 'idle';
 		}
 	}
@@ -887,9 +888,7 @@
 			canRegister={canSignTransactions && pageAddress === (parentWalletAddress ?? walletAddress)}
 			disabled={transactionStatus !== 'idle' || isLoading}
 			onRegister={registerOnChainKeys}
-			unconfirmed={displayedLock(shownLock, currentAccount)}
-			onRecheck={recheckLock}
-			{rechecking}
+			locked={locks.length > 0}
 		/>
 	{/if}
 
@@ -1168,6 +1167,42 @@
 			</div>
 		{/if}
 
+		{#each shownSettled as entry (entry.txid)}
+			<p
+				role="status"
+				class="p-3 rounded-md text-sm {entry.landed
+					? 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300'
+					: 'bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300'}"
+			>
+				{settledText(entry, locks)}
+			</p>
+		{/each}
+
+		{#if locks.length > 0}
+			<div
+				role="status"
+				class="p-3 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 rounded-md text-sm space-y-1"
+			>
+				{#each locks as lock (lock.txid)}
+					<p>
+						{lock.action === 'register' ? 'A registration' : 'A request to go offline'} was sent but
+						is not confirmed yet. It may still go through.
+						<a
+							href={`https://block.voi.network/explorer/transaction/${lock.txid}`}
+							class="underline text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							View in Explorer
+						</a>
+					</p>
+				{/each}
+				<p>
+					You can register again once {locks.length === 1 ? 'it is' : 'they are'} settled.
+				</p>
+			</div>
+		{/if}
+
 		<div class="flex justify-between">
 			<div
 				class="text-sm text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/50 p-3 rounded-md"
@@ -1200,6 +1235,7 @@
 						class="w-full sm:w-auto px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
 						disabled={transactionStatus !== 'idle' ||
 							isLoading ||
+							locks.length !== 0 ||
 							(isStakingContract && contractIncentive === 'checking') ||
 							!firstRound ||
 							!lastRound ||
