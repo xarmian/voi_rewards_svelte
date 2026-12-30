@@ -1,6 +1,6 @@
 import algosdk from 'algosdk';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { arc200Approve } from './arc200';
+import { arc200Approve, arc200TransferFrom } from './arc200';
 
 const mocks = vi.hoisted(() => ({
 	send: vi.fn(),
@@ -21,6 +21,7 @@ vi.mock('./algod', () => ({
 vi.mock('ulujs', () => ({
 	arc200: class {
 		arc200_approve = mocks.build;
+		arc200_transferFrom = mocks.build;
 	}
 }));
 
@@ -102,6 +103,31 @@ test('beforeSend runs before submission, and nothing is submitted when it throws
 	expect(await arc200Approve(7, owner, 5n, owner, sign, { beforeSend: failing })).toEqual({
 		status: 'not-sent',
 		error: 'Not recorded'
+	});
+	expect(mocks.send).not.toHaveBeenCalled();
+});
+
+test('a transfer whose answer was lost is pending, with the signed txId', async () => {
+	mocks.send.mockRejectedValue(new TypeError('fetch failed'));
+	expect(await arc200TransferFrom(7, owner, owner, 5n, owner, sign)).toEqual(pending);
+	expect(mocks.send).toHaveBeenCalledOnce();
+});
+
+test('a transfer that the node refused is rejected', async () => {
+	const message = `Network request error. Received status 400 (Bad Request): TransactionPool.Remember: transaction ${txn.txID()}: overspend`;
+	mocks.send.mockRejectedValue(Object.assign(new Error(message), { response: { status: 400 } }));
+	expect(await arc200TransferFrom(7, owner, owner, 5n, owner, sign)).toEqual({
+		status: 'rejected',
+		txId: txn.txID(),
+		error: message
+	});
+});
+
+test('a transfer with a refused signature is not-sent and submits nothing', async () => {
+	const refuse = vi.fn().mockRejectedValue(new Error('User rejected transaction signing'));
+	expect(await arc200TransferFrom(7, owner, owner, 5n, owner, refuse)).toEqual({
+		status: 'not-sent',
+		error: 'User rejected transaction signing'
 	});
 	expect(mocks.send).not.toHaveBeenCalled();
 });

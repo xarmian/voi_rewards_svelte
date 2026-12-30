@@ -19,6 +19,8 @@
 	import type { NFTToken } from '$lib/types/assets';
 	import FungibleToken from './FungibleToken.svelte';
 	import ClaimableTokenCard from './ClaimableTokenCard.svelte';
+	import PendingClaimNotice from './PendingClaimNotice.svelte';
+	import { settleClaim, withoutApprovals, type PendingClaim } from './pendingClaims';
 	import type { FungibleTokenType, TokenApproval } from '$lib/types/assets';
 	import { algodClient, algodIndexer } from '$lib/utils/algod';
 	import { requireAccountInfo } from '$lib/stores/accounts';
@@ -27,6 +29,8 @@
 	import type { TransactionSigner } from '$lib/chain/wallet.svelte';
 	import { browser } from '$app/environment';
 	import { BRIDGE_ENABLED, hasPendingBridge } from '$lib/chain/bridgeAvailability';
+	import { sendAndConfirm } from '$lib/chain/sendAndConfirm';
+	import { createSendDeps } from '$lib/chain/trackingDeps';
 	import algosdk from 'algosdk';
 	export let parentWalletAddress: string | null = null;
 	export let walletAddress: string | undefined = undefined;
@@ -326,7 +330,27 @@
 		tokenName: string;
 		wallet: string;
 		error?: string;
+		txId?: string;
 	}> = [];
+
+	// Batches that were sent but are not confirmed, with the wallet they were claimed for. Kept apart
+	// from the results of a run, because they outlive it.
+	let pendingBulkClaims: Array<PendingClaim & { walletId: string }> = [];
+	$: shownBulkClaims = pendingBulkClaims.filter((claim) => claim.walletId === walletAddress);
+
+	let bulkRefreshDue = false;
+	$: if (bulkRefreshDue && !isBulkClaiming) {
+		bulkRefreshDue = false;
+		refreshPortfolio();
+		refreshTokens();
+	}
+
+	function handleBulkClaimSettled({
+		detail
+	}: CustomEvent<{ txId: string; status: 'confirmed' | 'expired' }>) {
+		pendingBulkClaims = settleClaim(pendingBulkClaims, detail.txId, detail.status);
+		if (detail.status === 'confirmed') bulkRefreshDue = true;
+	}
 
 	async function bulkClaimAllTokens() {
 		if (isBulkClaiming || !walletAddress) return;
@@ -473,19 +497,36 @@
 					}
 
 					// Submit the signed transactions
-					const response = await algodClient.sendRawTransaction(signedTxns).do();
+					const outcome = await sendAndConfirm(signedTxns, createSendDeps(algodClient));
+					const txId = outcome.txIds[0];
 
-					// Wait for confirmation
-					await algosdk.waitForConfirmation(algodClient, response.txid, 4);
+					// A refusal by the node is not thrown: the catch below takes "rejected" in a message for
+					// the user's cancel, and the node's own text can contain it.
+					if (outcome.status !== 'pending') {
+						bulkClaimResults = [
+							...bulkClaimResults,
+							...batch.tokens.map(({ token }) => ({
+								success: outcome.status === 'confirmed',
+								tokenName: token.name,
+								wallet: claimAccount,
+								...(outcome.status === 'rejected' ? { error: outcome.error } : { txId })
+							}))
+						];
+					}
 
-					// Mark all in this batch as successful
-					batch.tokens.forEach(({ token }) => {
-						bulkClaimResults.push({
-							success: true,
-							tokenName: token.name,
-							wallet: claimAccount
-						});
-					});
+					// Only a batch that was sent takes the place of earlier ones.
+					if (outcome.status !== 'rejected') {
+						const approvalIds = batch.tokens.map(({ approval }) => approval.transactionId);
+						pendingBulkClaims = withoutApprovals(pendingBulkClaims, approvalIds);
+						if (outcome.status === 'pending') {
+							const { lastValid } = outcome;
+							const tokens = batch.tokens.map(({ token }) => token.name);
+							pendingBulkClaims = [
+								...pendingBulkClaims,
+								{ walletId: claimAccount, approvalIds, tokens, txId, lastValid }
+							];
+						}
+					}
 
 					processedCount += batch.tokens.length;
 					bulkClaimProgress = (processedCount / totalApprovals) * 100;
@@ -536,13 +577,14 @@
 	}
 
 	function handleTokenClaimed(event: CustomEvent) {
-		const { success, error } = event.detail;
+		const { success, pending, error } = event.detail;
 
 		if (success) {
 			// Refresh the portfolio to update the claimable tokens list
 			refreshPortfolio();
 			refreshTokens();
-		} else {
+		} else if (!pending || error) {
+			// No refresh for a claim that is only unconfirmed: it could remove the card and its notice.
 			console.error('Token claim failed:', error);
 		}
 	}
@@ -602,6 +644,11 @@
 
 {#snippet claims()}
 	{#if bulkClaimError}<p role="alert" class="break-all text-danger">{bulkClaimError}</p>{/if}
+	{#if shownBulkClaims.length > 0}
+		<div class="mb-4">
+			<PendingClaimNotice claims={shownBulkClaims} on:settled={handleBulkClaimSettled} />
+		</div>
+	{/if}
 	{#if claimableTokensSummary.length > 0}
 		<div class="min-w-0 space-y-4 rounded-ds-sm border border-line bg-surface-2 p-3">
 			<div class="flex flex-wrap items-center justify-between gap-2">
@@ -689,9 +736,15 @@
 						{/if}
 					{/each}
 				</div>
-				{#if isBulkClaiming}<p role="status" class="text-sm">
-						Bulk Claim Progress: {Math.round(bulkClaimProgress)}%. Processing {bulkClaimResults.length}
-						of {claimableTokensSummary.reduce((sum, item) => sum + item.approvals.length, 0)} approvals...
+				{#if isBulkClaiming}
+					{@const total = claimableTokensSummary.reduce(
+						(sum, item) => sum + item.approvals.length,
+						0
+					)}
+					<p role="status" class="text-sm">
+						Bulk Claim Progress: {Math.round(bulkClaimProgress)}%. Processing {Math.round(
+							(bulkClaimProgress / 100) * total
+						)} of {total} approvals...
 					</p>{/if}
 			</div>
 		</div>

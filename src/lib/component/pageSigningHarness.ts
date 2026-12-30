@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import type { Component } from 'svelte';
+import { compile } from 'svelte/compiler';
+import { render } from 'svelte/server';
 import ts from 'typescript';
 import { vi } from 'vitest';
 import {
@@ -10,6 +13,7 @@ import {
 	sendKeyreg
 } from '$lib/chain/keyreg';
 import { pageAccountState, signerMatchesAccount, wrongSignerMessage } from '$lib/chain/signerGate';
+import { isUnsettled, settleClaim, withoutApprovals } from './pendingClaims';
 export function handlerSource(component: string, names: string[]) {
 	const source = readFileSync(new URL(`./${component}.svelte`, import.meta.url), 'utf8');
 	return names
@@ -19,6 +23,47 @@ export function handlerSource(component: string, names: string[]) {
 			return body;
 		})
 		.join('\n');
+}
+
+// Renders a component on the server as it looks with the given values in its own variables. There
+// is no DOM runner, so this is how the state a handler leaves behind is shown to the real template.
+export async function renderWithState(
+	component: string,
+	state: Record<string, unknown>,
+	props: Record<string, unknown>
+): Promise<string> {
+	const key = [component, ...Object.keys(state)].join();
+	const built = builds.get(key) ?? buildWithState(component, Object.keys(state));
+	builds.set(key, built);
+	const { code, modules } = await built;
+	const exports: { default?: Component<Record<string, unknown>> } = {};
+	new Function('exports', 'require', '__state', code)(
+		exports,
+		(name: string) => modules[name],
+		state
+	);
+	return render(exports.default!, { props })
+		.body.replace(/<!--.*?-->/g, '')
+		.replace(/\s+/g, ' ');
+}
+
+const builds = new Map<string, ReturnType<typeof buildWithState>>();
+async function buildWithState(component: string, names: string[]) {
+	let source = readFileSync(new URL(`./${component}.svelte`, import.meta.url), 'utf8');
+	for (const name of names) {
+		const declaration = new RegExp(`\\n\\tlet ${name}\\b[^=]*= [^;]*;`);
+		if (!declaration.test(source)) throw new Error(`Missing variable ${component}.${name}`);
+		source = source.replace(declaration, () => `\n\tlet ${name}: any = __state.${name};`);
+	}
+	const { js } = compile(source, { generate: 'server', filename: `${component}.svelte` });
+	const modules: Record<string, unknown> = {};
+	for (const { fileName } of ts.preProcessFile(js.code).importedFiles) {
+		modules[fileName] = await import(/* @vite-ignore */ fileName);
+	}
+	const code = ts.transpileModule(js.code, {
+		compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+	}).outputText;
+	return { code, modules };
 }
 
 export function signingHarness(component: string, name: string, captured = 'X') {
@@ -61,8 +106,15 @@ export function signingHarness(component: string, name: string, captured = 'X') 
 		bridgeError: null,
 		optOutError: null,
 		approvalError: null,
+		claimingApproval: null,
 		claimingError: null,
 		claimError: null,
+		pendingClaims: [],
+		pendingBulkClaims: [],
+		refreshDue: false,
+		isUnsettled,
+		settleClaim,
+		withoutApprovals,
 		bulkClaimError: null,
 		claimableTokensSummary: [
 			{ token: { type: 'arc200', id: '1' }, approvals: [{ owner: 'OWNER', amount: '1' }] }

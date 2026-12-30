@@ -9,6 +9,8 @@
 	import { arc200TransferFrom } from '$lib/utils/arc200';
 	import { signTransactions, connectedWallets, capturePageSigner } from '$lib/chain/wallet.svelte';
 	import algosdk from 'algosdk';
+	import PendingClaimNotice from './PendingClaimNotice.svelte';
+	import { isUnsettled, settleClaim, withoutApprovals, type PendingClaim } from './pendingClaims';
 
 	const dispatch = createEventDispatcher();
 
@@ -21,6 +23,22 @@
 	let isClaiming = false;
 	let claimError: string | null = null;
 	let claimSuccess = false;
+	// Claims that were sent but are not confirmed.
+	let pendingClaims: PendingClaim[] = [];
+	// A claim landed that the parent has not been told about.
+	let refreshDue = false;
+
+	$: if (refreshDue && !isClaiming && !pendingClaims.some(isUnsettled)) {
+		refreshDue = false;
+		dispatch('tokenClaimed', { tokenId: token.id, success: true, pending: false });
+	}
+
+	function handleSettled({
+		detail
+	}: CustomEvent<{ txId: string; status: 'confirmed' | 'expired' }>) {
+		pendingClaims = settleClaim(pendingClaims, detail.txId, detail.status);
+		if (detail.status === 'confirmed') refreshDue = true;
+	}
 
 	function formatNumber(value: number | undefined, decimals: number = 6): string {
 		if (value === undefined || !isFinite(value)) return '0';
@@ -86,19 +104,36 @@
 						}
 					);
 
-					if (!result.success) {
+					if (result.status === 'not-sent' || result.status === 'rejected') {
 						throw new Error(result.error || 'Transfer failed');
+					}
+					// Only a claim that was sent takes the place of an earlier one.
+					const approvalIds = [approval.transactionId];
+					pendingClaims = withoutApprovals(pendingClaims, approvalIds);
+					if (result.status === 'pending') {
+						const { txId, lastValid } = result;
+						pendingClaims = [...pendingClaims, { approvalIds, txId, lastValid }];
+					} else {
+						// Also when a later one fails: the claimed approval must leave the list.
+						refreshDue = true;
 					}
 				}
 
-				claimSuccess = true;
-				dispatch('tokenClaimed', { tokenId: token.id, success: true });
+				const pending = pendingClaims.some(isUnsettled);
+				claimSuccess = !pending;
+				if (!pending) refreshDue = false;
+				dispatch('tokenClaimed', { tokenId: token.id, success: !pending, pending });
 			} else {
 				throw new Error('VSA token claiming not yet implemented');
 			}
 		} catch (error) {
 			claimError = error instanceof Error ? error.message : 'Unknown error';
-			dispatch('tokenClaimed', { tokenId: token.id, success: false, error: claimError });
+			dispatch('tokenClaimed', {
+				tokenId: token.id,
+				success: false,
+				pending: pendingClaims.some(isUnsettled),
+				error: claimError
+			});
 		} finally {
 			isClaiming = false;
 		}
@@ -174,8 +209,14 @@
 			</button>{/if}
 	</div>
 
+	{#if pendingClaims.length > 0}
+		<div class="mt-2">
+			<PendingClaimNotice claims={pendingClaims} on:settled={handleSettled} />
+		</div>
+	{/if}
+
 	{#if claimError}
-		<div class="mt-2 text-red-500 text-xs">
+		<div class="mt-2 text-red-500 text-xs [overflow-wrap:anywhere]">
 			{claimError}
 		</div>
 	{/if}

@@ -7,7 +7,7 @@ import { sendAndConfirm } from '$lib/chain/sendAndConfirm';
 import { createSendDeps } from '$lib/chain/trackingDeps';
 import type { TokenApproval } from '$lib/types/assets';
 
-export type ApprovalOutcome =
+export type Arc200Outcome =
 	/** Building, signing or recording failed: nothing was submitted. */
 	| { status: 'not-sent'; error: string }
 	/** The node definitively refused it. */
@@ -21,6 +21,32 @@ export type ApprovalHooks = {
 	beforeSend?(pending: { txId: string; lastValid: number }): void;
 };
 
+/** Signs the built transactions and submits them. Throws only when nothing was submitted. */
+async function signAndSend(
+	encodedTxns: string[],
+	signer: (txns: algosdk.Transaction[]) => Promise<Uint8Array[]>,
+	hooks: ApprovalHooks = {}
+): Promise<Arc200Outcome> {
+	// decode the transactions
+	const decodedTxns: algosdk.Transaction[] = encodedTxns.map((txn) =>
+		algosdk.decodeUnsignedTransaction(Buffer.from(txn, 'base64'))
+	);
+
+	// Sign transaction
+	const signedTxnBytes = await signer(decodedTxns);
+	if (!signedTxnBytes || signedTxnBytes.length === 0) {
+		throw new Error('Failed to sign transaction');
+	}
+
+	const outcome = await sendAndConfirm(signedTxnBytes, createSendDeps(algodClient), {
+		beforeSend: ({ firstTxId, lastValid }) => hooks.beforeSend?.({ txId: firstTxId, lastValid })
+	});
+	const txId = outcome.txIds[0];
+	if (outcome.status === 'rejected') return { status: 'rejected', txId, error: outcome.error };
+	if (outcome.status === 'confirmed') return { status: 'confirmed', txId };
+	return { status: 'pending', txId, lastValid: outcome.lastValid };
+}
+
 /**
  * Executes an ARC-200 transferFrom transaction
  * @param appId Application ID of the token contract
@@ -29,7 +55,7 @@ export type ApprovalHooks = {
  * @param amount Amount to transfer in base units
  * @param sender Address of the spender executing the transfer
  * @param signer Function to sign the transactions
- * @returns Transaction result with txId and success status
+ * @returns What is known about the transfer; see Arc200Outcome
  */
 export async function arc200TransferFrom(
 	appId: number,
@@ -38,7 +64,7 @@ export async function arc200TransferFrom(
 	amount: string | number | bigint,
 	sender: string,
 	signer: (txns: algosdk.Transaction[]) => Promise<Uint8Array[]>
-): Promise<{ success: boolean; txId: string; error?: string }> {
+): Promise<Arc200Outcome> {
 	try {
 		// Create Contract instance with algod and indexer
 		const contract = new Arc200Contract(appId, algodClient, algodIndexer, {
@@ -61,34 +87,12 @@ export async function arc200TransferFrom(
 			throw new Error('Failed to create transaction');
 		}
 
-		// decode the transactions
-		const decodedTxns: algosdk.Transaction[] = txn.txns.map((txn) =>
-			algosdk.decodeUnsignedTransaction(Buffer.from(txn, 'base64'))
-		);
-
-		// Sign transaction
-		const signedTxnBytes = await signer(decodedTxns);
-		if (!signedTxnBytes || signedTxnBytes.length === 0) {
-			throw new Error('Failed to sign transaction');
-		}
-
-		// Send transaction
-		const response = await algodClient.sendRawTransaction(signedTxnBytes).do();
-
-		// Wait for confirmation
-		await algosdk.waitForConfirmation(algodClient, response.txid, 4);
-
-		return {
-			success: true,
-			txId: response.txid
-		};
+		return await signAndSend(txn.txns, signer);
 	} catch (error) {
 		console.error('Error in arc200TransferFrom:', error);
-		const errorMessage = error instanceof Error ? error.message : 'Transaction failed';
 		return {
-			success: false,
-			txId: '',
-			error: errorMessage
+			status: 'not-sent',
+			error: error instanceof Error ? error.message : 'Transaction failed'
 		};
 	}
 }
@@ -101,7 +105,7 @@ export async function arc200TransferFrom(
  * @param sender Address of the owner creating the approval
  * @param signer Function to sign the transactions
  * @param hooks Optional beforeSend hook
- * @returns What is known about the change; see ApprovalOutcome
+ * @returns What is known about the change; see Arc200Outcome
  */
 export async function arc200Approve(
 	appId: number,
@@ -110,7 +114,7 @@ export async function arc200Approve(
 	sender: string,
 	signer: (txns: algosdk.Transaction[]) => Promise<Uint8Array[]>,
 	hooks: ApprovalHooks = {}
-): Promise<ApprovalOutcome> {
+): Promise<Arc200Outcome> {
 	try {
 		// Create Contract instance with algod and indexer
 		const contract = new Arc200Contract(appId, algodClient, algodIndexer, {
@@ -127,26 +131,8 @@ export async function arc200Approve(
 			throw new Error('Failed to create approval transaction');
 		}
 
-		// decode the transactions
-		const decodedTxns: algosdk.Transaction[] = txn.txns.map((txn) =>
-			algosdk.decodeUnsignedTransaction(Buffer.from(txn, 'base64'))
-		);
-
-		// Sign transaction
-		const signedTxnBytes = await signer(decodedTxns);
-		if (!signedTxnBytes || signedTxnBytes.length === 0) {
-			throw new Error('Failed to sign transaction');
-		}
-
-		const outcome = await sendAndConfirm(signedTxnBytes, createSendDeps(algodClient), {
-			beforeSend: ({ firstTxId, lastValid }) => hooks.beforeSend?.({ txId: firstTxId, lastValid })
-		});
-		const txId = outcome.txIds[0];
-		if (outcome.status === 'rejected') return { status: 'rejected', txId, error: outcome.error };
-		if (outcome.status === 'confirmed') return { status: 'confirmed', txId };
-		return { status: 'pending', txId, lastValid: outcome.lastValid };
+		return await signAndSend(txn.txns, signer, hooks);
 	} catch (error) {
-		// sendAndConfirm never throws once it has submitted, so nothing was sent here.
 		console.error('Error in arc200Approve:', error);
 		return {
 			status: 'not-sent',
@@ -162,7 +148,7 @@ export async function arc200Approve(
  * @param sender Address of the owner revoking the approval
  * @param signer Function to sign the transactions
  * @param hooks Optional beforeSend hook
- * @returns What is known about the change; see ApprovalOutcome
+ * @returns What is known about the change; see Arc200Outcome
  */
 export async function arc200RevokeApproval(
 	appId: number,
@@ -170,7 +156,7 @@ export async function arc200RevokeApproval(
 	sender: string,
 	signer: (txns: algosdk.Transaction[]) => Promise<Uint8Array[]>,
 	hooks: ApprovalHooks = {}
-): Promise<ApprovalOutcome> {
+): Promise<Arc200Outcome> {
 	// Revoking approval is done by setting the approval amount to 0
 	return arc200Approve(appId, spender, 0, sender, signer, hooks);
 }

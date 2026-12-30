@@ -11,6 +11,8 @@
 	import OptOutModal from './OptOutModal.svelte';
 	import TokenTransfersModal from './TokenTransfersModal.svelte';
 	import ManageApprovalsModal from './ManageApprovalsModal.svelte';
+	import PendingClaimNotice from './PendingClaimNotice.svelte';
+	import { settleClaim, withoutApprovals, type PendingClaim } from './pendingClaims';
 	import { getEnvoiNames } from '$lib/utils/envoi';
 	import { calculateUserPoolAmounts, calculateUserPoolShare } from '$lib/tokens/lpStats';
 	import { algodClient } from '$lib/utils/algod';
@@ -39,6 +41,18 @@
 	let claimingError: string | null = null;
 	let claimSuccess: boolean = false;
 	let claimTxId: string | null = null;
+	// Claims that were sent but are not confirmed, with the wallet and token they belong to.
+	let pendingClaims: Array<PendingClaim & { walletId: string; tokenId: string }> = [];
+	$: shownPendingClaims = pendingClaims.filter(
+		(claim) => claim.walletId === walletId && claim.tokenId === token.id
+	);
+
+	function handleClaimSettled({
+		detail
+	}: CustomEvent<{ txId: string; status: 'confirmed' | 'expired' }>) {
+		pendingClaims = settleClaim(pendingClaims, detail.txId, detail.status);
+		if (detail.status === 'confirmed') dispatch('tokenSent');
+	}
 
 	function onImageError(event: Event) {
 		const img = event.target as HTMLImageElement;
@@ -215,6 +229,7 @@
 			claimSuccess = false;
 			claimTxId = null;
 
+			const tokenId = token.id;
 			const appId = Number(token.id);
 			const from = approval.owner;
 			const to = walletId;
@@ -236,8 +251,24 @@
 				}
 			);
 
-			if (!result.success) {
+			if (result.status === 'not-sent' || result.status === 'rejected') {
 				throw new Error(result.error || 'Transfer failed');
+			}
+
+			// Only a claim that was sent takes the place of an earlier one.
+			const approvalIds = [approval.transactionId];
+			pendingClaims = withoutApprovals(pendingClaims, approvalIds);
+
+			if (result.status === 'pending') {
+				const { txId, lastValid } = result;
+				pendingClaims = [
+					...pendingClaims,
+					{ walletId: target, tokenId, approvalIds, txId, lastValid }
+				];
+				claimingApproval = null;
+				// It may have landed, so the parent refreshes as after a success.
+				dispatch('tokenSent');
+				return;
 			}
 
 			// Handle success
@@ -256,9 +287,12 @@
 			console.error('Error claiming tokens:', error);
 			claimingError = (error as { message?: string }).message || 'Failed to claim tokens';
 		} finally {
-			setTimeout(() => {
-				claimingApproval = null;
-			}, 3000); // Keep status visible briefly before resetting
+			// Already reset for a pending claim: a late timer would end the next claim's spinner.
+			if (claimingApproval !== null) {
+				setTimeout(() => {
+					claimingApproval = null;
+				}, 3000); // Keep status visible briefly before resetting
+			}
 		}
 	}
 
@@ -541,10 +575,15 @@
 											{/if}
 										</div>
 										{#if claimingError && claimingApproval === approval.transactionId}
-											<div class="mt-2 text-red-500 text-xs">
+											<div class="mt-2 text-red-500 text-xs [overflow-wrap:anywhere]">
 												{claimingError}
 											</div>
 										{/if}
+										{#each shownPendingClaims.filter( ({ approvalIds }) => approvalIds.includes(approval.transactionId) ) as claim (claim.txId)}
+											<div class="mt-2">
+												<PendingClaimNotice claims={[claim]} on:settled={handleClaimSettled} />
+											</div>
+										{/each}
 										{#if claimSuccess && claimingApproval === approval.transactionId && claimTxId}
 											<div class="mt-2 text-green-500 text-xs">
 												Transaction successful!
@@ -713,10 +752,15 @@
 											{/if}
 										</div>
 										{#if claimingError && claimingApproval === approval.transactionId}
-											<div class="mt-2 text-red-500 text-xs">
+											<div class="mt-2 text-red-500 text-xs [overflow-wrap:anywhere]">
 												{claimingError}
 											</div>
 										{/if}
+										{#each shownPendingClaims.filter( ({ approvalIds }) => approvalIds.includes(approval.transactionId) ) as claim (claim.txId)}
+											<div class="mt-2">
+												<PendingClaimNotice claims={[claim]} on:settled={handleClaimSettled} />
+											</div>
+										{/each}
 										{#if claimSuccess && claimingApproval === approval.transactionId && claimTxId}
 											<div class="mt-2 text-green-500 text-xs">
 												Transaction successful!
