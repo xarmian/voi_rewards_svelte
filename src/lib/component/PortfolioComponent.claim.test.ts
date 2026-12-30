@@ -30,16 +30,23 @@ test('signs every bulk claim batch as the captured signer, whatever the picker d
 	expect(source).toContain('{bulkClaimError}');
 });
 
-test('stops the bulk claim on any signer error, with the library message', () => {
+test('stops the bulk claim on any signer error, with the library message', async () => {
 	// SIGNER_DISCONNECTED, SIGNER_WATCH_ONLY, SIGNER_TRANSACTION_MISMATCH and SIGNER_RESULT_MISMATCH
 	// will not clear on the next batch, and each retry would prompt the user again.
-	const loop = source.slice(source.indexOf('for (const batch of transactionBatches)'));
-	const match = loop.indexOf("error.code.startsWith('SIGNER_')");
-	expect(match).toBeGreaterThan(-1);
-	expect(loop).toContain("typeof error.code === 'string'");
-	expect(loop.slice(match, loop.indexOf('break;', match))).toContain(
-		'bulkClaimError = error instanceof Error'
-	);
+	const h = bulkClaim(vi.fn());
+	const signTransactions = vi
+		.fn()
+		.mockRejectedValue(
+			Object.assign(new Error('The wallet is disconnected.'), { code: 'SIGNER_DISCONNECTED' })
+		);
+	h.context.signTransactions = signTransactions;
+	await h.run();
+	expect(signTransactions).toHaveBeenCalledOnce();
+	expect(h.context.bulkClaimResults[0]).toMatchObject({
+		success: false,
+		tokenName: 'First',
+		error: 'The wallet is disconnected.'
+	});
 });
 
 test.each(['PortfolioComponent', 'OptOutModal'])(
@@ -268,7 +275,13 @@ test('a batch whose answer was lost is reported as not confirmed yet, and the ne
 	await h.run();
 	expect(send).toHaveBeenCalledTimes(2);
 	expect(h.context.bulkClaimResults).toEqual([
-		{ success: true, tokenName: 'Second', wallet: 'Y', txId: signed[1] }
+		{
+			success: true,
+			tokenName: 'Second',
+			wallet: 'Y',
+			approvalId: 'APPROVAL-2',
+			txId: signed[1]
+		}
 	]);
 	expect(h.context.pendingBulkClaims).toEqual([
 		{
@@ -305,8 +318,20 @@ test('a batch the node refuses is a failure, and the next one is still sent', as
 	await h.run();
 	expect(send).toHaveBeenCalledTimes(2);
 	expect(h.context.bulkClaimResults).toEqual([
-		{ success: false, tokenName: 'First', wallet: 'Y', error: refusal.message },
-		{ success: true, tokenName: 'Second', wallet: 'Y', txId: signed[1] }
+		{
+			success: false,
+			tokenName: 'First',
+			wallet: 'Y',
+			approvalId: 'APPROVAL-1',
+			error: refusal.message
+		},
+		{
+			success: true,
+			tokenName: 'Second',
+			wallet: 'Y',
+			approvalId: 'APPROVAL-2',
+			txId: signed[1]
+		}
 	]);
 	expect(h.context.bulkClaimProgress).toBe(100);
 	expect(h.context.pendingBulkClaims).toEqual([]);
@@ -325,4 +350,72 @@ test('a refused retry keeps the notice of the batch sent before it', async () =>
 	expect(h.context.pendingBulkClaims).toEqual([
 		expect.objectContaining({ approvalIds: ['APPROVAL-1'], txId: signed[0] })
 	]);
+});
+
+// The notice after a run, on a page that still lists both tokens as claimable.
+async function failureNotice({ context }: ReturnType<typeof bulkClaim>) {
+	const { bulkClaimResults, bulkClaimError, isBulkClaiming, claimableTokensSummary } = context;
+	const fungibleTokens = claimableTokensSummary.map(
+		({ token, approvals }: { token: object; approvals: object[] }) => ({
+			...token,
+			approvals,
+			symbol: 'TOK',
+			balance: 0,
+			decimals: 0,
+			value: 0,
+			imageUrl: '',
+			verified: false
+		})
+	);
+	const body = await renderWithState(
+		'PortfolioComponent',
+		{ bulkClaimResults, bulkClaimError, isBulkClaiming, fungibleTokens },
+		{ walletAddress: 'Y' }
+	);
+	return body.match(/<div role="alert"[^]*?<\/div>/)?.[0] ?? '';
+}
+
+test('the page names the token whose batch the node refused, with the reason', async () => {
+	const h = bulkClaim(vi.fn().mockRejectedValueOnce(refusal).mockResolvedValueOnce({}));
+	await h.run();
+	const notice = await failureNotice(h);
+	expect(notice).toContain('1 claim did not go through.');
+	expect(notice).toContain(`First: ${refusal.message}`);
+	expect(notice).not.toContain('Second');
+});
+
+test('a cancel in the wallet stops the run, and the page names the tokens not tried', async () => {
+	const h = bulkClaim(vi.fn());
+	const signTransactions = vi.fn().mockRejectedValue(new Error('User Rejected Request'));
+	h.context.signTransactions = signTransactions;
+	await h.run();
+	expect(signTransactions).toHaveBeenCalledOnce();
+	const notice = await failureNotice(h);
+	expect(notice).toContain('2 claims did not go through.');
+	expect(notice).toContain('First: User Rejected Request');
+	expect(notice).toContain('Second: Not tried, because Claim All stopped.');
+});
+
+test('a token whose claim cannot be built is named with its error, and the other is claimed', async () => {
+	const { signed, ...h } = bulkClaim(vi.fn().mockResolvedValue({}));
+	const { arc200: Working } = await h.context.loadClaimBuilder();
+	h.context.loadClaimBuilder = async () => ({
+		arc200: class {
+			id: number;
+			constructor(id: number) {
+				this.id = id;
+			}
+			async arc200_transferFrom() {
+				if (this.id === 1) return { success: false, error: 'Allowance is too low' };
+				return new Working().arc200_transferFrom();
+			}
+		}
+	});
+	await h.run();
+	expect(h.context.bulkClaimResults).toContainEqual(
+		expect.objectContaining({ success: true, tokenName: 'Second', txId: signed[0] })
+	);
+	const notice = await failureNotice({ signed, ...h });
+	expect(notice).toContain('First: Allowance is too low');
+	expect(notice).not.toContain('Second');
 });
