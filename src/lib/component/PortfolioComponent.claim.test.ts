@@ -376,13 +376,13 @@ test('a cancel in the wallet stops the run, and the page names the tokens not tr
 	const h = bulkClaim(vi.fn());
 	const signTransactions = vi
 		.fn()
-		.mockRejectedValue({ code: 5000, message: 'User Rejected Request' });
+		.mockRejectedValue({ code: 4001, message: 'user dismissed sign transaction modal' });
 	h.context.signTransactions = signTransactions;
 	await h.run();
 	expect(signTransactions).toHaveBeenCalledOnce();
 	const notice = await failureNotice(h);
 	expect(notice).toContain('2 claims did not go through in the last Claim All.');
-	expect(notice).toContain('First: User Rejected Request');
+	expect(notice).toContain('First: user dismissed sign transaction modal');
 	expect(notice).toContain('Second: Not tried, because Claim All stopped.');
 });
 

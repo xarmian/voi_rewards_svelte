@@ -522,8 +522,7 @@
 					const outcome = await sendAndConfirm(signedTxns, createSendDeps(algodClient));
 					const txId = outcome.txIds[0];
 
-					// A refusal by the node is not thrown: the catch below takes "rejected" in a message for
-					// the user's cancel, and the node's own text can contain it.
+					// A refusal by the node is not thrown, so the next batch is still sent.
 					if (outcome.status !== 'pending') {
 						bulkClaimResults = [
 							...bulkClaimResults,
@@ -554,35 +553,24 @@
 					processedCount += batch.tokens.length;
 					bulkClaimProgress = (processedCount / totalApprovals) * 100;
 				} catch (error) {
-					// If user cancels or batch fails, mark all in batch as failed
 					// A WalletConnect wallet refuses with a plain { code, message }, not an Error.
 					const reason =
 						typeof error === 'object' && error !== null && 'message' in error
 							? error.message
 							: error;
-					const message = typeof reason === 'string' && reason ? reason : 'Batch failed';
-					recordNotClaimed(batch.tokens, message);
+					recordNotClaimed(
+						batch.tokens,
+						typeof reason === 'string' && reason ? reason : 'Batch failed'
+					);
 
-					// A signer error (disconnected wallet, watch-only account, sender mismatch, or a wallet
-					// that returned the wrong signatures) will not clear on the next batch, and each retry
-					// would prompt the user again. A cancel in the wallet stops the run too.
-					const signerError =
-						typeof error === 'object' &&
-						error !== null &&
-						'code' in error &&
-						typeof error.code === 'string' &&
-						error.code.startsWith('SIGNER_');
-					if (signerError || /rejected|cancel/i.test(message)) {
-						const next = transactionBatches.indexOf(batch) + 1;
-						recordNotClaimed(
-							transactionBatches.slice(next).flatMap(({ tokens }) => tokens),
-							'Not tried, because Claim All stopped.'
-						);
-						break;
-					}
-
-					processedCount += batch.tokens.length;
-					bulkClaimProgress = (processedCount / totalApprovals) * 100;
+					// What the node answers is not thrown, so this is a cancel or a problem with the wallet.
+					// Each wallet words a cancel its own way, and the next batch would prompt again: stop.
+					const next = transactionBatches.indexOf(batch) + 1;
+					recordNotClaimed(
+						transactionBatches.slice(next).flatMap(({ tokens }) => tokens),
+						'Not tried, because Claim All stopped.'
+					);
+					break;
 				}
 			}
 
