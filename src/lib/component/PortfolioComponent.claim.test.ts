@@ -254,7 +254,8 @@ function bulkClaim(send: (group: unknown) => Promise<unknown>) {
 			approvals: [{ owner: 'OWNER', amount: '1', transactionId: `APPROVAL-${index + 1}` }]
 		})),
 		refreshPortfolio: vi.fn(),
-		refreshTokens: vi.fn()
+		refreshTokens: vi.fn(),
+		onaccountchange: vi.fn()
 	});
 	return { ...h, signed };
 }

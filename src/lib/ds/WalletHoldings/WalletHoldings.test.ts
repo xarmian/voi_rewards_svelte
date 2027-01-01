@@ -224,7 +224,8 @@ it('the Claim All summary and builder cover the whole claimable population', asy
 		BigInt,
 		console: { error: vi.fn(), log: vi.fn() },
 		refreshPortfolio: vi.fn(),
-		refreshTokens: vi.fn()
+		refreshTokens: vi.fn(),
+		onaccountchange: vi.fn()
 	});
 	runInContext(
 		ts.transpileModule(summary + '\n' + bulk.replace("import('ulujs')", "fixtureImport('ulujs')"), {
