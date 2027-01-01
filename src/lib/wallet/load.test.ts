@@ -3,6 +3,7 @@ import WalletOverview from '$lib/ds/WalletOverview/WalletOverview.svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
 	account: vi.fn(),
+	accountOrPrevious: vi.fn(),
 	tokens: vi.fn(),
 	locks: vi.fn(),
 	app: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock('$lib/utils/algod', () => ({
 	algodClient: { getApplicationByID: () => ({ do: mocks.app }) }
 }));
 vi.mock('$lib/stores/accounts', () => ({
-	getAccountInfo: mocks.account,
+	getAccountInfo: mocks.accountOrPrevious,
 	requireAccountInfo: mocks.account,
 	getConsensusInfo: mocks.consensus,
 	getSupplyInfo: () => mocks.supply()
@@ -52,6 +53,7 @@ beforeEach(() => {
 		round: 100,
 		minBalance: 100000
 	});
+	mocks.accountOrPrevious.mockReset().mockImplementation((address) => mocks.account(address));
 	mocks.tokens.mockResolvedValue({ tokens: [], partial: false });
 	vi.stubGlobal(
 		'fetch',
@@ -83,8 +85,14 @@ it('makes no proposals API request and takes the share from algod online stake',
 	expect(data.primary.expectedBlocksPerDay).toBeCloseTo(daily(1e6), 10);
 });
 it('a failed account read rejects rather than inventing a zero balance', async () => {
-	mocks.account.mockResolvedValue(undefined);
-	await expect(loadWallet('OWNER', 'OWNER')).rejects.toThrow('Account data unavailable');
+	mocks.account.mockRejectedValue(new Error('algod unavailable'));
+	await expect(loadWallet('OWNER', 'OWNER')).rejects.toThrow('algod unavailable');
+});
+it('a forced refresh rejects when the account read fails, although a previous account is cached', async () => {
+	mocks.accountOrPrevious.mockResolvedValue({ amount: 1e9, status: 'Online', round: 100 });
+	mocks.account.mockRejectedValue(new Error('algod unavailable'));
+	await expect(loadWallet('OWNER', 'OWNER', true)).rejects.toThrow('algod unavailable');
+	expect(mocks.account).toHaveBeenCalledWith('OWNER', { force: true });
 });
 it('a partial token response marks valuation unavailable', async () => {
 	mocks.tokens.mockResolvedValue({ tokens: [], partial: true });
