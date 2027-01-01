@@ -184,7 +184,7 @@ describe('proposals', () => {
 		fetcher.mockResolvedValue(
 			Response.json({ blocks: fullPage.slice(0, size), 'next-token': next })
 		);
-		expect(Object.values(await get(proposals)).flat()).toHaveLength(size);
+		expect(Object.values(await get(proposals + '&start=2026-12-01')).flat()).toHaveLength(size);
 		expect(fetcher).toHaveBeenCalledOnce();
 	});
 
@@ -270,7 +270,7 @@ describe('proposals', () => {
 	])('returns all rounds when page 10 is $last', async ({ response, count }) => {
 		for (let i = 0; i < 9; i++) fetcher.mockResolvedValueOnce(page(fullPage));
 		fetcher.mockResolvedValueOnce(response);
-		expect(Object.values(await get(proposals)).flat()).toHaveLength(count);
+		expect(Object.values(await get(proposals + '&start=2026-12-01')).flat()).toHaveLength(count);
 		expect(fetcher).toHaveBeenCalledTimes(10);
 	});
 
