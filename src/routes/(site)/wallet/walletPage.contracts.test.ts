@@ -131,3 +131,40 @@ it('the page refresh updates the visible contract rows and also reloads the Over
 	expect(context.updateAccountInfo).toHaveBeenCalledExactlyOnceWith('PAGE', true);
 	expect(context.invalidate).not.toHaveBeenCalled();
 });
+
+it('a completed action on the Contracts tab reloads the contracts and the Overview data', async () => {
+	const onrefresh = source.match(/<WalletContractsPanel\b[^]*?\bonrefresh=\{([^]*?)\}\s*\/>/)?.[1];
+	if (!onrefresh) throw new Error('Missing onrefresh');
+	const context = {
+		browser: true,
+		walletId: 'PAGE',
+		parentWalletId: null,
+		ownerLookup: 'ok',
+		tabs: { current: 'contracts' },
+		invalidate: vi.fn(),
+		updateAccountInfo: vi.fn().mockResolvedValue(undefined),
+		updateContracts: vi.fn().mockResolvedValue(undefined)
+	};
+	await runInNewContext(`${code('refresh')}; (${onrefresh})`, context)();
+	expect(context.updateContracts).toHaveBeenCalledExactlyOnceWith(true);
+	expect(context.updateAccountInfo).toHaveBeenCalledExactlyOnceWith('PAGE', true);
+});
+
+it('the page refresh on the Holdings tab refreshes the portfolio and the snapshot', async () => {
+	const instance = source.match(/<PortfolioComponent\s+bind:this=\{(\w+)\}/)?.[1];
+	const portfolio = { refresh: vi.fn().mockResolvedValue(undefined) };
+	const context = {
+		browser: true,
+		walletId: 'PAGE',
+		parentWalletId: 'OWNER',
+		ownerLookup: 'ok',
+		tabs: { current: 'holdings' },
+		invalidate: vi.fn(),
+		updateAccountInfo: vi.fn().mockResolvedValue(undefined),
+		updateContracts: vi.fn(),
+		[instance ?? 'unbound']: portfolio
+	};
+	await runInNewContext(`${code('refresh')}; refresh`, context)();
+	expect(portfolio.refresh).toHaveBeenCalledOnce();
+	expect(context.updateAccountInfo).toHaveBeenCalledExactlyOnceWith('OWNER', true);
+});

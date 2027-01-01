@@ -3,7 +3,7 @@ import { vestingStartTime } from './vesting';
 import { algodClient } from '$lib/utils/algod';
 import { decodeLockContractState } from '$lib/chain/lockContract';
 import { globalStateEntries } from '$lib/chain/algodShapes';
-import { getAccountInfo, getSupplyInfo, requireAccountInfo } from '$lib/stores/accounts';
+import { getSupplyInfo, requireAccountInfo } from '$lib/stores/accounts';
 import { contractIncentiveOf } from '$lib/chain/keyreg';
 import { getLockContractsByOwner } from '$lib/services/lockvest';
 import { fetchFungibleTokens } from '$lib/services/accounts';
@@ -222,8 +222,7 @@ export async function loadWallet(
 	// Heartbeat staleness needs total online stake: algod's onlineMoney, already in the supply read.
 	const onlineStake = finite(supply['online-money']);
 	async function readAccount(address: string, contractId = 0): Promise<WalletAccount> {
-		const account = await bounded(getAccountInfo(address, force));
-		if (!account) throw new Error('Account data unavailable');
+		const account = await bounded(requireAccountInfo(address, { force }));
 		const balance = Number(account.amount) / 1e6;
 		if (!Number.isFinite(balance)) throw new Error('Account balance unavailable');
 		return {

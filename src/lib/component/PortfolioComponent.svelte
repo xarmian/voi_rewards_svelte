@@ -43,6 +43,8 @@
 
 	// Read-only Holdings sources; every money handler below retains its original inputs.
 	export let holdingsSplit: HoldingsSplit | undefined = undefined;
+	// Called after a send or a claim, so the page can reload its own copy of the balances.
+	export let onaccountchange: (() => void) | undefined = undefined;
 	const holdingsTokenLoader = createHoldingsTokenLoader();
 	let tokenLoadGeneration = 0;
 	let tokensAsOf: string | undefined;
@@ -128,9 +130,14 @@
 	let isExpandingClaimableSection = false;
 	let showClaimableSection = false;
 
+	export function refresh() {
+		return Promise.all([refreshPortfolio(), refreshTokens()]).then(() => undefined);
+	}
+
 	function handleTokenSent() {
 		refreshPortfolio();
 		refreshTokens();
+		onaccountchange?.();
 	}
 
 	async function openSendVoiModal() {
@@ -196,7 +203,7 @@
 
 	async function refreshPortfolio() {
 		try {
-			await Promise.all([fetchAccountDetails(), fetchVoiPrice()]);
+			await Promise.all([fetchAccountDetails(true), fetchVoiPrice()]);
 		} catch (error) {
 			console.error('Error refreshing portfolio:', error);
 		}
@@ -343,6 +350,7 @@
 		bulkRefreshDue = false;
 		refreshPortfolio();
 		refreshTokens();
+		onaccountchange?.();
 	}
 
 	function handleBulkClaimSettled({
@@ -575,6 +583,7 @@
 			}
 
 			// Refresh portfolio after bulk claim
+			onaccountchange?.();
 			await refreshPortfolio();
 			await refreshTokens();
 		} catch (error) {
@@ -592,6 +601,7 @@
 			// Refresh the portfolio to update the claimable tokens list
 			refreshPortfolio();
 			refreshTokens();
+			onaccountchange?.();
 		} else if (!pending || error) {
 			// No refresh for a claim that is only unconfirmed: it could remove the card and its notice.
 			console.error('Token claim failed:', error);

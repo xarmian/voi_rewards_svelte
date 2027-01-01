@@ -122,6 +122,7 @@
 	let contractsLoadedAddress = $state('');
 	let contractsLoadedOwner = $state('');
 	let contractsSequence = 0;
+	let portfolio: PortfolioComponent | undefined = $state();
 	const contractsMatch = $derived(
 		contractsLoadedAddress === walletId && contractsLoadedOwner === (parentWalletId || walletId)
 	);
@@ -344,6 +345,11 @@
 				updateContracts(true),
 				updateAccountInfo(parentWalletId || walletId, true)
 			]).then(() => undefined);
+		if (tabs.current === 'holdings')
+			return Promise.all([
+				portfolio?.refresh(),
+				updateAccountInfo(parentWalletId || walletId, true)
+			]).then(() => undefined);
 		return updateAccountInfo(parentWalletId || walletId, true);
 	}
 </script>
@@ -533,6 +539,7 @@
 				{:else if tabs.current === 'holdings'}
 					<div class="min-w-0">
 						<PortfolioComponent
+							bind:this={portfolio}
 							walletAddress={walletId}
 							parentWalletAddress={parentWalletId ?? null}
 							holdingsSplit={snapshot
@@ -545,6 +552,7 @@
 										ownerLookup
 									}
 								: undefined}
+							onaccountchange={() => void updateAccountInfo(parentWalletId || walletId, true)}
 						/>
 					</div>
 				{:else if tabs.current === 'rewards'}
@@ -564,16 +572,13 @@
 						contractSet={ownerLookup === 'ok' ? contractsSnapshot?.contractSet : 'unavailable'}
 						asOf={contractsSnapshot?.asOf}
 						{now}
-						onrefresh={ownerLookup === 'unavailable' ? refresh : () => updateContracts(true)}
+						onrefresh={refresh}
 					/>
 					{#if contractsRefreshFailed && contractsLoadState === 'stale'}<div class="mt-3">
 							<InlineAlert
 								tone="warn"
 								message="Refresh failed; showing the last loaded contracts."
-								onretry={retryKeepingFocus(
-									() => panel,
-									ownerLookup === 'unavailable' ? refresh : () => updateContracts(true)
-								)}
+								onretry={retryKeepingFocus(() => panel, refresh)}
 							/>
 						</div>{/if}
 				{:else if tabs.current === 'calculator'}

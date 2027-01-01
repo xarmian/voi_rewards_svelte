@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from 'vitest';
+import { createContext, runInContext } from 'node:vm';
+import ts from 'typescript';
+import { expect, test, vi } from 'vitest';
+import { loadAccountDetails } from '$lib/portfolio/accountDetails';
+import { handlerSource } from './pageSigningHarness';
 
 const source = readFileSync(new URL('./PortfolioComponent.svelte', import.meta.url), 'utf8');
 const open = source.match(/\tasync function openSendVoiModal\([^]*?\n\t\}/)?.[0];
@@ -37,4 +41,30 @@ test('the Send button remains disabled until the account is loaded', () => {
 	expect(source, 'Block opening the modal while balance is unavailable').toMatch(
 		/on:click=\{openSendVoiModal\}[^]*?disabled=\{accountPart\.status !== 'loaded'\}/
 	);
+});
+
+test('a send forces the account read and reports the change once', async () => {
+	const handler = modal?.[2].match(/onTokenSent=\{(\w+)\}/)?.[1];
+	expect(handler, 'Keep the sent handler on the Send VOI modal').toBeDefined();
+	const context = createContext({
+		walletAddress: 'Y',
+		loadGeneration: 0,
+		accountPart: { status: 'loading' },
+		loadAccountDetails,
+		requireAccountInfo: vi.fn().mockResolvedValue({}),
+		fetchVoiPrice: vi.fn().mockResolvedValue(undefined),
+		refreshTokens: vi.fn().mockResolvedValue(undefined),
+		onaccountchange: vi.fn(),
+		console: { error: vi.fn() }
+	});
+	const names = [handler!, 'refreshPortfolio', 'fetchAccountDetails'];
+	runInContext(
+		ts.transpileModule(handlerSource('PortfolioComponent', names), {
+			compilerOptions: { target: ts.ScriptTarget.ES2022 }
+		}).outputText,
+		context
+	);
+	await runInContext(`${handler}()`, context);
+	expect(context.requireAccountInfo).toHaveBeenCalledExactlyOnceWith('Y', { force: true });
+	expect(context.onaccountchange).toHaveBeenCalledOnce();
 });
