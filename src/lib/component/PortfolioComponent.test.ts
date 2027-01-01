@@ -15,7 +15,7 @@ function componentScript(
 		.split('<script lang="ts">')[1]
 		.split('</script>')[0]
 		.replace(/^\s*import[\s\S]*?from ['"][^'"]+['"];$/gm, '')
-		.replace(/export let /g, 'let ');
+		.replace(/export (?=let |function )/g, '');
 	const error = vi.fn();
 	const context = createContext({
 		...signerGate,
