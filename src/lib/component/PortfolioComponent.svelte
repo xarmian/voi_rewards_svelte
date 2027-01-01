@@ -134,7 +134,7 @@
 		return Promise.all([refreshPortfolio(), refreshTokens()]).then(() => undefined);
 	}
 
-	function handleTokenSent() {
+	function handleAccountChanged() {
 		refreshPortfolio();
 		refreshTokens();
 		onaccountchange?.();
@@ -640,8 +640,8 @@
 {#snippet tokenActions(token: FungibleTokenType)}
 	<FungibleToken
 		{token}
-		on:tokenOptedOut={initializePortfolio}
-		on:tokenSent={initializePortfolio}
+		on:tokenOptedOut={handleAccountChanged}
+		on:tokenSent={handleAccountChanged}
 		walletId={walletAddress}
 		{fungibleTokens}
 		priceLoading={usdPending}
@@ -820,7 +820,7 @@
 			name: 'Voi'
 		}}
 		tokens={fungibleTokens}
-		onTokenSent={handleTokenSent}
+		onTokenSent={handleAccountChanged}
 	/>
 {/if}
 
