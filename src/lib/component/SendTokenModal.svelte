@@ -37,6 +37,7 @@
 		fitsBalance,
 		multiplyDecimal,
 		roundDownIfCut,
+		senderCost,
 		spendableNative,
 		MIN_TXN_FEE,
 		BASE_MIN_BALANCE
@@ -926,23 +927,21 @@
 				}
 			}
 
-			if (isNativeToken(token)) {
-				const info = await requireAccountInfo(sender, { force: true });
-				if (controller.signal.aborted) return;
-				const available = spendableNative(
-					BigInt(String(info.amount)),
-					BigInt(String(info.minBalance)),
-					0n,
-					0
+			const info = await requireAccountInfo(sender, { force: true });
+			if (controller.signal.aborted) return;
+			const available = spendableNative(
+				BigInt(String(info.amount)),
+				BigInt(String(info.minBalance)),
+				0n,
+				0
+			);
+			const cost = senderCost(transactionGroups, sender);
+			if (cost > available) {
+				throw new Error(
+					isNativeToken(token)
+						? 'Total plus network fees exceeds your available VOI balance'
+						: `This transfer needs ${baseUnitsToDecimal(cost, 6)} VOI for network costs, but your account has ${baseUnitsToDecimal(available, 6)} VOI available. Add VOI and try again. Nothing was sent.`
 				);
-				const total = sumBaseUnits(
-					sendRecipients.map((r) => r.amount),
-					token.decimals
-				);
-				const fees = transactionGroups.flat().reduce((sum, txn) => sum + BigInt(txn.fee), 0n);
-				if (total + fees > available) {
-					throw new Error('Total plus network fees exceeds your available VOI balance');
-				}
 			}
 
 			if (repeatsTransaction(transactionGroups)) {

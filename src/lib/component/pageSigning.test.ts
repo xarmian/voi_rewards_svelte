@@ -2,7 +2,7 @@ import { runInContext, type Context } from 'node:vm';
 import { readable } from 'svelte/store';
 import { expect, test, vi } from 'vitest';
 import { repeatsTransaction } from '$lib/chain/groupSend';
-import { roundDownIfCut, spendableNative } from '$lib/chain/sendAmounts';
+import { roundDownIfCut, senderCost, spendableNative } from '$lib/chain/sendAmounts';
 import { renderWithState, signingHarness } from './pageSigningHarness';
 // Loaded here, outside the time limit of the tests that render them.
 import './ClaimableTokenCard.svelte';
@@ -139,6 +139,7 @@ test.each(paths)(
 		c.sumBaseUnits = () => 1n;
 		c.getSpendableBalance = () => 1n;
 		c.spendableNative = spendableNative;
+		c.senderCost = senderCost;
 		c.roundDownIfCut = roundDownIfCut;
 		c.repeatsTransaction = repeatsTransaction;
 		c.requireAccountInfo = vi.fn().mockResolvedValue({ amount: 5000000n, minBalance: 100000n });
