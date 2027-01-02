@@ -128,7 +128,10 @@
 			class="text-sm px-3 py-1.5 rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-colors flex items-center gap-1"
 		>
 			<i class="fas fa-key text-xs"></i>
-			<span>{accountInfo?.status === 'Online' ? 'Update' : 'Register'} Participation Key</span>
+			<span
+				>{!accountInfo ? 'Manage' : accountInfo.status === 'Online' ? 'Update' : 'Register'} Participation
+				Key</span
+			>
 		</button>
 	{:else}
 		<p class="text-sm text-gray-500 dark:text-gray-400">
@@ -255,9 +258,15 @@
 			<div class="p-6">
 				<div class="space-y-3">
 					<p class="text-gray-600 dark:text-gray-400">
-						This account is not currently participating in consensus.
-						{#if pageAccountState(walletId, $connectedWallets).state === 'yours'}Register a
-							participation key to begin participating.{/if}
+						{#if accountInfo}
+							This account is not currently participating in consensus.
+							{#if pageAccountState(walletId, $connectedWallets).state === 'yours'}Register a
+								participation key to begin participating.{/if}
+						{:else if consensusError}
+							Participation status is unavailable right now.
+						{:else}
+							Checking participation status…
+						{/if}
 					</p>
 				</div>
 			</div>
