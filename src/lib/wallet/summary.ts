@@ -44,13 +44,19 @@ export type TokenValues = {
 	other: number;
 	lpCount: number;
 	tokenCount: number;
+	/** Tokens with a balance but no price, LP included. Their value is missing from lp and other. */
+	unpriced: number;
 };
 export type WalletHoldings = TokenValues & {
 	locked: number;
 	liquid: number;
 	/** False on a contract route: no owner is in view, so `liquid` is a placeholder, not a balance. */
 	liquidKnown: boolean;
+	/** null when a part is unavailable or a token has no price. */
 	total: number | null;
+	/** The known part of the total, set only when a token has no price. */
+	subtotal: number | null;
+	/** USD value of the total or the subtotal, whichever is set. */
 	usd: number | null;
 };
 export type EligibilityRow = {
@@ -231,7 +237,8 @@ export function summarizeWallet({
 		contracts.reduce((total, account) => total + account.balance, 0) -
 		locked;
 	const holdingsReady = contractsReady && tokens?.state === 'ready';
-	const total = holdingsReady ? liquid + locked + other + tokens.lp : null;
+	const known = holdingsReady ? liquid + locked + other + tokens.lp : null;
+	const unpriced = tokens?.unpriced ?? 0;
 	return {
 		ownerLookup,
 		contractSet,
@@ -246,10 +253,12 @@ export function summarizeWallet({
 			liquidKnown: owner !== null && ownerLookup === 'ok',
 			lp: tokens?.lp ?? 0,
 			other,
-			total,
-			usd: total !== null && price !== null ? total * price : null,
+			total: unpriced > 0 ? null : known,
+			subtotal: unpriced > 0 ? known : null,
+			usd: known !== null && price !== null ? known * price : null,
 			lpCount: tokens?.lpCount ?? 0,
-			tokenCount: tokens?.tokenCount ?? 0
+			tokenCount: tokens?.tokenCount ?? 0,
+			unpriced
 		},
 		state,
 		contractCount: contracts.length,

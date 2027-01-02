@@ -12,6 +12,7 @@ import { finite } from '$lib/home/headline';
 import type { Account, ContractDetails } from '$lib/types';
 import type { WalletAccount, WalletContract, TokenValues } from './summary';
 import { bounded } from './read';
+import { deriveHoldingsRows } from './holdings';
 import { accountEligibility, heartbeatHealth } from './nodeHealth';
 
 export type LegacyAccount = Account & { contractId: number };
@@ -179,7 +180,14 @@ function legacy(account: WalletAccount, stake: number): LegacyAccount {
 }
 
 async function readTokens(address: string, price: number | null): Promise<TokenValues> {
-	const empty: TokenValues = { state: 'error', lp: 0, other: 0, lpCount: 0, tokenCount: 0 };
+	const empty: TokenValues = {
+		state: 'error',
+		lp: 0,
+		other: 0,
+		lpCount: 0,
+		tokenCount: 0,
+		unpriced: 0
+	};
 	try {
 		const { tokens, partial } = await bounded(fetchFungibleTokens(address, price ?? 0));
 		if (
@@ -188,14 +196,17 @@ async function readTokens(address: string, price: number | null): Promise<TokenV
 			tokens.some((token) => !Number.isFinite(token.value) || token.value < 0)
 		)
 			return empty;
-		const lpTokens = tokens.filter((token) => token.poolInfo);
-		const otherTokens = tokens.filter((token) => !token.poolInfo);
+		const rows = deriveHoldingsRows(tokens).all;
+		if (rows.some((row) => row.quantity === null)) return empty;
+		const lpRows = rows.filter((row) => row.token.poolInfo);
+		const otherRows = rows.filter((row) => !row.token.poolInfo);
 		return {
 			state: 'ready',
-			lp: lpTokens.reduce((sum, token) => sum + token.value, 0),
-			other: otherTokens.reduce((sum, token) => sum + token.value, 0),
-			lpCount: lpTokens.length,
-			tokenCount: otherTokens.length
+			lp: lpRows.reduce((sum, row) => sum + (row.value ?? 0), 0),
+			other: otherRows.reduce((sum, row) => sum + (row.value ?? 0), 0),
+			lpCount: lpRows.length,
+			tokenCount: otherRows.length,
+			unpriced: rows.filter((row) => row.value === null).length
 		};
 	} catch {
 		return empty;

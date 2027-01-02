@@ -87,7 +87,7 @@ test('the wallet summary has no epoch keys', () => {
 		contracts: [],
 		state: 'ready' as const,
 		now: Date.parse('2026-10-25T00:00:00Z'),
-		tokens: { state: 'ready' as const, lp: 0, other: 0, lpCount: 0, tokenCount: 0 }
+		tokens: { state: 'ready' as const, lp: 0, other: 0, lpCount: 0, tokenCount: 0, unpriced: 0 }
 	};
 	const summary = summarizeWallet(input);
 	for (const key of ['current', 'history', 'earnedHistory', 'historyRatio', 'tooEarly'])
@@ -129,7 +129,7 @@ test('the Overview has no epoch card or chart, and Node health widens beside Hol
 		contracts: [contract],
 		state: 'ready',
 		now,
-		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0 }
+		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0, unpriced: 0 }
 	});
 	const html = render(WalletOverview, {
 		props: {
