@@ -1,6 +1,6 @@
 import algosdk from 'algosdk';
 import { expect, test } from 'vitest';
-import { runVanitySearch, type VanityMessage } from './vanitySearch';
+import { averageAttempts, runVanitySearch, type VanityMessage } from './vanitySearch';
 
 test.each(['', 'a'])(
 	'finds a suffix with prefix %j using real accounts',
@@ -39,3 +39,10 @@ test('reports progress every thousand attempts and stops at the limit', () => {
 		{ type: 'maxAttempts', attempts: 2500, lastAddressChecked: expect.any(String) }
 	]);
 }, 60000);
+
+test('averageAttempts counts 8 values for the last character and 32 for every other one', () => {
+	expect(averageAttempts(3, 0)).toBe(32768);
+	expect(averageAttempts(0, 1)).toBe(8);
+	expect(averageAttempts(0, 4)).toBe(262144);
+	expect(averageAttempts(1, 1)).toBe(256);
+});
