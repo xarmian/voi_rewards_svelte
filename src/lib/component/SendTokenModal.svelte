@@ -293,7 +293,8 @@
 	$: closeNeedsConfirm =
 		txState === 'sending' || trackedEntries.some((entry) => entry.status === 'pending');
 	$: awaitingEntries = trackedEntries.filter(
-		(entry) => !groupOutcomes.some((outcome) => outcome?.txIds[0] === entry.record.firstTxId)
+		(entry) =>
+			!showResults || !groupOutcomes.some((outcome) => outcome?.txIds[0] === entry.record.firstTxId)
 	);
 	$: awaitingTitle = awaitingEntries.some((entry) => entry.status === 'pending')
 		? 'Awaiting confirmation'

@@ -62,7 +62,10 @@ export function loadPending(wallet: string, storage?: PendingStorage): PendingSe
 
 export function addPending(record: PendingSendRecord, storage?: PendingStorage): void {
 	try {
-		const records = loadPending(record.wallet, storage);
+		// A refused transaction can be sent again with the same ID. The new attempt replaces it.
+		const records = loadPending(record.wallet, storage).filter(
+			(entry) => entry.firstTxId !== record.firstTxId || !entry.refused
+		);
 		if (!records.some((entry) => entry.firstTxId === record.firstTxId)) records.push(record);
 		(storage ?? globalThis.localStorage)?.setItem(key(record.wallet), JSON.stringify(records));
 	} catch {
@@ -209,7 +212,6 @@ export function createPendingTracker({
 
 	return {
 		persist(record) {
-			// A refused transaction can be sent again with the same ID.
 			if (items.get(record.firstTxId)?.entry.status === 'rejected') {
 				items.delete(record.firstTxId);
 				onChange(entries());
@@ -227,6 +229,8 @@ export function createPendingTracker({
 		},
 		refuse(firstTxId) {
 			const item = items.get(firstTxId);
+			// The network has this payment, so a refused second copy of it changes nothing.
+			if (item?.entry.status === 'confirmed') return;
 			if (item) {
 				stopPolling(item);
 				item.entry = { record: item.entry.record, status: 'rejected' };
@@ -269,7 +273,12 @@ export function createPendingTracker({
 		},
 		stop() {
 			running = false;
-			for (const item of items.values()) stopPolling(item);
+			for (const [firstTxId, item] of items) {
+				stopPolling(item);
+				// Show a refusal once: after a resend it would read as if that had failed too.
+				// One that no window has shown is still saved, and resume() loads it.
+				if (item.entry.status === 'rejected') items.delete(firstTxId);
+			}
 		},
 		entries
 	};

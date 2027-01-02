@@ -299,6 +299,48 @@ describe('pending send tracker', () => {
 		expect(deps.pendingInfo).toHaveBeenCalledOnce();
 	});
 
+	it('tracks a refused payment again when it is resent with the same ID', async () => {
+		const closed = tracker();
+		closed.persist(record());
+		closed.stop();
+		closed.refuse('tx-a');
+		expect(loadPending('sender', storage)).toEqual([record({ refused: true })]);
+		closed.persist(record());
+		vi.mocked(deps.pendingInfo).mockResolvedValue({ 'confirmed-round': 5 });
+		const reopened = tracker();
+		reopened.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(reopened.entries()).toEqual([
+			{ record: record(), status: 'confirmed', confirmedRound: 5 }
+		]);
+	});
+
+	it('never turns a confirmed payment into a refused one', async () => {
+		vi.mocked(deps.pendingInfo).mockResolvedValue({ 'confirmed-round': 5 });
+		const active = tracker();
+		active.persist(record());
+		active.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		active.refuse('tx-a');
+		expect(active.entries()).toEqual([
+			{ record: record(), status: 'confirmed', confirmedRound: 5 }
+		]);
+	});
+
+	it('shows a refusal that arrived while closed in the next window only', () => {
+		const active = tracker();
+		active.persist(record());
+		active.resume();
+		active.stop();
+		active.refuse('tx-a');
+		active.stop();
+		active.resume();
+		expect(active.entries().map((entry) => entry.status)).toEqual(['rejected']);
+		active.stop();
+		active.resume();
+		expect(active.entries()).toEqual([]);
+	});
+
 	it('shows a send confirmed after the dialog closed when it is reopened', async () => {
 		const closed = tracker();
 		const controller = new AbortController();
