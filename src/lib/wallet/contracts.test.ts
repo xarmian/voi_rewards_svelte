@@ -112,7 +112,7 @@ it('a child route reads and shows that child only and never adds its balance twi
 		contracts: [child],
 		state: 'ready',
 		now: scheduleNow,
-		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0 }
+		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0, unpriced: 0 }
 	});
 	expect(summary.holdings.total).toBe(12);
 });

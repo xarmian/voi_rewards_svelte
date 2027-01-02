@@ -100,6 +100,7 @@
 		if (forceRefresh) await onrefresh?.();
 	}
 	const holdings = $derived(summary.holdings);
+	const holdingsFigure = $derived(holdings.total ?? holdings.subtotal);
 	const parts = $derived([
 		{ label: 'Locked', value: holdings.locked, color: 'bg-accent-fill' },
 		{ label: 'LP', value: holdings.lp, color: 'bg-hi' },
@@ -235,17 +236,20 @@
 					</p>{/if}
 			{:else}
 				<p>
-					<strong class="text-stat" title={`${holdings.total} VOI`}
-						>{compact(holdings.total)}</strong
+					<strong class="text-stat" title={`${holdingsFigure} VOI`}
+						>{compact(holdingsFigure)}</strong
 					>
 					<span class="text-label text-ink-muted"
 						>VOI · {holdings.usd === null ? 'USD unavailable' : usd(holdings.usd)}</span
 					>
 				</p>
+				{#if holdings.subtotal !== null}<p class="text-label text-ink-muted">
+						{`Known subtotal; ${holdings.unpriced} ${holdings.unpriced === 1 ? 'token has' : 'tokens have'} no price`}
+					</p>{/if}
 				<div aria-hidden="true" class="my-4 flex h-3 gap-0.5 overflow-hidden rounded-full bg-grid">
 					{#each parts as part (part.label)}<div
 							class={part.color}
-							style:width={`${holdings.total ? (part.value / holdings.total) * 100 : 0}%`}
+							style:width={`${holdingsFigure ? (part.value / holdingsFigure) * 100 : 0}%`}
 						></div>{/each}
 				</div>
 				<dl class="grid grid-cols-2 gap-4">

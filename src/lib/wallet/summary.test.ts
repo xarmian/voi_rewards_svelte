@@ -183,7 +183,7 @@ it('excludes a contract-route owner from liquid holdings', () => {
 		contracts: [account],
 		state: 'ready',
 		now: 0,
-		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0 }
+		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0, unpriced: 0 }
 	});
 	expect(result.holdings.liquid).toBe(0);
 	expect(result.holdings.locked).toBe(6000);
@@ -198,7 +198,7 @@ it('unknown route ownership withholds the locked/liquid split and total even wit
 		state: 'ready',
 		now: Date.now(),
 		ownerLookup: 'unavailable',
-		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0 }
+		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0, unpriced: 0 }
 	});
 	expect(summary.contractsReady).toBe(false);
 	expect(summary.holdings.state).toBe('error');
@@ -217,7 +217,7 @@ it('unknown ownership renders unavailable native split in Overview', async () =>
 		state: 'ready',
 		now: Date.now(),
 		ownerLookup: 'unavailable',
-		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0 }
+		tokens: { state: 'ready', lp: 0, other: 0, lpCount: 0, tokenCount: 0, unpriced: 0 }
 	});
 	const html = render(Overview, {
 		props: {

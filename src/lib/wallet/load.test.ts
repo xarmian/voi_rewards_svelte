@@ -37,6 +37,7 @@ vi.mock('$lib/stores/price', async () => {
 });
 import { loadWallet, readContract } from './load';
 import { summarizeWallet } from './summary';
+import type { FungibleTokenType } from '$lib/types/assets';
 
 beforeEach(() => {
 	mocks.consensus.mockReset();
@@ -97,6 +98,55 @@ it('a forced refresh rejects when the account read fails, although a previous ac
 it('a partial token response marks valuation unavailable', async () => {
 	mocks.tokens.mockResolvedValue({ tokens: [], partial: true });
 	expect((await loadWallet('OWNER', 'OWNER')).tokens.state).toBe('error');
+});
+
+const token = (fields: Partial<FungibleTokenType>): FungibleTokenType => ({
+	id: '1',
+	name: 'Asset',
+	symbol: 'AST',
+	type: 'arc200',
+	balance: 1_000_000,
+	decimals: 6,
+	value: 7,
+	usdValue: 0.007,
+	imageUrl: '',
+	verified: false,
+	...fields
+});
+
+it('shows a known subtotal, not a total, when a token has no price', async () => {
+	mocks.account.mockResolvedValue({ amount: 100e6, status: 'Offline', minBalance: 100000 });
+	mocks.tokens.mockResolvedValue({
+		tokens: [token({}), token({ id: '2', value: 0, usdValue: null })],
+		partial: false
+	});
+	const data = await loadWallet('OWNER', 'OWNER');
+	const summary = summarizeWallet({ ...data, state: 'ready', now: Date.now() });
+	expect(summary.holdings.total).toBeNull();
+	expect(summary.holdings.subtotal).toBe(107);
+	const overview = render(WalletOverview, {
+		props: {
+			summary,
+			contracts: data.contracts,
+			pageAddress: 'OWNER',
+			accountState: { state: 'read-only' },
+			now: Date.now(),
+			onrefresh: () => {}
+		}
+	}).body;
+	expect(overview).toContain('Known subtotal; 1 token has no price');
+});
+
+it('counts a repeated token row once and a zero balance as priced', async () => {
+	mocks.account.mockResolvedValue({ amount: 100e6, status: 'Offline', minBalance: 100000 });
+	mocks.tokens.mockResolvedValue({
+		tokens: [token({}), token({}), token({ id: '2', balance: 0, value: 0, usdValue: 0 })],
+		partial: false
+	});
+	const data = await loadWallet('OWNER', 'OWNER');
+	const summary = summarizeWallet({ ...data, state: 'ready', now: Date.now() });
+	expect(summary.holdings.total).toBe(107);
+	expect(summary.holdings.tokenCount).toBe(2);
 });
 
 it.each(['Offline', 'Online'])(
