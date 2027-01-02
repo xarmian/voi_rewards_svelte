@@ -6,6 +6,12 @@ export type VanityMessage =
 	| { type: 'result'; address: string; mnemonic: string; attempts: number }
 	| { type: 'maxAttempts'; attempts: number; lastAddressChecked: string };
 
+// The last character of an address has 8 possible values, every other one 32.
+export function averageAttempts(prefixLength: number, suffixLength: number): number {
+	const suffixAttempts = suffixLength === 0 ? 1 : 8 * 32 ** (suffixLength - 1);
+	return 32 ** prefixLength * suffixAttempts;
+}
+
 export function runVanitySearch(
 	request: VanityRequest,
 	post: (message: VanityMessage) => void

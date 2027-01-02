@@ -17,6 +17,7 @@
 	import { StatusPill } from '$lib/ds/StatusPill';
 	import ResolvedAddress from '$lib/component/ResolvedAddress.svelte';
 	import { capturePlan, selectionDrifted, type VanityPlan } from '$lib/chain/vanityPlan';
+	import { averageAttempts } from '$lib/chain/vanitySearch';
 	import { hasThirdPartyScript, decideVanityStart, mnemonicAtRisk } from '$lib/chain/vanityGuard';
 	import { buildPayment } from '$lib/chain/txBuilders';
 	import { algodClient, algodIndexer } from '$lib/utils/algod';
@@ -87,8 +88,8 @@
 			return false;
 		}
 
-		if (suffix.length > 10) {
-			error = 'Suffix is too long (max 10 characters)';
+		if (suffix.length > 4) {
+			error = 'Suffix is too long (max 4 characters)';
 			return false;
 		}
 
@@ -102,13 +103,6 @@
 
 		if (prefix && !base32Regex.test(prefix)) {
 			error = 'Prefix must contain only valid Voi address characters (A-Z, 2-7)';
-			return false;
-		}
-
-		// Add a warning about suffix search difficulty
-		if (suffix && suffix.length > 3) {
-			error =
-				'Warning: Finding an address with a 4+ character suffix may take an extremely long time due to checksum constraints. Consider using a shorter suffix or only a prefix.';
 			return false;
 		}
 
@@ -132,11 +126,7 @@
 
 		// Estimate completion time if we can
 		if (attemptsPerSecond > 0) {
-			// Rough probability estimation based on attempt rate and character space (A-Z, 0-9 -> 36)
-			// Voi uses Base32 (A-Z, 2-7 -> 32), but we'll stick with 36 for a simpler (though less accurate) calculation for now
-			let validChars = prefix.length + suffix.length;
-			let probabilityPerAttempt = 1 / 36 ** validChars; // Very rough!
-			let estimatedAttemptsNeeded = 1 / probabilityPerAttempt;
+			let estimatedAttemptsNeeded = averageAttempts(prefix.length, suffix.length);
 			let remainingAttempts = Math.max(0, estimatedAttemptsNeeded - attempts);
 			let remainingTimeInSeconds = remainingAttempts / attemptsPerSecond;
 
@@ -653,13 +643,13 @@
 							placeholder="e.g. 774"
 							class="min-h-11 w-full min-w-0 rounded-ds-sm border border-edge bg-surface px-4 py-2 text-body text-ink placeholder:text-ink-muted"
 							disabled={isGenerating}
-							maxlength="10"
+							maxlength="4"
 							pattern="[A-Za-z2-7]*"
 							title="Suffix must contain only A-Z and 2-7"
 							aria-describedby="suffix-help suffix-end"
 						/>
 						<p id="suffix-help" class="mt-2 text-sm text-ink-muted">
-							Case-insensitive. Must be valid Base32 (A-Z, 2-7). Max 10 chars.
+							Case-insensitive. Must be valid Base32 (A-Z, 2-7). Max 4 chars.
 						</p>
 						<p id="suffix-end" class="mt-2 text-sm text-ink-muted">
 							The last character can only be A, E, I, M, Q, U, Y or 4.
