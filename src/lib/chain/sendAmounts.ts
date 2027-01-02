@@ -1,3 +1,4 @@
+import type { Transaction } from 'algosdk';
 import { decimalAmountPattern, decimalToBaseUnits } from './baseUnits';
 
 export const MIN_TXN_FEE = 1000n; // Network minimum fee per transaction, base units.
@@ -22,6 +23,14 @@ export function spendableNative(
 	}
 	const spendable = balance - minBalance - feePerTxn * BigInt(txnCount);
 	return spendable > 0n ? spendable : 0n;
+}
+
+/** Base units of VOI the groups take from `sender`: its fees plus its payments. */
+export function senderCost(groups: Transaction[][], sender: string): bigint {
+	return groups
+		.flat()
+		.filter((txn) => txn.sender.toString() === sender)
+		.reduce((sum, txn) => sum + txn.fee + (txn.payment?.amount ?? 0n), 0n);
 }
 
 /** Format non-negative base units without rounding or exponent notation. */

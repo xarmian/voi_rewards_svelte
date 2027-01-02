@@ -867,6 +867,100 @@ test('native send includes built fees from every transaction group before signin
 	wallet.flow.dispose();
 });
 
+function tokenSendHarness(type: 'vsa' | 'arc200', count: number, accountAmount: bigint) {
+	const signTransactions = vi.fn().mockResolvedValue([new Uint8Array([1])]);
+	const sendGroups = vi.fn().mockResolvedValue(undefined);
+	const wallet = selectedWalletGlobals();
+	const sender = wallet.accountAddress;
+	const contract = algosdk.getApplicationAddress(1).toString();
+	const buildARC200Transaction = vi.fn(async () => [
+		buildPayment({ from: sender, to: contract, amount: 28500n, suggestedParams }),
+		algosdk.makeApplicationNoOpTxnFromObject({ sender, appIndex: 1, suggestedParams })
+	]);
+	const run = componentFunctions(
+		[
+			'handleSend',
+			'withinBalance',
+			'buildVSATransaction',
+			'processWithRateLimit<T, R>',
+			'createOptimizedGroups',
+			'isARC200Token'
+		],
+		{
+			...wallet,
+			Error,
+			requireAccountInfo: vi.fn().mockResolvedValue({ amount: accountAmount, minBalance: 100000n }),
+			algosdk,
+			decimalToBaseUnits,
+			sumBaseUnits,
+			buildARC200Transaction,
+			signTransactions,
+			sendGroups,
+			algodClient: { getTransactionParams: () => ({ do: async () => ({ ...suggestedParams }) }) },
+			selectedToken: { type, id: '1', decimals: 6, symbol: 'TEST', balance: 50_000_000 },
+			recipients: Array.from({ length: count }, () => ({
+				address: algosdk.generateAccount().addr.toString(),
+				amount: '1'
+			})),
+			tracker: {},
+			isSending: false,
+			txState: 'idle',
+			error: null,
+			pinTick: 0,
+			pendingController: undefined,
+			AbortController,
+			setTimeout,
+			MAX_TXN_PER_GROUP: 16,
+			MAX_GROUPS_PER_SIGNING: 16,
+			sendDeps: {},
+			createOutcomeHandler: vi.fn(() => ({
+				beforeSend: vi.fn(),
+				onOutcome: vi.fn(),
+				resultsShown: vi.fn()
+			})),
+			recordOutcome: vi.fn()
+		}
+	);
+	return { run, signTransactions, sendGroups, wallet };
+}
+
+test.each([
+	[
+		116000n,
+		'This transfer needs 0.017 VOI for network costs, but your account has 0.016 VOI available. Add VOI and try again. Nothing was sent.'
+	],
+	[117000n, null]
+] as const)(
+	'VSA send to 17 recipients with %s microVOI checks the fees of every group before signing',
+	async (amount, message) => {
+		const { run, signTransactions, sendGroups, wallet } = tokenSendHarness('vsa', 17, amount);
+		await run('handleSend()');
+		expect(run('error')).toBe(message);
+		expect(signTransactions).toHaveBeenCalledTimes(message ? 0 : 1);
+		expect(sendGroups).toHaveBeenCalledTimes(message ? 0 : 1);
+		wallet.flow.dispose();
+	}
+);
+
+// The group costs the sender a 28500 payment plus two 1000 fees.
+test.each([
+	[
+		130499n,
+		'This transfer needs 0.0305 VOI for network costs, but your account has 0.030499 VOI available. Add VOI and try again. Nothing was sent.'
+	],
+	[130500n, null]
+] as const)(
+	'ARC-200 send with %s microVOI checks the payment and fees before signing',
+	async (amount, message) => {
+		const { run, signTransactions, sendGroups, wallet } = tokenSendHarness('arc200', 1, amount);
+		await run('handleSend()');
+		expect(run('error')).toBe(message);
+		expect(signTransactions).toHaveBeenCalledTimes(message ? 0 : 1);
+		expect(sendGroups).toHaveBeenCalledTimes(message ? 0 : 1);
+		wallet.flow.dispose();
+	}
+);
+
 test.each(['sending', 'idle', 'building', 'awaiting'])(
 	'guardUnload guards only sending when txState is %s',
 	(txState) => {
