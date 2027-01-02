@@ -7,6 +7,7 @@ function body(url: string) {
 	if (url.includes('/api/markets'))
 		return {
 			aggregates: { weightedAveragePrice: 0.000127, totalVolume: 63.6, totalTvl: 14719.1 },
+			circulatingSupply: { circulatingSupply: 2_000_000_000, percentDistributed: 20 },
 			marketData: [
 				{
 					exchange: 'Uniswap',
@@ -15,8 +16,7 @@ function body(url: string) {
 					trading_pair_id: 'uni',
 					price: 0.000129,
 					tvl: 7765,
-					price_change_percentage_24h: -1.01,
-					market_cap: 265986
+					price_change_percentage_24h: -1.01
 				}
 			]
 		};
@@ -124,6 +124,21 @@ describe('the home streams', () => {
 		});
 		const result = page(await run());
 		expect(await result.price).toMatchObject({ state: 'ready', value: { change24h: -1.01 } });
+	});
+	it('the market cap is price times circulating supply, and null when the supply is unknown', async () => {
+		const known = await page(await run()).price;
+		expect(known).toMatchObject({ state: 'ready', value: { price: 0.000127 } });
+		expect(known.state === 'ready' && known.value.mcap).toBeCloseTo(254_000, 6);
+		fetcher.mockImplementation(async (input) => {
+			const url = String(input);
+			return Response.json(
+				url.includes('/api/markets') ? { ...body(url), circulatingSupply: null } : body(url)
+			);
+		});
+		expect(await page(await run()).price).toEqual({
+			state: 'ready',
+			value: { price: 0.000127, change24h: -1.01, mcap: null }
+		});
 	});
 	it('an unresponsive markets request does not hold the critical load and resolves both streams to error', async () => {
 		fetcher.mockImplementation(async (input) =>

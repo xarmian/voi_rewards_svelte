@@ -323,11 +323,11 @@
 			"load = loadProposerBlockRewardsWeekly,",
 			"load?: typeof loadProposerBlockRewardsWeekly;",
 			"let readEpoch = $state.raw<number | null>(null);",
-			"const epoch = getEpoch();",
-			"readEpoch = epoch;",
-			"void reader.load(String(epoch));",
-			"return readEpoch === getEpoch() ? source : LOADING;",
-			"void reader.load(String(getEpoch()), true);"
+			"const epoch = $derived(getEpoch());",
+			"const current = epoch;",
+			"readEpoch = current;",
+			"return readEpoch === epoch ? source : LOADING;",
+			"void reader.load(String(epoch), true);"
 		]
 	}
 }

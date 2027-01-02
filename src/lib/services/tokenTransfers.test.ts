@@ -181,6 +181,40 @@ describe('fetchTokenTransfers', () => {
 			}
 		}
 	);
+	it('looks up four LP transactions at once and keeps the row order', async () => {
+		const ids = Array.from({ length: 8 }, (_, i) => `tx${i}`);
+		fetchMock.mockResolvedValueOnce(
+			Response.json({ data: ids.map((transactionid) => ({ ...arcTransfer, transactionid })) })
+		);
+		const held: (() => void)[] = [];
+		let active = 0;
+		let most = 0;
+		vi.mocked(algodIndexer.lookupTransactionByID).mockImplementation(
+			() =>
+				({
+					do: () => {
+						most = Math.max(most, ++active);
+						return new Promise((resolve) => {
+							held.push(() => {
+								active--;
+								resolve({ transaction: {} });
+							});
+						});
+					}
+				}) as unknown as ReturnType<typeof algodIndexer.lookupTransactionByID>
+		);
+		const pending = fetchTokenTransfers({ token: lp, walletId: 'wallet' });
+		await vi.waitFor(() => expect(active).toBe(4));
+		// Release the newest lookup first, so the lookups finish out of row order.
+		for (let released = 0; released < ids.length; released++) {
+			await vi.waitFor(() => expect(held).not.toHaveLength(0));
+			held.pop()!();
+		}
+		const result = await pending;
+		expect(most).toBe(4);
+		expect(algodIndexer.lookupTransactionByID).toHaveBeenCalledTimes(8);
+		expect(result.transfers.map((transfer) => transfer.transactionid)).toEqual(ids);
+	});
 	it('normalizes native payments, inner payments and standalone fees and enriches names', async () => {
 		query.do.mockResolvedValue({
 			transactions: [

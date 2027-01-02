@@ -27,6 +27,8 @@ export function createProposerWeek(
 		lookup?: (addresses: string[]) => Promise<unknown>;
 	} = {}
 ) {
+	// The caller may return the same number from a new object; only a new number reads again.
+	const epoch = $derived(getEpoch());
 	let source = $state.raw(LOADING);
 	let readEpoch = $state.raw<number | null>(null);
 	let names = $state.raw<Record<string, string>>({});
@@ -52,23 +54,23 @@ export function createProposerWeek(
 
 	// Effects do not run on the server, so the server render stays the loading state.
 	$effect(() => {
-		const epoch = getEpoch();
+		const current = epoch;
 		untrack(() => {
-			readEpoch = epoch;
-			void reader.load(String(epoch));
+			readEpoch = current;
+			void reader.load(String(current));
 		});
 	});
 	$effect(() => () => reader.dispose());
 
 	return {
 		get source() {
-			return readEpoch === getEpoch() ? source : LOADING;
+			return readEpoch === epoch ? source : LOADING;
 		},
 		get names() {
 			return names;
 		},
 		retry() {
-			void reader.load(String(getEpoch()), true);
+			void reader.load(String(epoch), true);
 		}
 	};
 }

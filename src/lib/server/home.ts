@@ -1,5 +1,6 @@
 import { finite } from '$lib/home/headline';
 import { marketsSummary, topMarkets, type Markets } from '$lib/home/markets';
+import { circulatingMarketCap } from '$lib/markets/derive';
 import { ALGOD_SERVER } from '$lib/utils/algodServer';
 import { fetchWithTimeout } from './fetchWithTimeout';
 import {
@@ -65,7 +66,16 @@ export async function loadHome(
 		'/api/markets?token=VOI',
 		(value) => {
 			const data = record(value);
-			return { marketData: list(data.marketData), aggregates: record(data.aggregates) };
+			const supply = finite(
+				(data.circulatingSupply as { circulatingSupply?: unknown } | null | undefined)
+					?.circulatingSupply
+			);
+			return {
+				marketData: list(data.marketData),
+				aggregates: record(data.aggregates),
+				// An unknown supply is null, so it hides the market cap and never the price.
+				circulatingSupply: supply !== null && supply > 0 ? { circulatingSupply: supply } : null
+			};
 		},
 		STREAM_TIMEOUT_MS
 	);
@@ -79,14 +89,10 @@ export async function loadHome(
 	});
 	const price: DashboardData['price'] = marketResponse.then((loaded) => {
 		if (loaded.state === 'error') return loaded;
-		const { marketData, aggregates } = loaded.value;
+		const { marketData, aggregates, circulatingSupply } = loaded.value;
 		const price = finite(aggregates.weightedAveragePrice);
 		if (!marketData.length || price === null || price <= 0)
 			return failure('No market price available.');
-		const first =
-			marketData[0] && typeof marketData[0] === 'object'
-				? (marketData[0] as Record<string, unknown>)
-				: {};
 		// Rows are volume-sorted; a Mimir pool row has no change without a 24h price window (TASK-89).
 		const withChange = marketData.find(
 			(row) =>
@@ -97,7 +103,7 @@ export async function loadHome(
 		return ready({
 			price,
 			change24h: finite(withChange?.price_change_percentage_24h),
-			mcap: finite(aggregates.marketCap ?? first.market_cap)
+			mcap: circulatingMarketCap({ symbol: 'VOI' }, price, circulatingSupply)
 		});
 	});
 	const onlineCount = read(

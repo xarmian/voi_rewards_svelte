@@ -1,6 +1,7 @@
 import { calculateUserPoolAmounts, calculateUserPoolShare, isLPToken } from '$lib/tokens/lpStats';
 import type { FungibleTokenType, LPToken } from '$lib/types/assets';
 import { globalStateEntries } from '$lib/chain/algodShapes';
+import { runBounded } from '$lib/chain/boundedPool';
 import { algodClient, algodIndexer } from '$lib/utils/algod';
 import { getEnvoiNames } from '$lib/utils/envoi';
 import {
@@ -343,8 +344,7 @@ export async function fetchTokenTransfers({
 				});
 			}
 			// Process each transfer to find potential atomic group transactions
-			for (let i = 0; i < newTransfers.length; i++) {
-				const transfer = newTransfers[i];
+			await runBounded(newTransfers, 4, async (transfer) => {
 				try {
 					// Get the transaction details to check for atomic group
 					const txInfo = await algodIndexer.lookupTransactionByID(transfer.transactionid).do();
@@ -496,7 +496,7 @@ export async function fetchTokenTransfers({
 					transfer.lpLabelUnavailable = true;
 					console.error('Error processing LP transaction:', err);
 				}
-			}
+			});
 		}
 
 		// For ARC200, use length-based pagination

@@ -78,6 +78,27 @@ it('never shows an earlier week’s rows under a later choice', async () => {
 	expect(PROPOSER_LIMIT).toBe(500);
 });
 
+it('reads again only when the epoch number changes', async () => {
+	let chosen = $state.raw({ epoch: 111 });
+	const load = vi.fn(async (epoch: number) => [row(epoch === 111 ? A : B)]);
+	const week = start(() => chosen.epoch, { load, lookup: noNames });
+	await settle();
+	expect(load).toHaveBeenCalledOnce();
+
+	chosen = { epoch: 111 };
+	flushSync();
+	await settle();
+	expect(load).toHaveBeenCalledOnce();
+	expect(week.source).toMatchObject({ state: 'ready', value: [row(A)] });
+
+	chosen = { epoch: 110 };
+	flushSync();
+	await settle();
+	expect(load).toHaveBeenCalledTimes(2);
+	expect(load).toHaveBeenLastCalledWith(110, PROPOSER_LIMIT, false);
+	expect(week.source).toMatchObject({ state: 'ready', value: [row(B)] });
+});
+
 it('drops a late failure of an earlier week', async () => {
 	let epoch = $state(111);
 	const first = deferred<Rows>();
