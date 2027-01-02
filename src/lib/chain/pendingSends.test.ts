@@ -255,7 +255,10 @@ describe('pending send tracker', () => {
 				waitForConfirmation: async () => ({ 'confirmed-round': 5 })
 			});
 			expect(outcomes[0].status).toBe(status);
-			if (status === 'confirmed') hooks.resultsShown();
+			expect(loadPending('sender', storage)).toEqual([
+				status === 'rejected' ? { ...expected, refused: true } : expected
+			]);
+			hooks.resultsShown();
 			expect(loadPending('sender', storage)).toEqual([]);
 			expect(active.entries()).toEqual([]);
 			expect(onChange).not.toHaveBeenCalled();
@@ -283,13 +286,14 @@ describe('pending send tracker', () => {
 		onChange.mockClear();
 		controller.abort();
 		hooks.onOutcome({ status: 'rejected', txIds: record().txIds, error: 'refused' }, 0);
-		expect(active.entries()).toEqual([]);
+		const expected = [{ record: record(), status: 'rejected' }];
+		expect(active.entries()).toEqual(expected);
 		expect(loadPending('sender', storage)).toEqual([]);
-		expect(onChange).toHaveBeenCalledExactlyOnceWith([]);
+		expect(onChange).toHaveBeenCalledExactlyOnceWith(expected);
 		expect(onOutcome).not.toHaveBeenCalled();
 		lookup.resolve({ 'confirmed-round': 99 });
 		await vi.advanceTimersByTimeAsync(10);
-		expect(active.entries()).toEqual([]);
+		expect(active.entries()).toEqual(expected);
 		expect(loadPending('sender', storage)).toEqual([]);
 		expect(onChange).toHaveBeenCalledOnce();
 		expect(deps.pendingInfo).toHaveBeenCalledOnce();

@@ -9,7 +9,8 @@ import { decimalToBaseUnits, exactBalance, sumBaseUnits } from '$lib/chain/baseU
 import * as sendAmounts from '$lib/chain/sendAmounts';
 import { createFlowPin } from '$lib/chain/flowAccount';
 import { nextLookupId, tokenKey } from '$lib/chain/recipientInfo';
-import { repeatsTransaction, retryRecipients } from '$lib/chain/groupSend';
+import { repeatsTransaction, retryRecipients, sendGroups } from '$lib/chain/groupSend';
+import { createOutcomeHandler, createPendingTracker } from '$lib/chain/pendingSends';
 import { runBounded } from '$lib/chain/boundedPool';
 
 const source = readFileSync(new URL('./SendTokenModal.svelte', import.meta.url), 'utf8');
@@ -47,8 +48,7 @@ function componentFunctions(names: string[], globals: Record<string, unknown>) {
 
 // handleSend takes its signer from the selection before it validates anything, as it does when the
 // user confirms, so the harness supplies both the store value and the capture.
-function selectedWalletGlobals() {
-	const address = algosdk.generateAccount().addr.toString();
+function selectedWalletGlobals(address = algosdk.generateAccount().addr.toString()) {
 	return {
 		accountAddress: address,
 		$selectedWallet: { address },
@@ -681,7 +681,8 @@ test('non-native Max keeps the full token balance', async () => {
 function nativeSendHarness(
 	amount: string,
 	params = suggestedParams,
-	requireAccountInfo = vi.fn().mockResolvedValue({ amount: 5000000n, minBalance: 100000n })
+	requireAccountInfo = vi.fn().mockResolvedValue({ amount: 5000000n, minBalance: 100000n }),
+	overrides: Record<string, unknown> = {}
 ) {
 	const payment = vi.fn(buildPayment);
 	const signTransactions = vi.fn().mockResolvedValue([new Uint8Array([1])]);
@@ -728,7 +729,8 @@ function nativeSendHarness(
 			onOutcome: vi.fn(),
 			resultsShown
 		})),
-		recordOutcome: vi.fn()
+		recordOutcome: vi.fn(),
+		...overrides
 	});
 	return { run, payment, signTransactions, sendGroups, wallet, requireAccountInfo, resultsShown };
 }
@@ -747,6 +749,85 @@ test('releases saved payments only after the results are shown', async () => {
 	expect(closed.sendGroups).toHaveBeenCalledOnce();
 	expect(closed.resultsShown).not.toHaveBeenCalled();
 	closed.wallet.flow.dispose();
+});
+
+test('a payment refused after the window closed is shown when it is reopened', async () => {
+	const account = algosdk.generateAccount();
+	const wallet = selectedWalletGlobals(account.addr.toString());
+	const saved = new Map<string, string>();
+	const storage = {
+		getItem: (key: string) => saved.get(key) ?? null,
+		setItem: (key: string, value: string) => void saved.set(key, value),
+		removeItem: (key: string) => void saved.delete(key)
+	};
+	const pendingInfo = vi.fn(async () => ({ 'confirmed-round': 5 }));
+	const openTracker = () =>
+		createPendingTracker({
+			kind: 'send',
+			wallet: wallet.accountAddress,
+			storage,
+			deps: {
+				pendingInfo,
+				indexerSearch: async () => ({ 'current-round': 5, transactions: [] }),
+				algodRound: async () => 5,
+				indexerHasBlock: async () => false
+			},
+			onChange: () => {}
+		});
+	const closed = openTracker();
+	// 17 payments make one full group of 16 and a second group of 1.
+	const recipients = Array.from({ length: 17 }, () => ({
+		address: algosdk.generateAccount().addr.toString(),
+		amount: '0.01'
+	}));
+	const { run } = nativeSendHarness('0.01', suggestedParams, undefined, {
+		...wallet,
+		recipients,
+		tracker: closed,
+		showResults: false,
+		createOutcomeHandler,
+		sendGroups,
+		signTransactions: async ([txns]: algosdk.Transaction[][]) =>
+			txns.map((txn) => txn.signTxn(account.sk)),
+		sendDeps: {
+			send: async (group: Uint8Array[]) => {
+				if (group.length === 1)
+					throw Object.assign(
+						new Error(`TransactionPool.Remember: transaction ${'A'.repeat(52)}: overspend`),
+						{ response: { status: 400 } }
+					);
+			},
+			waitForConfirmation: async () => {
+				// The refusal has arrived by now. Close before this group's result does.
+				await new Promise((resolve) => setTimeout(resolve));
+				run('pendingController.abort()');
+				closed.stop();
+				return { 'confirmed-round': 5 };
+			}
+		}
+	});
+	await run('handleSend()');
+	expect(run('error')).toBeNull();
+	expect(run('showResults')).toBe(false);
+
+	const reopened = openTracker();
+	try {
+		reopened.resume();
+		await vi.waitFor(() =>
+			expect(reopened.entries().some((entry) => entry.status === 'pending')).toBe(false)
+		);
+		expect(
+			reopened.entries().map(({ status, record }) => ({ status, recipients: record.recipients }))
+		).toEqual([
+			{ status: 'confirmed', recipients: recipients.slice(0, 16) },
+			{ status: 'rejected', recipients: recipients.slice(16) }
+		]);
+		expect(pendingInfo).toHaveBeenCalledOnce();
+		expect(saved.size).toBe(0);
+	} finally {
+		reopened.stop();
+		wallet.flow.dispose();
+	}
 });
 
 test('does not poll a send that is still in flight', () => {

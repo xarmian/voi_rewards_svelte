@@ -15,6 +15,8 @@ export type PendingSendRecord = {
 	recipients: { address: string; amount: string }[];
 	symbol: string;
 	createdAt: number;
+	// The node refused this payment and no window has shown that yet.
+	refused?: true;
 };
 
 type PendingStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -42,7 +44,8 @@ function validRecord(value: unknown, wallet: string): value is PendingSendRecord
 		) &&
 		typeof entry.symbol === 'string' &&
 		typeof entry.createdAt === 'number' &&
-		Number.isFinite(entry.createdAt)
+		Number.isFinite(entry.createdAt) &&
+		(entry.refused === undefined || entry.refused === true)
 	);
 }
 
@@ -78,9 +81,22 @@ export function removePending(wallet: string, firstTxId: string, storage?: Pendi
 	}
 }
 
+// Only marks a record that is still saved, so a payment already shown does not come back.
+function markRefused(wallet: string, firstTxId: string, storage?: PendingStorage): void {
+	try {
+		const records = loadPending(wallet, storage);
+		const record = records.find((entry) => entry.firstTxId === firstTxId);
+		if (!record) return;
+		record.refused = true;
+		(storage ?? globalThis.localStorage)?.setItem(key(wallet), JSON.stringify(records));
+	} catch {
+		/* Storage is optional. */
+	}
+}
+
 export type PendingSendEntry = {
 	record: PendingSendRecord;
-	status: 'pending' | 'confirmed' | 'expired';
+	status: 'pending' | 'confirmed' | 'expired' | 'rejected';
 	confirmedRound?: number;
 };
 
@@ -90,6 +106,8 @@ export type PendingTracker = {
 		firstTxId: string,
 		outcome: { status: 'confirmed'; confirmedRound: number } | { status: 'rejected' }
 	): void;
+	/** Record that the node refused a payment, and keep that saved until a window shows it. */
+	refuse(firstTxId: string): void;
 	add(record: PendingSendRecord): Promise<TrackedOutcome>;
 	resume(): void;
 	stop(): void;
@@ -137,6 +155,12 @@ export function createPendingTracker({
 			}
 		}));
 
+	function stopPolling(item: Item) {
+		item.controller?.abort();
+		item.controller = undefined;
+		item.tracking = undefined;
+	}
+
 	function start(item: Item): Promise<TrackedOutcome> {
 		const { entry } = item;
 		const pending = pendingOutcome(entry.record);
@@ -149,6 +173,12 @@ export function createPendingTracker({
 		}
 		if (entry.status === 'expired')
 			return Promise.resolve({ status: 'expired', txIds: pending.txIds });
+		if (entry.status === 'rejected')
+			return Promise.resolve({
+				status: 'rejected',
+				txIds: pending.txIds,
+				error: 'Refused by the network'
+			});
 		if (!running) return Promise.resolve(pending);
 		if (item.tracking) return item.tracking;
 		const controller = new AbortController();
@@ -179,18 +209,32 @@ export function createPendingTracker({
 
 	return {
 		persist(record) {
+			// A refused transaction can be sent again with the same ID.
+			if (items.get(record.firstTxId)?.entry.status === 'rejected') {
+				items.delete(record.firstTxId);
+				onChange(entries());
+			}
 			addPending(record, storage);
 		},
 		settle(firstTxId, outcome) {
 			removePending(wallet, firstTxId, storage);
 			const item = items.get(firstTxId);
 			if (!item) return;
-			item.controller?.abort();
-			item.controller = undefined;
-			item.tracking = undefined;
+			stopPolling(item);
 			if (outcome.status === 'rejected') items.delete(firstTxId);
 			else item.entry = { record: item.entry.record, ...outcome };
 			onChange(entries());
+		},
+		refuse(firstTxId) {
+			const item = items.get(firstTxId);
+			if (item) {
+				stopPolling(item);
+				item.entry = { record: item.entry.record, status: 'rejected' };
+				onChange(entries());
+			}
+			// A running tracker with this entry has a window open that now shows the refusal.
+			if (item && running) removePending(wallet, firstTxId, storage);
+			else markRefused(wallet, firstTxId, storage);
 		},
 		async add(record) {
 			addPending(record, storage);
@@ -207,34 +251,40 @@ export function createPendingTracker({
 		resume() {
 			running = true;
 			for (const record of loadPending(wallet, storage)) {
-				if (record.kind === kind && !items.has(record.firstTxId))
-					items.set(record.firstTxId, { entry: { record, status: 'pending' } });
+				if (record.kind !== kind) continue;
+				const item = items.get(record.firstTxId);
+				if (!item) {
+					const status = record.refused ? 'rejected' : 'pending';
+					items.set(record.firstTxId, { entry: { record, status } });
+				} else if (record.refused && item.entry.status === 'pending') {
+					stopPolling(item);
+					item.entry = { record, status: 'rejected' };
+				}
 			}
 			onChange(entries());
+			for (const [firstTxId, { entry }] of items) {
+				if (entry.status === 'rejected') removePending(wallet, firstTxId, storage);
+			}
 			for (const item of items.values()) void start(item);
 		},
 		stop() {
 			running = false;
-			for (const item of items.values()) {
-				item.controller?.abort();
-				item.controller = undefined;
-				item.tracking = undefined;
-			}
+			for (const item of items.values()) stopPolling(item);
 		},
 		entries
 	};
 }
 
 // Capture the tracker and display data for both hooks before starting the send.
-// Persist before submission. Keep a confirmed or pending record saved and untracked until
-// resultsShown(), so that if the modal closes first, the next open can show it.
+// Persist before submission. Keep every record saved until resultsShown(), with a refused one
+// marked as refused, so that if the modal closes first, the next open can show it.
 export function createOutcomeHandler({
 	tracker,
 	record,
 	signal,
 	onOutcome
 }: {
-	tracker: Pick<PendingTracker, 'add' | 'persist' | 'settle'>;
+	tracker: Pick<PendingTracker, 'add' | 'persist' | 'refuse' | 'settle'>;
 	record: (outcome: PendingOutcome, index: number) => PendingSendRecord;
 	signal: AbortSignal;
 	onOutcome: (outcome: Outcome, index: number) => void;
@@ -243,21 +293,23 @@ export function createOutcomeHandler({
 	onOutcome: (outcome: Outcome, index: number) => void;
 	resultsShown: () => void;
 } {
-	const unshown: { outcome: Exclude<Outcome, { status: 'rejected' }>; index: number }[] = [];
+	const unshown: { outcome: Outcome; index: number }[] = [];
 	return {
 		beforeSend(pending, index) {
 			tracker.persist(record(pending, index));
 		},
 		onOutcome(outcome, index) {
 			// groupInfo sets firstTxId to txIds[0].
-			if (outcome.status === 'rejected') tracker.settle(outcome.txIds[0], { status: 'rejected' });
+			if (outcome.status === 'rejected') tracker.refuse(outcome.txIds[0]);
 			if (signal.aborted) return;
-			if (outcome.status !== 'rejected') unshown.push({ outcome, index });
+			unshown.push({ outcome, index });
 			onOutcome(outcome, index);
 		},
 		resultsShown() {
 			for (const { outcome, index } of unshown) {
 				if (outcome.status === 'pending') void tracker.add(record(outcome, index));
+				else if (outcome.status === 'rejected')
+					tracker.settle(outcome.txIds[0], { status: 'rejected' });
 				else
 					tracker.settle(outcome.txIds[0], {
 						status: 'confirmed',
