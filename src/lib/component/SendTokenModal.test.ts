@@ -314,7 +314,11 @@ test.each(['native', 'vsa'])('%s send stays with the page account', async (type)
 					MAX_TXN_PER_GROUP: 16,
 					MAX_GROUPS_PER_SIGNING: 16,
 					sendDeps: {},
-					createOutcomeHandler: vi.fn(() => ({ beforeSend: vi.fn(), onOutcome: vi.fn() })),
+					createOutcomeHandler: vi.fn(() => ({
+						beforeSend: vi.fn(),
+						onOutcome: vi.fn(),
+						resultsShown: vi.fn()
+					})),
 					recordOutcome: vi.fn()
 				}
 			);
@@ -682,6 +686,7 @@ function nativeSendHarness(
 	const payment = vi.fn(buildPayment);
 	const signTransactions = vi.fn().mockResolvedValue([new Uint8Array([1])]);
 	const sendGroups = vi.fn().mockResolvedValue(undefined);
+	const resultsShown = vi.fn();
 	const wallet = selectedWalletGlobals();
 	const run = componentFunctions(['handleSend', 'withinBalance', 'buildVOITransaction'], {
 		...wallet,
@@ -718,11 +723,46 @@ function nativeSendHarness(
 		MAX_TXN_PER_GROUP: 16,
 		MAX_GROUPS_PER_SIGNING: 16,
 		sendDeps: {},
-		createOutcomeHandler: vi.fn(() => ({ beforeSend: vi.fn(), onOutcome: vi.fn() })),
+		createOutcomeHandler: vi.fn(() => ({
+			beforeSend: vi.fn(),
+			onOutcome: vi.fn(),
+			resultsShown
+		})),
 		recordOutcome: vi.fn()
 	});
-	return { run, payment, signTransactions, sendGroups, wallet, requireAccountInfo };
+	return { run, payment, signTransactions, sendGroups, wallet, requireAccountInfo, resultsShown };
 }
+
+test('releases saved payments only after the results are shown', async () => {
+	const shown = nativeSendHarness('1');
+	shown.resultsShown.mockImplementation(() => expect(shown.run('showResults')).toBe(true));
+	await shown.run('handleSend()');
+	expect(shown.run('error')).toBeNull();
+	expect(shown.resultsShown).toHaveBeenCalledOnce();
+	shown.wallet.flow.dispose();
+
+	const closed = nativeSendHarness('1');
+	closed.sendGroups.mockImplementation(async () => closed.run('pendingController.abort()'));
+	await closed.run('handleSend()');
+	expect(closed.sendGroups).toHaveBeenCalledOnce();
+	expect(closed.resultsShown).not.toHaveBeenCalled();
+	closed.wallet.flow.dispose();
+});
+
+test('does not poll a send that is still in flight', () => {
+	const resume = vi.fn();
+	const run = componentFunctions(['syncTracker'], {
+		createPendingTracker: () => ({ resume }),
+		tracker: undefined,
+		trackerWallet: undefined,
+		trackingDeps: {},
+		txState: 'sending'
+	});
+	run("syncTracker(true, 'sender')");
+	expect(resume).not.toHaveBeenCalled();
+	run("txState = 'idle'; syncTracker(true, 'sender')");
+	expect(resume).toHaveBeenCalledOnce();
+});
 
 test.each([
 	[true, 5000, 1000, '4.899', false],

@@ -106,12 +106,14 @@ function pendingOutcome(record: PendingSendRecord): PendingOutcome {
 }
 
 export function createPendingTracker({
+	kind,
 	wallet,
 	deps,
 	storage,
 	intervalMs,
 	onChange
 }: {
+	kind: PendingSendRecord['kind'];
 	wallet: string;
 	deps: TrackingDependencies;
 	storage?: PendingStorage;
@@ -205,7 +207,7 @@ export function createPendingTracker({
 		resume() {
 			running = true;
 			for (const record of loadPending(wallet, storage)) {
-				if (!items.has(record.firstTxId))
+				if (record.kind === kind && !items.has(record.firstTxId))
 					items.set(record.firstTxId, { entry: { record, status: 'pending' } });
 			}
 			onChange(entries());
@@ -224,7 +226,8 @@ export function createPendingTracker({
 }
 
 // Capture the tracker and display data for both hooks before starting the send.
-// Persist before submission and handle late outcomes even after the modal closes.
+// Persist before submission. Keep a confirmed or pending record saved and untracked until
+// resultsShown(), so that if the modal closes first, the next open can show it.
 export function createOutcomeHandler({
 	tracker,
 	record,
@@ -238,22 +241,29 @@ export function createOutcomeHandler({
 }): {
 	beforeSend: (pending: PendingOutcome, index: number) => void;
 	onOutcome: (outcome: Outcome, index: number) => void;
+	resultsShown: () => void;
 } {
+	const unshown: { outcome: Exclude<Outcome, { status: 'rejected' }>; index: number }[] = [];
 	return {
 		beforeSend(pending, index) {
 			tracker.persist(record(pending, index));
 		},
 		onOutcome(outcome, index) {
-			if (outcome.status === 'pending') void tracker.add(record(outcome, index));
 			// groupInfo sets firstTxId to txIds[0].
-			else if (outcome.status === 'confirmed')
-				tracker.settle(outcome.txIds[0], {
-					status: 'confirmed',
-					confirmedRound: outcome.confirmedRound
-				});
-			else tracker.settle(outcome.txIds[0], { status: 'rejected' });
+			if (outcome.status === 'rejected') tracker.settle(outcome.txIds[0], { status: 'rejected' });
 			if (signal.aborted) return;
+			if (outcome.status !== 'rejected') unshown.push({ outcome, index });
 			onOutcome(outcome, index);
+		},
+		resultsShown() {
+			for (const { outcome, index } of unshown) {
+				if (outcome.status === 'pending') void tracker.add(record(outcome, index));
+				else
+					tracker.settle(outcome.txIds[0], {
+						status: 'confirmed',
+						confirmedRound: outcome.confirmedRound
+					});
+			}
 		}
 	};
 }

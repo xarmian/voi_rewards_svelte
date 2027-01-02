@@ -20,7 +20,11 @@
 	import { searchEnvoi, getEnvoiNames } from '$lib/utils/envoi';
 	import { safeAvatarUrl } from '$lib/utils/avatarUrl';
 	import { algodClient, algodIndexer } from '$lib/utils/algod';
-	import { sendAndConfirm, type TrackedOutcome } from '$lib/chain/sendAndConfirm';
+	import {
+		sendAndConfirm,
+		type PendingOutcome,
+		type TrackedOutcome
+	} from '$lib/chain/sendAndConfirm';
 	import { buildAssetTransfer, buildPayment } from '$lib/chain/txBuilders';
 	import { createFlowPin } from '$lib/chain/flowAccount';
 	import { createSendDeps, createTrackingDeps } from '$lib/chain/trackingDeps';
@@ -31,6 +35,7 @@
 	import {
 		createPendingTracker,
 		type PendingSendEntry,
+		type PendingSendRecord,
 		type PendingTracker
 	} from '$lib/chain/pendingSends';
 	import BridgeAnimation from './BridgeAnimation.svelte';
@@ -164,12 +169,11 @@
 		if (!wallet) return;
 		if (!tracker) {
 			const nextTracker: PendingTracker = createPendingTracker({
+				kind: 'bridge',
 				wallet,
 				deps: trackingDeps,
 				onChange: (entries) => {
-					// The wallet's pending token sends belong to SendTokenModal.
-					if (tracker === nextTracker)
-						trackedEntries = entries.filter((entry) => entry.record.kind === 'bridge');
+					if (tracker === nextTracker) trackedEntries = entries;
 				}
 			});
 			tracker = nextTracker;
@@ -484,21 +488,30 @@
 
 				if (controller.signal.aborted) return;
 				bridgeStatus = 'submitting';
-				let outcome: TrackedOutcome = await sendAndConfirm(signedTxns, sendDeps);
-				// Save before checking the send's signal: the wait can return after close.
+				const record = (pending: PendingOutcome): PendingSendRecord => ({
+					kind: 'bridge',
+					wallet: sender,
+					txIds: pending.txIds,
+					firstTxId: pending.firstTxId,
+					lastValid: pending.lastValid,
+					recipients: [{ address: destination, amount: enteredAmount }],
+					symbol,
+					createdAt: Date.now()
+				});
+				let outcome: TrackedOutcome = await sendAndConfirm(signedTxns, sendDeps, {
+					beforeSend: (pending) => senderTracker.persist(record(pending))
+				});
+				// Update the saved record before checking the signal: the wait can return after close.
+				// A payment confirmed after close keeps its record for the next open to show.
 				const tracking =
-					outcome.status === 'pending'
-						? senderTracker.add({
-								kind: 'bridge',
-								wallet: sender,
-								txIds: outcome.txIds,
-								firstTxId: outcome.firstTxId,
-								lastValid: outcome.lastValid,
-								recipients: [{ address: destination, amount: enteredAmount }],
-								symbol,
-								createdAt: Date.now()
-							})
-						: undefined;
+					outcome.status === 'pending' ? senderTracker.add(record(outcome)) : undefined;
+				if (outcome.status === 'rejected')
+					senderTracker.settle(outcome.txIds[0], { status: 'rejected' });
+				else if (outcome.status === 'confirmed' && !controller.signal.aborted)
+					senderTracker.settle(outcome.txIds[0], {
+						status: 'confirmed',
+						confirmedRound: outcome.confirmedRound
+					});
 				if (controller.signal.aborted) return;
 				bridgeDetails = { sourceTxId: outcome.txIds[0] };
 
