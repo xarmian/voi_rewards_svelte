@@ -114,7 +114,7 @@ test.each([
 						.replace(/\s+/g, ' ')
 						.trim()
 				)
-				.filter((label) => /^(Register|Update) Participation Key$/i.test(label));
+				.filter((label) => /^(Register|Update|Manage) Participation Key$/i.test(label));
 			expect(keyButtons).toHaveLength(allowed ? 1 : 0);
 			expect(html.includes('Participation details for this account are read-only.')).toBe(!allowed);
 			expect(
@@ -140,6 +140,22 @@ test.each([
 		expect(html.includes('<dialog aria-labelledby="register-participation-key-title"')).toBe(
 			allowed
 		);
+	} finally {
+		connected.set(previous);
+	}
+});
+
+test('an account that has not been read yet is not reported as offline', () => {
+	const previous = get(connectedWallets);
+	try {
+		connected.set([{ address: 'Y', app: 'pera', walletId: 'pera' }]);
+		const html = render(Node, {
+			props: { walletId: 'Y', parentWalletId: null, contractId: null }
+		}).body.replace(/\s+/g, ' ');
+		expect(html).toContain('Checking participation status');
+		expect(html).toContain('Manage Participation Key');
+		expect(html).not.toContain('not currently participating');
+		expect(html).not.toContain('begin participating');
 	} finally {
 		connected.set(previous);
 	}

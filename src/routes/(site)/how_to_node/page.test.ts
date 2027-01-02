@@ -115,6 +115,10 @@ test('wallet search is labelled and its ids cannot collide with Header compact s
 	expect(new Set(ids).size).toBe(ids.length);
 });
 
+test('wallet search on the light card does not use the hero field', () => {
+	expect(markup()).not.toContain('hero-field');
+});
+
 test('vanity generator has a literal reload link', () => {
 	expect(markup()).toMatch(
 		/<a href="\/vanity" data-sveltekit-reload(?:="")?>Vanity address generator<\/a>/

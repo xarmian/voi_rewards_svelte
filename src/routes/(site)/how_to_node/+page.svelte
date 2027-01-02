@@ -96,7 +96,7 @@
 			</p>
 			<div class="max-w-3xl">
 				<SearchBox
-					variant="hero"
+					variant="compact"
 					tone="surface"
 					collapsible={false}
 					id="node-wallet-check"
