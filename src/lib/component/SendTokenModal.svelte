@@ -293,8 +293,12 @@
 	$: closeNeedsConfirm =
 		txState === 'sending' || trackedEntries.some((entry) => entry.status === 'pending');
 	$: awaitingEntries = trackedEntries.filter(
-		(entry) => !groupOutcomes.some((outcome) => outcome?.txIds[0] === entry.record.firstTxId)
+		(entry) =>
+			!showResults || !groupOutcomes.some((outcome) => outcome?.txIds[0] === entry.record.firstTxId)
 	);
+	$: awaitingTitle = awaitingEntries.some((entry) => entry.status === 'pending')
+		? 'Awaiting confirmation'
+		: 'Earlier payments';
 	$: if (!open) {
 		pendingController?.abort();
 		tracker?.stop();
@@ -1388,11 +1392,11 @@
 
 		{#if awaitingEntries.length > 0}
 			<section
-				aria-label="Awaiting confirmation"
+				aria-label={awaitingTitle}
 				aria-live="polite"
 				class="mb-6 space-y-4 rounded-lg border border-gray-200 dark:border-gray-700 p-4 text-sm"
 			>
-				<h4 class="font-medium text-gray-900 dark:text-white">Awaiting confirmation</h4>
+				<h4 class="font-medium text-gray-900 dark:text-white">{awaitingTitle}</h4>
 				{#each awaitingEntries as entry (entry.record.firstTxId)}
 					<div class="space-y-2">
 						<p class="text-gray-900 dark:text-white">
@@ -1400,37 +1404,48 @@
 								? 'Sent, awaiting confirmation'
 								: entry.status === 'confirmed'
 									? 'Confirmed'
-									: 'Not confirmed (expired before landing)'}
+									: entry.status === 'rejected'
+										? 'Refused by the network. Nothing was sent to:'
+										: 'Not confirmed (expired before landing)'}
 						</p>
-						<p class="text-gray-700 dark:text-gray-300">
-							{entry.record.recipients.length} recipient{entry.record.recipients.length === 1
-								? ''
-								: 's'} · {parseFloat(
-								entry.record.recipients
-									.reduce((total, recipient) => total + Number(recipient.amount), 0)
-									.toPrecision(15)
-							)}
-							{entry.record.symbol}
-						</p>
-						{#each entry.record.txIds as txId}
-							<div
-								class="flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-900/50 rounded-md font-mono"
-							>
-								<a
-									href={`https://block.voi.network/explorer/transaction/${txId}`}
-									target="_blank"
-									rel="noopener noreferrer"
-									class="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 break-all"
-									title={txId}>{txId}</a
+						{#if entry.status === 'rejected'}
+							{#each entry.record.recipients as recipient}
+								<p class="text-gray-700 dark:text-gray-300 break-all">
+									{recipient.amount}
+									{entry.record.symbol} to {recipient.address}
+								</p>
+							{/each}
+						{:else}
+							<p class="text-gray-700 dark:text-gray-300">
+								{entry.record.recipients.length} recipient{entry.record.recipients.length === 1
+									? ''
+									: 's'} · {parseFloat(
+									entry.record.recipients
+										.reduce((total, recipient) => total + Number(recipient.amount), 0)
+										.toPrecision(15)
+								)}
+								{entry.record.symbol}
+							</p>
+							{#each entry.record.txIds as txId}
+								<div
+									class="flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-900/50 rounded-md font-mono"
 								>
-								<CopyComponent
-									ariaLabel="Copy transaction ID"
-									text={txId}
-									toastMessage="Transaction ID copied"
-									failureMessage="Failed to copy transaction ID"
-								/>
-							</div>
-						{/each}
+									<a
+										href={`https://block.voi.network/explorer/transaction/${txId}`}
+										target="_blank"
+										rel="noopener noreferrer"
+										class="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 break-all"
+										title={txId}>{txId}</a
+									>
+									<CopyComponent
+										ariaLabel="Copy transaction ID"
+										text={txId}
+										toastMessage="Transaction ID copied"
+										failureMessage="Failed to copy transaction ID"
+									/>
+								</div>
+							{/each}
+						{/if}
 					</div>
 				{/each}
 			</section>

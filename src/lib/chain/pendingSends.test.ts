@@ -255,7 +255,10 @@ describe('pending send tracker', () => {
 				waitForConfirmation: async () => ({ 'confirmed-round': 5 })
 			});
 			expect(outcomes[0].status).toBe(status);
-			if (status === 'confirmed') hooks.resultsShown();
+			expect(loadPending('sender', storage)).toEqual([
+				status === 'rejected' ? { ...expected, refused: true } : expected
+			]);
+			hooks.resultsShown();
 			expect(loadPending('sender', storage)).toEqual([]);
 			expect(active.entries()).toEqual([]);
 			expect(onChange).not.toHaveBeenCalled();
@@ -283,16 +286,76 @@ describe('pending send tracker', () => {
 		onChange.mockClear();
 		controller.abort();
 		hooks.onOutcome({ status: 'rejected', txIds: record().txIds, error: 'refused' }, 0);
-		expect(active.entries()).toEqual([]);
+		const expected = [{ record: record(), status: 'rejected' }];
+		expect(active.entries()).toEqual(expected);
 		expect(loadPending('sender', storage)).toEqual([]);
-		expect(onChange).toHaveBeenCalledExactlyOnceWith([]);
+		expect(onChange).toHaveBeenCalledExactlyOnceWith(expected);
 		expect(onOutcome).not.toHaveBeenCalled();
 		lookup.resolve({ 'confirmed-round': 99 });
 		await vi.advanceTimersByTimeAsync(10);
-		expect(active.entries()).toEqual([]);
+		expect(active.entries()).toEqual(expected);
 		expect(loadPending('sender', storage)).toEqual([]);
 		expect(onChange).toHaveBeenCalledOnce();
 		expect(deps.pendingInfo).toHaveBeenCalledOnce();
+	});
+
+	it('tracks a refused payment again when it is resent with the same ID', async () => {
+		const closed = tracker();
+		closed.persist(record());
+		closed.stop();
+		closed.refuse('tx-a');
+		expect(loadPending('sender', storage)).toEqual([record({ refused: true })]);
+		closed.persist(record());
+		vi.mocked(deps.pendingInfo).mockResolvedValue({ 'confirmed-round': 5 });
+		const reopened = tracker();
+		reopened.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(reopened.entries()).toEqual([
+			{ record: record(), status: 'confirmed', confirmedRound: 5 }
+		]);
+	});
+
+	it('never turns a confirmed payment into a refused one', async () => {
+		vi.mocked(deps.pendingInfo).mockResolvedValue({ 'confirmed-round': 5 });
+		const active = tracker();
+		active.persist(record());
+		active.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		active.refuse('tx-a');
+		expect(active.entries()).toEqual([
+			{ record: record(), status: 'confirmed', confirmedRound: 5 }
+		]);
+	});
+
+	it('shows a refusal that arrives after the window was reopened', async () => {
+		const closed = tracker();
+		closed.persist(record());
+		closed.stop();
+		const reopened = tracker();
+		reopened.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(reopened.entries().map((entry) => entry.status)).toEqual(['pending']);
+		closed.refuse('tx-a');
+		await vi.advanceTimersByTimeAsync(10);
+		expect(reopened.entries()).toEqual([{ record: record(), status: 'rejected' }]);
+		expect(loadPending('sender', storage)).toEqual([]);
+		const polls = vi.mocked(deps.pendingInfo).mock.calls.length;
+		await vi.advanceTimersByTimeAsync(10);
+		expect(deps.pendingInfo).toHaveBeenCalledTimes(polls);
+	});
+
+	it('shows a refusal that arrived while closed in the next window only', () => {
+		const active = tracker();
+		active.persist(record());
+		active.resume();
+		active.stop();
+		active.refuse('tx-a');
+		active.stop();
+		active.resume();
+		expect(active.entries().map((entry) => entry.status)).toEqual(['rejected']);
+		active.stop();
+		active.resume();
+		expect(active.entries()).toEqual([]);
 	});
 
 	it('shows a send confirmed after the dialog closed when it is reopened', async () => {
@@ -466,13 +529,14 @@ describe('pending send tracker', () => {
 		expect(active.entries()).toEqual([{ record: expected, status: 'pending' }]);
 	});
 
-	it('forwards the same deps including algodRound and indexerHasBlock to trackPending', async () => {
+	it('forwards every dependency to trackPending', async () => {
 		const spy = vi.spyOn(sendAndConfirmModule, 'trackPending');
 		try {
 			const active = tracker();
 			const result = active.add(record());
 			await vi.advanceTimersByTimeAsync(0);
-			expect(spy.mock.calls[0][1]).toBe(deps);
+			expect(spy.mock.calls[0][1].indexerSearch).toBe(deps.indexerSearch);
+			expect(deps.pendingInfo).toHaveBeenCalledWith('tx-a');
 			expect(spy.mock.calls[0][1].algodRound).toBe(deps.algodRound);
 			expect(spy.mock.calls[0][1].indexerHasBlock).toBe(deps.indexerHasBlock);
 			expect(deps.algodRound).toHaveBeenCalled();
