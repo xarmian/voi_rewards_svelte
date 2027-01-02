@@ -226,8 +226,8 @@ export function createPendingTracker({
 }
 
 // Capture the tracker and display data for both hooks before starting the send.
-// Persist before submission. Keep a confirmed record until resultsShown(), so that if the modal
-// closes first, the next open can show it.
+// Persist before submission. Keep a confirmed or pending record saved and untracked until
+// resultsShown(), so that if the modal closes first, the next open can show it.
 export function createOutcomeHandler({
 	tracker,
 	record,
@@ -243,23 +243,27 @@ export function createOutcomeHandler({
 	onOutcome: (outcome: Outcome, index: number) => void;
 	resultsShown: () => void;
 } {
-	const confirmed: Extract<Outcome, { status: 'confirmed' }>[] = [];
+	const unshown: { outcome: Exclude<Outcome, { status: 'rejected' }>; index: number }[] = [];
 	return {
 		beforeSend(pending, index) {
 			tracker.persist(record(pending, index));
 		},
 		onOutcome(outcome, index) {
-			if (outcome.status === 'confirmed' && signal.aborted) return;
-			if (outcome.status === 'pending') void tracker.add(record(outcome, index));
-			else if (outcome.status === 'confirmed') confirmed.push(outcome);
 			// groupInfo sets firstTxId to txIds[0].
-			else tracker.settle(outcome.txIds[0], { status: 'rejected' });
+			if (outcome.status === 'rejected') tracker.settle(outcome.txIds[0], { status: 'rejected' });
 			if (signal.aborted) return;
+			if (outcome.status !== 'rejected') unshown.push({ outcome, index });
 			onOutcome(outcome, index);
 		},
 		resultsShown() {
-			for (const { txIds, confirmedRound } of confirmed)
-				tracker.settle(txIds[0], { status: 'confirmed', confirmedRound });
+			for (const { outcome, index } of unshown) {
+				if (outcome.status === 'pending') void tracker.add(record(outcome, index));
+				else
+					tracker.settle(outcome.txIds[0], {
+						status: 'confirmed',
+						confirmedRound: outcome.confirmedRound
+					});
+			}
 		}
 	};
 }

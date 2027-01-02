@@ -21,7 +21,8 @@ test('Bridge builds and signs from the page account while a different account wa
 	});
 });
 
-test('keeps a bridge record when the payment confirms after the dialog closed', async () => {
+// Submits a signed bridge payment and stops while it waits for confirmation.
+async function submitBridge() {
 	const account = algosdk.generateAccount();
 	const signed = algosdk
 		.makePaymentTxnWithSuggestedParamsFromObject({
@@ -59,7 +60,7 @@ test('keeps a bridge record when the payment confirms after the dialog closed', 
 			},
 			onChange: vi.fn()
 		});
-	const closed = openTracker();
+	const tracker = openTracker();
 	const waiting = Promise.withResolvers<{ 'confirmed-round': number }>();
 	const waitForConfirmation = vi.fn(() => waiting.promise);
 	const h = signingHarness('BridgeModal', 'handleSubmit', 'Y');
@@ -72,17 +73,33 @@ test('keeps a bridge record when the payment confirms after the dialog closed', 
 		signTransactions: async () => [signed],
 		sendAndConfirm,
 		sendDeps: { send: async () => {}, waitForConfirmation },
-		tracker: closed,
+		tracker,
 		startBridgeMonitoring
 	});
 	const submitting = h.run();
 	await vi.waitFor(() => expect(waitForConfirmation).toHaveBeenCalledOnce());
+	return {
+		h,
+		data,
+		storage,
+		openTracker,
+		tracker,
+		startBridgeMonitoring,
+		firstTxId: groupInfo([signed]).firstTxId,
+		confirm: async () => {
+			waiting.resolve({ 'confirmed-round': 5 });
+			await submitting;
+		}
+	};
+}
+
+test('keeps a bridge record when the payment confirms after the dialog closed', async () => {
+	const { h, data, storage, openTracker, tracker, startBridgeMonitoring, firstTxId, confirm } =
+		await submitBridge();
 	(h.context.pendingController as unknown as AbortController).abort();
-	closed.stop();
-	waiting.resolve({ 'confirmed-round': 5 });
-	await submitting;
+	tracker.stop();
+	await confirm();
 	expect(startBridgeMonitoring).not.toHaveBeenCalled();
-	const { firstTxId } = groupInfo([signed]);
 	expect(loadPending('Y', storage)).toMatchObject([
 		{ kind: 'bridge', firstTxId, recipients: [{ address: 'DEST', amount: '1' }] }
 	]);
@@ -91,4 +108,12 @@ test('keeps a bridge record when the payment confirms after the dialog closed', 
 	reopened.resume();
 	await vi.waitFor(() => expect(reopened.entries()[0]?.status).toBe('confirmed'));
 	expect(data.size).toBe(0);
+});
+
+test('clears a bridge record when the payment confirms while the dialog is open', async () => {
+	const { storage, startBridgeMonitoring, firstTxId, confirm } = await submitBridge();
+	expect(loadPending('Y', storage)).toMatchObject([{ kind: 'bridge', firstTxId }]);
+	await confirm();
+	expect(startBridgeMonitoring).toHaveBeenCalledExactlyOnceWith(firstTxId);
+	expect(loadPending('Y', storage)).toEqual([]);
 });

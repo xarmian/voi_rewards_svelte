@@ -351,7 +351,8 @@
 			});
 			tracker = nextTracker;
 		}
-		tracker.resume();
+		// Polling a send in flight could remove its saved record before its result is shown.
+		if (txState !== 'sending') tracker.resume();
 	}
 
 	async function requestClose() {
