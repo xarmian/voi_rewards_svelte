@@ -47,25 +47,6 @@ export function convertVoiQuotedCandlesToUsd(
 		});
 }
 
-export function clampCandlesByMAD(candles: OHLCVData[], k = 6): OHLCVData[] {
-	if (!candles?.length) return candles || [];
-	const o = candles.map((c) => c.open);
-	const h = candles.map((c) => c.high);
-	const l = candles.map((c) => c.low);
-	const cl = candles.map((c) => c.close);
-	const oc = clampOutliersMAD(o, k);
-	const hc = clampOutliersMAD(h, k);
-	const lc = clampOutliersMAD(l, k);
-	const cc = clampOutliersMAD(cl, k);
-	return candles.map((cd, idx) => ({
-		...cd,
-		open: oc[idx],
-		high: hc[idx],
-		low: lc[idx],
-		close: cc[idx]
-	}));
-}
-
 export function convertVoiQuotedVolumesToUsd(
 	volumes: VolumeData[],
 	voiUsd: VoiUsdPoint[]

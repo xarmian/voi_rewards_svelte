@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
-	clampCandlesByMAD,
 	clampOutliersMAD,
 	convertVoiQuotedCandlesToUsd,
 	convertVoiQuotedVolumesToUsd,
@@ -45,10 +44,9 @@ test('volumes use the matching or latest preceding USD point and preserve colors
 	]);
 });
 
-test('all four helpers accept empty input', () => {
+test('all three helpers accept empty input', () => {
 	assert.deepEqual(convertVoiQuotedCandlesToUsd([], usdPoints), []);
 	assert.deepEqual(convertVoiQuotedVolumesToUsd([], usdPoints), []);
-	assert.deepEqual(clampCandlesByMAD([]), []);
 	assert.deepEqual(clampOutliersMAD([]), []);
 });
 
@@ -90,27 +88,6 @@ test('MAD honors k at both the lower and upper limits', () => {
 
 test('zero MAD leaves the values unchanged even with an extreme value', () => {
 	assert.deepEqual(clampOutliersMAD([10, 10, 10, 10, 1000]), [10, 10, 10, 10, 1000]);
-});
-
-test('candle MAD leaves normal OHLC values unchanged', () => {
-	const candles = [9, 10, 11, 12, 13].map((value, time) => candle(time, value));
-	assert.deepEqual(clampCandlesByMAD(candles), candles);
-});
-
-test('candle MAD clamps each OHLC field of a single extreme candle', () => {
-	const candles = [9, 10, 11, 12, 1000].map((value, time) => candle(time, value));
-	assert.deepEqual(clampCandlesByMAD(candles), [
-		...candles.slice(0, 4),
-		{ time: 4, open: 19.8956, high: 21.8956, low: 17.8956, close: 20.8956, volume: 100 }
-	]);
-});
-
-test('candle MAD forwards k to all four fields and preserves time and volume', () => {
-	const candles = [9, 10, 11, 12, 1000].map((value, time) => candle(time, value));
-	assert.deepEqual(
-		clampCandlesByMAD(candles, 0),
-		candles.map(({ time, volume }) => ({ time, open: 11, high: 13, low: 9, close: 12, volume }))
-	);
 });
 
 test('returns the same candle array when the reference has no usable point, and a new array when it converts', () => {

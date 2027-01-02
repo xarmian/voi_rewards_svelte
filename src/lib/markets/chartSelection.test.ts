@@ -8,6 +8,7 @@ import {
 	refreshChart,
 	pairQuoteLabel,
 	applyPairResult,
+	applyTokenResult,
 	createRequestGate,
 	convertsPairToUsd
 } from './chartSelection';
@@ -21,7 +22,14 @@ const market = {
 	base_token_id: 1,
 	quote_token_id: 2
 };
-const token = { data: candles, volumes: [], loading: false, error: '', show: true };
+const token = {
+	data: candles,
+	volumes: [],
+	loading: false,
+	error: '',
+	show: true,
+	quote: null
+};
 const picked = () => pickMarket(resetChartSelection(7), market);
 const ready = () => ({
 	...picked(),
@@ -134,4 +142,22 @@ it('relabels the pair quote only when new candles replace the old ones', () => {
 	const fresh = applyPairResult(shown, pairCandles, false);
 	expect(fresh.data).toEqual(pairCandles);
 	expect(fresh.quote).toBe('USDC');
+});
+
+it('a failed change of quote keeps the candles under the quote they were loaded in', () => {
+	const none = resetChartSelection(7);
+	const shown = applyTokenResult(token, { data: candles, error: '' }, 'VOI');
+	expect(visibleChart(none, shown).selectedQuote).toBe('VOI');
+	for (const result of [{ error: 'Offline' }, { data: [], error: '' }]) {
+		const view = visibleChart(none, applyTokenResult(shown, result, 'USD'));
+		expect(view.data).toEqual(candles);
+		expect(view.selectedQuote).toBe('VOI');
+		expect(view.error).not.toBe('');
+	}
+	const fresh = visibleChart(
+		none,
+		applyTokenResult(shown, { data: pairCandles, error: '' }, 'USD')
+	);
+	expect(fresh.data).toEqual(pairCandles);
+	expect(fresh.selectedQuote).toBe('USD');
 });

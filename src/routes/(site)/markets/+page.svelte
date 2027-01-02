@@ -21,6 +21,7 @@
 		applyChartResult,
 		refreshChart,
 		applyPairResult,
+		applyTokenResult,
 		createRequestGate,
 		convertsPairToUsd,
 		type ChartMarket
@@ -49,17 +50,8 @@
 		ChartSettings
 	} from '$lib/types/ohlcv.types';
 	import { DEFAULT_CHART_SETTINGS } from '$lib/types/ohlcv.types';
-	import {
-		convertVoiQuotedCandlesToUsd,
-		convertVoiQuotedVolumesToUsd,
-		clampCandlesByMAD
-	} from '$lib/utils/price-conversion';
-	import {
-		createVOITokenPair,
-		shouldUseVOIData,
-		getDefaultChartType,
-		getDefaultResolution
-	} from '$lib/utils/chart-adapters';
+	import { convertVoiQuotedCandlesToUsd } from '$lib/utils/price-conversion';
+	import { getDefaultChartType, getDefaultResolution } from '$lib/utils/chart-adapters';
 
 	export let data: PageData;
 	let { marketData, aggregates, circulatingSupply, tokenPairs, tokenAnalytics, resolvedToken } =
@@ -97,7 +89,6 @@
 		// Track that this token's data was loaded from the server
 		serverDataToken = resolvedToken.symbol || 'VOI';
 	}
-	let selectedPool: TokenPair | null = null;
 
 	// Token overview and analytics state. Seeded by +page.ts so hydration does not refetch it, but
 	// never for VOI: VOI's overview runs without token info, and SSR must match (TASK-27 r1).
@@ -342,7 +333,6 @@
 		serverDataToken = null;
 		// Clear cache when switching tokens to ensure fresh data
 		voiUsdReference.reset();
-		selectedPool = null; // Reset pool selection when token changes
 
 		// If switching to VOI, do exactly what the Reset button was doing
 		if (hasVoiPriceHistory(selectedToken.id)) {
@@ -355,13 +345,9 @@
 				poolCount: 0,
 				imageUrl: null
 			};
-			selectedPool = null;
 
 			if (browser) {
-				// Market data will be fetched by reactive statement
-				// Just fetch chart data here
-				fetchUnifiedChartData('VOI', chartSettings.resolution);
-
+				// Market and chart data will be fetched by reactive statements
 				// Update URL with token ID (0 for VOI) without triggering page load
 				const url = new URL($page.url);
 				url.searchParams.set('token', '0');
@@ -457,6 +443,7 @@
 			tokenChartData = [];
 			tokenChartVolumes = [];
 			tokenChartError = '';
+			tokenChartQuote = null;
 			showTokenChart = false;
 		}
 	}
@@ -465,7 +452,8 @@
 		volumes: tokenChartVolumes,
 		loading: tokenChartLoading,
 		error: tokenChartError,
-		show: showTokenChart
+		show: showTokenChart,
+		quote: tokenChartQuote
 	});
 	$: selectedTradingPairId = chartView.selectedTradingPairId;
 	$: selectedMarket = chartView.selectedMarket;
@@ -533,7 +521,7 @@
 		}
 	}
 
-	// Unified Chart State (using selectedPool instead of selectedTokenPair)
+	// Chart settings
 	let chartSettings: ChartSettings = {
 		chartType: 'line',
 		resolution: '1h',
@@ -542,7 +530,6 @@
 		showVolume: false,
 		theme: 'light'
 	};
-	let displayInUSD = true;
 
 	// Chart display state
 	let showTokenChart = false;
@@ -550,6 +537,8 @@
 	let tokenChartVolumes: VolumeData[] = [];
 	let tokenChartLoading = false;
 	let tokenChartError = '';
+	// The quote the kept candles were loaded in, which a failed change of quote leaves as it was
+	let tokenChartQuote: 'VOI' | 'USD' | null = null;
 	let currentQuoteCurrency: 'VOI' | 'USD' = 'USD';
 
 	// Initialize chart settings when token symbol actually changes
@@ -563,24 +552,30 @@
 		chartSettingsInitToken = selectedToken.symbol;
 	}
 
-	function receiveTokenChartResult(result: {
-		data?: OHLCVData[];
-		volumes?: VolumeData[];
-		error: string;
-	}) {
-		const next = applyChartResult(
+	function receiveTokenChartResult(
+		result: {
+			data?: OHLCVData[];
+			volumes?: VolumeData[];
+			error: string;
+		},
+		quote: 'VOI' | 'USD'
+	) {
+		const next = applyTokenResult(
 			{
 				data: tokenChartData,
 				volumes: tokenChartVolumes,
 				loading: tokenChartLoading,
 				error: tokenChartError,
-				show: showTokenChart
+				show: showTokenChart,
+				quote: tokenChartQuote
 			},
-			result
+			result,
+			quote
 		);
 		tokenChartData = next.data;
 		tokenChartVolumes = next.volumes;
 		tokenChartError = next.error;
+		tokenChartQuote = next.quote;
 		showTokenChart = next.show;
 	}
 
@@ -608,7 +603,7 @@
 				quoteCurrency
 			);
 			if (!result || !tokenGate.isCurrent(request)) return;
-			receiveTokenChartResult(result);
+			receiveTokenChartResult(result, quoteCurrency);
 		} finally {
 			if (tokenGate.isCurrent(request)) tokenChartLoading = false;
 		}
@@ -626,170 +621,36 @@
 		try {
 			const result = await loadVOIChartData(fetch, resolution, quoteCurrency);
 			if (!tokenGate.isCurrent(request)) return;
-			receiveTokenChartResult(result);
+			receiveTokenChartResult(result, quoteCurrency);
 		} finally {
 			if (tokenGate.isCurrent(request)) tokenChartLoading = false;
 		}
 	}
 
-	// Watch for token selection changes and fetch chart data
+	// A value of its own, so that a change of chart type does not reload the chart below
+	$: chartResolution = chartSettings.resolution;
+
+	// Watch for token, resolution and quote changes and fetch chart data
 	// A selected pair shows its own chart, so Quote and resolution changes must not
 	// request the hidden token chart; Back re-runs this with the current settings.
 	$: if (browser && selectedToken && !selectedMarket && selectedToken.id !== 0) {
-		fetchTokenChartData(selectedToken.id, chartSettings.resolution, currentQuoteCurrency);
+		fetchTokenChartData(selectedToken.id, chartResolution, currentQuoteCurrency);
 	} else if (browser && selectedToken && !selectedMarket && selectedToken.id === 0) {
 		// For VOI, fetch OHLCV from VOI/aUSDC pool
-		fetchVOIChartData(chartSettings.resolution, currentQuoteCurrency);
+		fetchVOIChartData(chartResolution, currentQuoteCurrency);
 	}
 
-	// Handle chart resolution changes
+	// Handle chart resolution changes. The reactive statement above loads the token chart;
+	// it does not cover a selected pair, so that loads here.
 	async function handleChartResolutionChange(resolution: Resolution) {
 		chartSettings = { ...chartSettings, resolution };
-		if (selectedMarket) {
-			await fetchPairChartData(selectedMarket, resolution);
-			return;
-		}
-		if (selectedToken) {
-			if (selectedToken.id === 0) {
-				await fetchVOIChartData(resolution, currentQuoteCurrency);
-			} else {
-				await fetchTokenChartData(selectedToken.id, resolution, currentQuoteCurrency);
-			}
-		}
+		if (selectedMarket) await fetchPairChartData(selectedMarket, resolution);
 	}
 
 	// Handle chart type changes
 	function handleChartTypeChange(chartType: 'candlestick' | 'line') {
 		chartSettings = { ...chartSettings, chartType };
 	}
-
-	// Unified Chart Functions
-	async function fetchUnifiedChartData(
-		token: string,
-		resolution: Resolution,
-		tradingPairId?: number
-	) {
-		try {
-			// If a specific token pair or pool is selected, always fetch OHLCV from MIMIR
-			if (selectedPool) {
-				const pair = selectedPool;
-				let localChartPair: TokenPair | null = null;
-				let localCandles: OHLCVData[] = [];
-				let localVolumes: VolumeData[] = [];
-				async function fetchCandles(baseId: number, quoteId: number) {
-					const params = new URLSearchParams({
-						baseTokenId: baseId.toString(),
-						quoteTokenId: quoteId.toString(),
-						resolution,
-						limit: '500'
-					});
-					const response = await fetch(`/api/ohlcv?${params}`);
-					return response.json();
-				}
-
-				// Try requested orientation; if empty, try swapped orientation
-				let data = await fetchCandles(pair.baseTokenId, pair.quoteTokenId);
-				let usedPair = { ...pair };
-				if (!data.error && (!data.candles || data.candles.length === 0)) {
-					const swapped = await fetchCandles(pair.quoteTokenId, pair.baseTokenId);
-					if (!swapped.error && swapped.candles && swapped.candles.length > 0) {
-						data = swapped;
-						// Adjust usedPair to reflect the orientation of returned candles
-						usedPair = {
-							baseTokenId: pair.quoteTokenId,
-							quoteTokenId: pair.baseTokenId,
-							baseSymbol: pair.quoteSymbol,
-							quoteSymbol: pair.baseSymbol,
-							baseDecimals: pair.quoteDecimals,
-							quoteDecimals: pair.baseDecimals,
-							poolId: pair.poolId
-						};
-					}
-				}
-
-				if (data.error) {
-					throw new Error(data.error);
-				}
-
-				localCandles = data.candles || [];
-				localVolumes = data.volumes || [];
-				localChartPair = usedPair;
-
-				// Clamp extreme outliers for aUSDC/VOI pool (visual sanity)
-				const baseSym = (localChartPair.baseSymbol || '').toUpperCase();
-				const quoteSym = (localChartPair.quoteSymbol || '').toUpperCase();
-				const isVoiQuote = quoteSym === 'VOI' || quoteSym === 'WVOI';
-				const isAusdcVoiPool = baseSym === 'AUSDC' && isVoiQuote;
-				if (isAusdcVoiPool && localCandles.length > 0) {
-					localCandles = clampCandlesByMAD(localCandles, 6);
-				}
-
-				// Convert VOI-quoted prices to USD using VOI USD reference series
-				if (displayInUSD && isVoiQuote && localCandles.length > 0) {
-					const period = resolution === '1d' || resolution === '4h' ? '7d' : '24h';
-					try {
-						const refRes = await fetch(`/api/price-history?period=${period}&token=VOI`);
-						const refJson = await refRes.json();
-						if (Array.isArray(refJson) && refJson.length) {
-							localCandles = convertVoiQuotedCandlesToUsd(localCandles, refJson);
-							if (localVolumes?.length) {
-								localVolumes = convertVoiQuotedVolumesToUsd(localVolumes, refJson);
-							}
-							// Use a dedicated chart pair so UI/search state isn't mutated
-							localChartPair = { ...localChartPair, quoteSymbol: 'USD', quoteDecimals: 2 };
-						}
-					} catch (e) {
-						console.warn('USD conversion failed, showing VOI quote', e);
-					}
-				}
-			} else if (token === 'VOI' || token.toUpperCase() === 'VOI') {
-				// Fetch VOI OHLCV data from VOI/aUSDC pool in MIMIR
-				const voiPair = createVOITokenPair();
-				const params = new URLSearchParams({
-					baseTokenId: voiPair.baseTokenId.toString(),
-					quoteTokenId: voiPair.quoteTokenId.toString(),
-					resolution,
-					limit: '500'
-				});
-
-				const response = await fetch(`/api/ohlcv?${params}`);
-				const data = await response.json();
-
-				if (data.error) {
-					throw new Error(data.error);
-				}
-
-				if (!(data.candles && data.candles.length > 0)) {
-					// Fallback: try to get price-history data if no OHLCV available
-					const period = resolution === '1d' || resolution === '4h' ? '7d' : '24h';
-					const fallbackResponse = await fetch(
-						`/api/price-history?period=${period}${tradingPairId ? `&trading_pair_id=${tradingPairId}` : ''}&token=${token}`
-					);
-					const voiPriceHistory = await fallbackResponse.json();
-
-					if (voiPriceHistory.error) {
-						throw new Error(voiPriceHistory.error);
-					}
-				}
-			} else {
-				throw new Error('No token pair selected');
-			}
-		} catch (error) {
-			console.error('Error fetching chart data:', error);
-		}
-	}
-
-	// Handle token changes once (avoid reacting on resolution changes)
-	// Only auto-fetch when token is VOI and no pair is selected. Do not clear state for non-VOI.
-	let prevToken: string | null = null;
-	$: if (browser && (selectedToken?.symbol || 'VOI') !== prevToken) {
-		prevToken = selectedToken?.symbol || 'VOI';
-		if ((selectedToken?.symbol || 'VOI') === 'VOI' && !selectedPool) {
-			fetchUnifiedChartData('VOI', chartSettings.resolution);
-		}
-	}
-
-	// Token pair selection now handled via handlePoolSelect
 
 	function handleChartRefresh(
 		event: CustomEvent<{ tokenPair: TokenPair; resolution: Resolution }>
@@ -805,20 +666,6 @@
 				token: fetchTokenChartData
 			}
 		);
-	}
-
-	// React to USD/VOI toggle by refetching chart with current resolution
-	$: if (browser) {
-		// Trigger refetch when displayInUSD changes and we have a pool or VOI context
-		void displayInUSD; // dependency for reactive statement
-		if (selectedPool) {
-			fetchUnifiedChartData(selectedToken?.symbol || 'VOI', chartSettings.resolution);
-		} else if (
-			shouldUseVOIData(selectedToken?.symbol || 'VOI') &&
-			(selectedToken?.symbol || 'VOI') === 'VOI'
-		) {
-			// VOI aggregated data remains in USD; no special handling needed
-		}
 	}
 </script>
 
@@ -889,8 +736,6 @@
 				{chartSettings}
 				{handleChartResolutionChange}
 				{handleChartTypeChange}
-				{fetchVOIChartData}
-				{fetchTokenChartData}
 				{fetchPairChartData}
 				on:refreshData={handleChartRefresh}
 				{selectedMarket}
