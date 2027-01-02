@@ -128,8 +128,9 @@ describe('pending send tracker', () => {
 	let storage: ReturnType<typeof fakeStorage>;
 	let deps: TrackingDependencies;
 	const trackers: ReturnType<typeof createPendingTracker>[] = [];
-	function tracker(onChange = vi.fn()) {
+	function tracker(onChange = vi.fn(), kind: PendingSendRecord['kind'] = 'send') {
 		const result = createPendingTracker({
+			kind,
 			wallet: 'sender',
 			storage,
 			deps,
@@ -254,6 +255,7 @@ describe('pending send tracker', () => {
 				waitForConfirmation: async () => ({ 'confirmed-round': 5 })
 			});
 			expect(outcomes[0].status).toBe(status);
+			if (status === 'confirmed') hooks.resultsShown();
 			expect(loadPending('sender', storage)).toEqual([]);
 			expect(active.entries()).toEqual([]);
 			expect(onChange).not.toHaveBeenCalled();
@@ -318,6 +320,79 @@ describe('pending send tracker', () => {
 			{ record: record(), status: 'confirmed', confirmedRound: 5 }
 		]);
 		expect(storage.getItem(key())).toBeNull();
+	});
+
+	it('shows every group of a send closed before all of them finished', async () => {
+		const groups = [record(), record({ txIds: ['tx-c'], firstTxId: 'tx-c' })];
+		const closed = tracker();
+		const controller = new AbortController();
+		const onOutcome = vi.fn();
+		const hooks = createOutcomeHandler({
+			tracker: closed,
+			record: (_, index) => groups[index],
+			signal: controller.signal,
+			onOutcome
+		});
+		groups.forEach(({ txIds, firstTxId, lastValid }, index) =>
+			hooks.beforeSend({ status: 'pending', txIds, firstTxId, lastValid }, index)
+		);
+		const first: Outcome = { status: 'confirmed', txIds: groups[0].txIds, confirmedRound: 5 };
+		hooks.onOutcome(first, 0);
+		controller.abort();
+		closed.stop();
+		hooks.onOutcome({ status: 'confirmed', txIds: groups[1].txIds, confirmedRound: 5 }, 1);
+		expect(onOutcome).toHaveBeenCalledExactlyOnceWith(first, 0);
+
+		vi.mocked(deps.pendingInfo).mockResolvedValue({ 'confirmed-round': 5 });
+		const reopened = tracker();
+		reopened.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(reopened.entries()).toEqual(
+			groups.map((entry) => ({ record: entry, status: 'confirmed', confirmedRound: 5 }))
+		);
+		expect(storage.getItem(key())).toBeNull();
+	});
+
+	it('leaves records of the other kind alone', async () => {
+		const bridge = record({ kind: 'bridge', txIds: ['bridge'], firstTxId: 'bridge' });
+		addPending(record(), storage);
+		addPending(bridge, storage);
+		vi.mocked(deps.pendingInfo).mockResolvedValue({ 'confirmed-round': 5 });
+		const active = tracker(vi.fn(), 'send');
+		active.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(active.entries()).toEqual([
+			{ record: record(), status: 'confirmed', confirmedRound: 5 }
+		]);
+		expect(loadPending('sender', storage)).toEqual([bridge]);
+	});
+
+	it('settles a resumed poll as confirmed once the results are shown', async () => {
+		const active = tracker();
+		const lookup = Promise.withResolvers<{ 'confirmed-round'?: number }>();
+		vi.mocked(deps.pendingInfo).mockReturnValue(lookup.promise);
+		const onOutcome = vi.fn();
+		const hooks = createOutcomeHandler({
+			tracker: active,
+			record: () => record(),
+			signal: new AbortController().signal,
+			onOutcome
+		});
+		hooks.beforeSend({ status: 'pending', ...groupInfoForRecord() }, 0);
+		active.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(deps.pendingInfo).toHaveBeenCalledOnce();
+		hooks.onOutcome({ status: 'confirmed', txIds: record().txIds, confirmedRound: 5 }, 0);
+		expect(onOutcome).toHaveBeenCalledOnce();
+		expect(loadPending('sender', storage)).toEqual([record()]);
+		hooks.resultsShown();
+		const expected = [{ record: record(), status: 'confirmed', confirmedRound: 5 }];
+		expect(active.entries()).toEqual(expected);
+		expect(storage.getItem(key())).toBeNull();
+		lookup.resolve({ 'confirmed-round': 99 });
+		await vi.advanceTimersByTimeAsync(10);
+		expect(active.entries()).toEqual(expected);
+		expect(deps.pendingInfo).toHaveBeenCalledOnce();
 	});
 
 	function groupInfoForRecord() {

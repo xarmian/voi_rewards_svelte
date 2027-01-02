@@ -314,7 +314,11 @@ test.each(['native', 'vsa'])('%s send stays with the page account', async (type)
 					MAX_TXN_PER_GROUP: 16,
 					MAX_GROUPS_PER_SIGNING: 16,
 					sendDeps: {},
-					createOutcomeHandler: vi.fn(() => ({ beforeSend: vi.fn(), onOutcome: vi.fn() })),
+					createOutcomeHandler: vi.fn(() => ({
+						beforeSend: vi.fn(),
+						onOutcome: vi.fn(),
+						resultsShown: vi.fn()
+					})),
 					recordOutcome: vi.fn()
 				}
 			);
@@ -718,7 +722,11 @@ function nativeSendHarness(
 		MAX_TXN_PER_GROUP: 16,
 		MAX_GROUPS_PER_SIGNING: 16,
 		sendDeps: {},
-		createOutcomeHandler: vi.fn(() => ({ beforeSend: vi.fn(), onOutcome: vi.fn() })),
+		createOutcomeHandler: vi.fn(() => ({
+			beforeSend: vi.fn(),
+			onOutcome: vi.fn(),
+			resultsShown: vi.fn()
+		})),
 		recordOutcome: vi.fn()
 	});
 	return { run, payment, signTransactions, sendGroups, wallet, requireAccountInfo };

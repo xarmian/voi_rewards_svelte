@@ -327,12 +327,12 @@
 		if (!wallet) return;
 		if (!tracker) {
 			const nextTracker: PendingTracker = createPendingTracker({
+				kind: 'send',
 				wallet,
 				deps: trackingDeps,
 				onChange: (entries) => {
 					if (tracker !== nextTracker) return;
-					// The wallet's pending bridge sends belong to BridgeModal.
-					trackedEntries = entries.filter((entry) => entry.record.kind === 'send');
+					trackedEntries = entries;
 					hasCompletedTransaction ||= trackedEntries.some((entry) => entry.status === 'confirmed');
 					groupOutcomes = groupOutcomes.map((outcome): TrackedOutcome | undefined => {
 						if (outcome?.status !== 'pending') return outcome;
@@ -1026,6 +1026,7 @@
 			if (controller.signal.aborted) return;
 			showTokenSelect = false;
 			showResults = true;
+			hooks.resultsShown();
 			isSending = false;
 			txState = 'idle';
 		} catch (err) {
