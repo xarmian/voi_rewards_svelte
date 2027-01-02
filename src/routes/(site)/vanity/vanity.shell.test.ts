@@ -38,6 +38,11 @@ test.each([
 		'',
 		'7777',
 		'Warning: Finding an address with a 4+ character suffix may take an extremely long time due to checksum constraints. Consider using a shorter suffix or only a prefix.'
+	],
+	[
+		'',
+		'777',
+		'No Voi address ends in that character. The last character can only be A, E, I, M, Q, U, Y or 4.'
 	]
 ])('validateInputs rejects prefix %s and suffix %s', (prefix, suffix, error) => {
 	const context = loadFunctions(['validateInputs'], { prefix, suffix, error: null });
@@ -47,7 +52,7 @@ test.each([
 
 test.each([
 	['VOI', ''],
-	['', '777']
+	['', '774']
 ])('validateInputs accepts prefix %s and suffix %s and clears errors', (prefix, suffix) => {
 	const context = loadFunctions(['validateInputs'], { prefix, suffix, error: 'previous error' });
 	expect(runInContext('validateInputs()', context)).toBe(true);

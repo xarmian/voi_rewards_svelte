@@ -112,6 +112,13 @@
 			return false;
 		}
 
+		// An address is 36 bytes in Base32, so its last character carries only 3 bits.
+		if (suffix && !/[AEIMQUY4]$/i.test(suffix)) {
+			error =
+				'No Voi address ends in that character. The last character can only be A, E, I, M, Q, U, Y or 4.';
+			return false;
+		}
+
 		return true;
 	}
 
@@ -643,19 +650,19 @@
 							id="suffix"
 							type="text"
 							bind:value={suffix}
-							placeholder="e.g. 777"
+							placeholder="e.g. 774"
 							class="min-h-11 w-full min-w-0 rounded-ds-sm border border-edge bg-surface px-4 py-2 text-body text-ink placeholder:text-ink-muted"
 							disabled={isGenerating}
 							maxlength="10"
-							pattern="[A-Z2-7]*"
+							pattern="[A-Za-z2-7]*"
 							title="Suffix must contain only A-Z and 2-7"
-							aria-describedby="suffix-help suffix-warning"
+							aria-describedby="suffix-help suffix-end"
 						/>
 						<p id="suffix-help" class="mt-2 text-sm text-ink-muted">
 							Case-insensitive. Must be valid Base32 (A-Z, 2-7). Max 10 chars.
 						</p>
-						<p id="suffix-warning" class="mt-2 text-sm text-warn">
-							Note: Due to address checksum constraints, finding a specific suffix may be limited.
+						<p id="suffix-end" class="mt-2 text-sm text-ink-muted">
+							The last character can only be A, E, I, M, Q, U, Y or 4.
 						</p>
 					</div>
 				</div>
