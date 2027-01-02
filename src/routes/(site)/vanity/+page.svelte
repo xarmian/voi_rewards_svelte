@@ -126,9 +126,9 @@
 
 		// Estimate completion time if we can
 		if (attemptsPerSecond > 0) {
-			let estimatedAttemptsNeeded = averageAttempts(prefix.length, suffix.length);
-			let remainingAttempts = Math.max(0, estimatedAttemptsNeeded - attempts);
-			let remainingTimeInSeconds = remainingAttempts / attemptsPerSecond;
+			// Every attempt has the same odds, so those already made do not bring a match nearer.
+			let remainingTimeInSeconds =
+				averageAttempts(prefix.length, suffix.length) / attemptsPerSecond;
 
 			if (remainingTimeInSeconds === Infinity || isNaN(remainingTimeInSeconds)) {
 				estimatedTimeRemaining = 'Very long time...';
