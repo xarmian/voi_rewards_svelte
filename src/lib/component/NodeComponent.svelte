@@ -29,6 +29,8 @@
 		if (pageAccountState(walletId, $connectedWallets).state === 'yours') showRegisterVoteKey = true;
 	}
 	let consensusError = false;
+	// Not reactive: a reactive reset would run after the first fetch starts and hide its spinner.
+	let loading = true;
 	$: balance = 0;
 
 	$: averageBlockTime = 0;
@@ -42,8 +44,6 @@
 	$: if (browser && walletId) {
 		fetchNodeData();
 	}
-
-	$: loading = false;
 
 	onMount(async () => {});
 
