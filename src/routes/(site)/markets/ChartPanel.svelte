@@ -23,12 +23,6 @@
 		chartSettings: ChartSettings;
 		handleChartResolutionChange: (resolution: Resolution) => void;
 		handleChartTypeChange: (chartType: 'candlestick' | 'line') => void;
-		fetchVOIChartData: (resolution: Resolution, quoteCurrency: 'VOI' | 'USD') => Promise<void>;
-		fetchTokenChartData: (
-			tokenId: number,
-			resolution: Resolution,
-			quoteCurrency: 'VOI' | 'USD'
-		) => Promise<void>;
 		fetchPairChartData?: (
 			market: ChartMarket,
 			resolution: Resolution,
@@ -52,8 +46,6 @@
 		chartSettings,
 		handleChartResolutionChange,
 		handleChartTypeChange,
-		fetchVOIChartData,
-		fetchTokenChartData,
 		fetchPairChartData,
 		children
 	}: Props = $props();
@@ -93,7 +85,7 @@
 									baseTokenId: selectedToken.id,
 									quoteTokenId: 390001, // wVOI
 									baseSymbol: selectedToken.symbol,
-									quoteSymbol: currentQuoteCurrency === 'USD' ? 'USD' : 'VOI',
+									quoteSymbol: selectedQuote ?? (currentQuoteCurrency === 'USD' ? 'USD' : 'VOI'),
 									baseDecimals: selectedToken.decimals,
 									quoteDecimals: 6,
 									poolId: undefined
@@ -108,19 +100,9 @@
 					on:resolutionChange={(e) => handleChartResolutionChange(e.detail)}
 					on:chartTypeChange={(e) => handleChartTypeChange(e.detail)}
 					on:quoteChange={(e) => {
-						console.log('quoteChange event received in markets page:', e.detail);
 						currentQuoteCurrency = e.detail;
-						console.log('currentQuoteCurrency updated to:', currentQuoteCurrency);
 						if (selectedMarket) {
 							fetchPairChartData?.(selectedMarket, chartSettings.resolution, currentQuoteCurrency);
-						} else if (selectedToken!.id === 0) {
-							fetchVOIChartData(chartSettings.resolution, currentQuoteCurrency);
-						} else {
-							fetchTokenChartData(
-								selectedToken!.id,
-								chartSettings.resolution,
-								currentQuoteCurrency
-							);
 						}
 					}}
 				/>

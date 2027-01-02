@@ -14,6 +14,10 @@ export interface ChartSnapshot {
 	error: string;
 	show: boolean;
 }
+/** A token's own chart, with the quote its candles were loaded in (null before any have loaded). */
+export interface TokenChart extends ChartSnapshot {
+	quote: 'VOI' | 'USD' | null;
+}
 export interface ChartSelection extends ChartSnapshot {
 	tokenId: number | null;
 	market: ChartMarket | null;
@@ -39,12 +43,12 @@ export function pickMarket(state: ChartSelection, market: ChartMarket): ChartSel
 export function selectionForToken(state: ChartSelection, tokenId: number | null): ChartSelection {
 	return state.tokenId === tokenId ? state : resetChartSelection(tokenId);
 }
-export function visibleChart(selection: ChartSelection, token: ChartSnapshot) {
+export function visibleChart(selection: ChartSelection, token: TokenChart) {
 	return {
 		...(selection.market ? selection : token),
 		title: selection.market ? `${selection.market.pair} chart` : 'Market chart',
 		selectedMarket: selection.market,
-		selectedQuote: selection.market ? selection.quote : null,
+		selectedQuote: selection.market ? selection.quote : token.quote,
 		selectedTradingPairId: selection.market?.trading_pair_id ?? null
 	};
 }
@@ -66,6 +70,18 @@ export function applyChartResult(
 		loading: false,
 		error: result.error || 'No chart data available.',
 		show: previous.show || previous.data.length > 0
+	};
+}
+
+/** A token's candles arrived: new candles bring the requested quote; a failed or empty result keeps the shown candles and their quote. */
+export function applyTokenResult(
+	previous: TokenChart,
+	result: { data?: OHLCVData[]; volumes?: VolumeData[]; error: string },
+	quote: 'VOI' | 'USD'
+): TokenChart {
+	return {
+		...applyChartResult(previous, result),
+		quote: result.data?.length ? quote : previous.quote
 	};
 }
 

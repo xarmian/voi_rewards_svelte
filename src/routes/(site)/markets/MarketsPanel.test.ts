@@ -218,7 +218,14 @@ it('presses exactly the visible chart source and clears it on Back', async () =>
 		'$lib/markets/chartSelection'
 	);
 	const market = { ...row(), base_token_id: 0, quote_token_id: 2 };
-	const token = { data: [], volumes: [], loading: false, error: '', show: true };
+	const token = {
+		data: [],
+		volumes: [],
+		loading: false,
+		error: '',
+		show: true,
+		quote: null
+	};
 	const selected = pickMarket(resetChartSelection(0), market);
 	const view = visibleChart(selected, token);
 	expect(panel({ selectedTradingPairId: view.selectedTradingPairId })).toMatch(

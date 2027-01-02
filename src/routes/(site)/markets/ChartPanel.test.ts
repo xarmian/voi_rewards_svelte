@@ -26,8 +26,6 @@ function panel(props: Partial<ComponentProps<typeof ChartPanel>> = {}) {
 			},
 			handleChartResolutionChange: vi.fn(),
 			handleChartTypeChange: vi.fn(),
-			fetchVOIChartData: vi.fn(),
-			fetchTokenChartData: vi.fn(),
 			children: createRawSnippet(() => ({ render: () => '<p>Price fixture</p>' })),
 			...props
 		}

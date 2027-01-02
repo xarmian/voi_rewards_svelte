@@ -117,15 +117,6 @@ export function createVOITokenPair() {
 }
 
 /**
- * Determines if a token should use VOI price-history data or MIMIR OHLCV data.
- * VOI now uses MIMIR OHLCV data like other tokens.
- */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- callers pass the token; every token gets the same answer today
-export function shouldUseVOIData(token: string): boolean {
-	return false; // VOI now uses OHLCV from MIMIR like other tokens
-}
-
-/**
  * Gets the appropriate chart type for a token
  */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- callers pass the token; every token gets the same answer today
