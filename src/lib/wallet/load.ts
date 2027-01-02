@@ -16,6 +16,7 @@ import { deriveHoldingsRows } from './holdings';
 import { accountEligibility, heartbeatHealth } from './nodeHealth';
 
 export type LegacyAccount = Account & { contractId: number };
+type AccountRecord = Awaited<ReturnType<typeof requireAccountInfo>>;
 export type WalletSnapshot = {
 	owner: WalletAccount;
 	contracts: WalletContract[];
@@ -29,13 +30,15 @@ export type WalletSnapshot = {
 
 // These display details intentionally use LockVestComponent's existing reads and calculations.
 // The existing modals receive the same ContractDetails shape and microVOI units.
+// Pass `known`, the account record already read, to make no second account request.
 export async function readContract(
 	account: WalletAccount,
-	force: boolean
+	force: boolean,
+	known?: AccountRecord
 ): Promise<ContractDetails> {
 	// Get the application info using algodClient
 	const appInfo = await algodClient.getApplicationByID(account.contractId).do();
-	const accountInfo = await requireAccountInfo(account.address, { force });
+	const accountInfo = known ?? (await requireAccountInfo(account.address, { force }));
 	const currentBalance = Number(accountInfo.amount);
 
 	// Decode the global state
@@ -228,45 +231,63 @@ export async function loadWallet(
 		})
 	]);
 	if (!supply) throw new Error('Wallet network data unavailable');
+	// A contract page reads only its own contract.
+	const viewLocks =
+		pageAddress === ownerAddress
+			? (locks ?? [])
+			: (locks ?? []).filter((lock) => lock.contractAddress === pageAddress);
+	if (pageAddress !== ownerAddress && !viewLocks.length)
+		throw new Error('Contract account unavailable');
+	// Runs beside the account reads. Failures become values, so it cannot reject unhandled.
+	const valuation = (async () => {
+		await priceRequest;
+		const quote = get(voiPrice);
+		const price = !quote.error && quote.price > 0 ? quote.price : null;
+		return { price, tokens: await readTokens(pageAddress, price) };
+	})();
 	// The stake is algod's online stake.
 	const stake = supply['online-money'] / 1e6;
 	// Heartbeat staleness needs total online stake: algod's onlineMoney, already in the supply read.
 	const onlineStake = finite(supply['online-money']);
-	async function readAccount(address: string, contractId = 0): Promise<WalletAccount> {
-		const account = await bounded(requireAccountInfo(address, { force }));
-		const balance = Number(account.amount) / 1e6;
+	async function readAccount(
+		address: string,
+		contractId = 0
+	): Promise<{ account: WalletAccount; record: AccountRecord }> {
+		const record = await bounded(requireAccountInfo(address, { force }));
+		const balance = Number(record.amount) / 1e6;
 		if (!Number.isFinite(balance)) throw new Error('Account balance unavailable');
-		return {
+		const account: WalletAccount = {
 			address,
 			contractId,
 			balance,
-			minBalance: account.minBalance == null ? null : finite(Number(account.minBalance) / 1e6),
-			isParticipating: account.status === 'Online',
+			minBalance: record.minBalance == null ? null : finite(Number(record.minBalance) / 1e6),
+			isParticipating: record.status === 'Online',
 			round: supply!['current-round'],
-			voteLastValid: account.participation
-				? finite(Number(account.participation.voteLastValid))
+			voteLastValid: record.participation
+				? finite(Number(record.participation.voteLastValid))
 				: null,
 			health: {
 				// A contract's eligibility needs its program; it comes from readContract below.
-				eligibility: contractId ? null : accountEligibility(address, account, null),
+				eligibility: contractId ? null : accountEligibility(address, record, null),
 				heartbeat: heartbeatHealth({
-					round: account.round ?? supply!['current-round'],
-					lastProposed: account.lastProposed,
-					lastHeartbeat: account.lastHeartbeat,
-					amount: account.amount,
+					round: record.round ?? supply!['current-round'],
+					lastProposed: record.lastProposed,
+					lastHeartbeat: record.lastHeartbeat,
+					amount: record.amount,
 					onlineStake,
-					eligible: account.incentiveEligible === true
+					eligible: record.incentiveEligible === true
 				})
 			}
 		};
+		return { account, record };
 	}
-	const [owner, children] = await Promise.all([
+	const [{ account: owner }, children] = await Promise.all([
 		readAccount(ownerAddress),
-		Promise.all((locks ?? []).map((lock) => readAccount(lock.contractAddress, lock.contractId)))
+		Promise.all(viewLocks.map((lock) => readAccount(lock.contractAddress, lock.contractId)))
 	]);
 	const contracts = await Promise.all(
-		children.map(async (account): Promise<WalletContract> => {
-			const details = await bounded(readContract(account, force)).catch(() => null);
+		children.map(async ({ account, record }): Promise<WalletContract> => {
+			const details = await bounded(readContract(account, force, record)).catch(() => null);
 			return {
 				...account,
 				health: { heartbeat: null, ...account.health, eligibility: details?.eligibility ?? null },
@@ -274,23 +295,14 @@ export async function loadWallet(
 			};
 		})
 	);
-	const viewOwner = pageAddress === ownerAddress ? owner : null;
-	const viewContracts =
-		pageAddress === ownerAddress
-			? contracts
-			: contracts.filter((contract) => contract.address === pageAddress);
-	if (!viewOwner && !viewContracts.length) throw new Error('Contract account unavailable');
-	await priceRequest;
-	const quote = get(voiPrice);
-	const price = !quote.error && quote.price > 0 ? quote.price : null;
-	const tokens = await readTokens(pageAddress, price);
+	const { price, tokens } = await valuation;
 	return {
 		owner,
 		contracts,
 		contractSet: locks === null ? 'unavailable' : 'ready',
 		primary: legacy(owner, stake),
 		children: children
-			.map((account) => legacy(account, stake))
+			.map(({ account }) => legacy(account, stake))
 			.sort((a, b) => b.balance - a.balance),
 		tokens,
 		price,

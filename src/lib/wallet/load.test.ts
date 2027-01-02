@@ -333,3 +333,49 @@ describe('node health reads', () => {
 			expect(String(url)).not.toContain('walletDetails');
 	});
 });
+
+describe('contract reads', () => {
+	it('reads a contract account once on a forced refresh, so its row and details agree', async () => {
+		let amount = 5e9;
+		mocks.locks.mockResolvedValue([{ contractAddress: 'ESCROW', contractId: 7 }]);
+		mocks.account.mockReset().mockImplementation(async (address: string) => ({
+			amount: address === 'ESCROW' ? (amount += 1e9) : 1e9,
+			status: 'Online',
+			round: 100,
+			minBalance: 100000
+		}));
+		const [contract] = (await loadWallet('OWNER', 'OWNER', true)).contracts;
+		expect(contract.details!.balance / 1e6).toBe(contract.balance);
+		expect(mocks.account.mock.calls.filter(([address]) => address === 'ESCROW')).toHaveLength(1);
+	});
+
+	it('reads only the contract shown on a contract page', async () => {
+		mocks.locks.mockResolvedValue(
+			[1, 2, 3].map((n) => ({ contractAddress: `CONTRACT${n}`, contractId: n }))
+		);
+		mocks.account.mockClear();
+		const data = await loadWallet('OWNER', 'CONTRACT2');
+		expect(new Set(mocks.account.mock.calls.map(([address]) => address))).toEqual(
+			new Set(['OWNER', 'CONTRACT2'])
+		);
+		expect(mocks.app).toHaveBeenCalledTimes(1);
+		expect(data.contracts.map((contract) => contract.address)).toEqual(['CONTRACT2']);
+	});
+
+	it('values tokens while a contract application read is still pending', async () => {
+		mocks.locks.mockResolvedValue([{ contractAddress: 'ESCROW', contractId: 7 }]);
+		mocks.tokens.mockClear();
+		let release!: (app: unknown) => void;
+		mocks.app.mockReturnValue(new Promise((resolve) => (release = resolve)));
+		const load = loadWallet('OWNER', 'OWNER');
+		try {
+			await vi.waitFor(() => expect(mocks.app).toHaveBeenCalledTimes(1));
+			await vi.waitFor(() => expect(mocks.tokens).toHaveBeenCalledTimes(1));
+		} finally {
+			release({ params: { globalState: [], approvalProgram: new Uint8Array([1]) } });
+		}
+		const data = await load;
+		expect(data.tokens.state).toBe('ready');
+		expect(data.contracts[0].details).not.toBeNull();
+	});
+});
