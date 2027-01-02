@@ -260,48 +260,65 @@ describe('pending send tracker', () => {
 		}
 	);
 
-	it.each(['rejected', 'confirmed'] as const)(
-		'settles a resumed poll as %s even after the send signal aborts',
-		async (status) => {
-			const onChange = vi.fn();
-			const active = tracker(onChange);
-			const lookup = Promise.withResolvers<{ 'confirmed-round'?: number }>();
-			vi.mocked(deps.pendingInfo).mockReturnValue(lookup.promise);
-			const controller = new AbortController();
-			const onOutcome = vi.fn();
-			const hooks = createOutcomeHandler({
-				tracker: active,
-				record: () => record(),
-				signal: controller.signal,
-				onOutcome
-			});
-			hooks.beforeSend({ status: 'pending', ...groupInfoForRecord() }, 0);
-			active.resume();
-			await vi.advanceTimersByTimeAsync(0);
-			expect(active.entries()[0].status).toBe('pending');
-			expect(deps.pendingInfo).toHaveBeenCalledOnce();
-			onChange.mockClear();
-			controller.abort();
-			hooks.onOutcome(
-				status === 'confirmed'
-					? { status, txIds: record().txIds, confirmedRound: 5 }
-					: { status, txIds: record().txIds, error: 'refused' },
-				0
-			);
-			const expected =
-				status === 'confirmed' ? [{ record: record(), status, confirmedRound: 5 }] : [];
-			expect(active.entries()).toEqual(expected);
-			expect(loadPending('sender', storage)).toEqual([]);
-			expect(onChange).toHaveBeenCalledExactlyOnceWith(expected);
-			expect(onOutcome).not.toHaveBeenCalled();
-			lookup.resolve({ 'confirmed-round': 99 });
-			await vi.advanceTimersByTimeAsync(10);
-			expect(active.entries()).toEqual(expected);
-			expect(loadPending('sender', storage)).toEqual([]);
-			expect(onChange).toHaveBeenCalledOnce();
-			expect(deps.pendingInfo).toHaveBeenCalledOnce();
-		}
-	);
+	it('settles a resumed poll as rejected even after the send signal aborts', async () => {
+		const onChange = vi.fn();
+		const active = tracker(onChange);
+		const lookup = Promise.withResolvers<{ 'confirmed-round'?: number }>();
+		vi.mocked(deps.pendingInfo).mockReturnValue(lookup.promise);
+		const controller = new AbortController();
+		const onOutcome = vi.fn();
+		const hooks = createOutcomeHandler({
+			tracker: active,
+			record: () => record(),
+			signal: controller.signal,
+			onOutcome
+		});
+		hooks.beforeSend({ status: 'pending', ...groupInfoForRecord() }, 0);
+		active.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(active.entries()[0].status).toBe('pending');
+		expect(deps.pendingInfo).toHaveBeenCalledOnce();
+		onChange.mockClear();
+		controller.abort();
+		hooks.onOutcome({ status: 'rejected', txIds: record().txIds, error: 'refused' }, 0);
+		expect(active.entries()).toEqual([]);
+		expect(loadPending('sender', storage)).toEqual([]);
+		expect(onChange).toHaveBeenCalledExactlyOnceWith([]);
+		expect(onOutcome).not.toHaveBeenCalled();
+		lookup.resolve({ 'confirmed-round': 99 });
+		await vi.advanceTimersByTimeAsync(10);
+		expect(active.entries()).toEqual([]);
+		expect(loadPending('sender', storage)).toEqual([]);
+		expect(onChange).toHaveBeenCalledOnce();
+		expect(deps.pendingInfo).toHaveBeenCalledOnce();
+	});
+
+	it('shows a send confirmed after the dialog closed when it is reopened', async () => {
+		const closed = tracker();
+		const controller = new AbortController();
+		const onOutcome = vi.fn();
+		const hooks = createOutcomeHandler({
+			tracker: closed,
+			record: () => record(),
+			signal: controller.signal,
+			onOutcome
+		});
+		hooks.beforeSend({ status: 'pending', ...groupInfoForRecord() }, 0);
+		controller.abort();
+		closed.stop();
+		hooks.onOutcome({ status: 'confirmed', txIds: record().txIds, confirmedRound: 5 }, 0);
+		expect(loadPending('sender', storage)).toEqual([record()]);
+		expect(onOutcome).not.toHaveBeenCalled();
+
+		vi.mocked(deps.pendingInfo).mockResolvedValue({ 'confirmed-round': 5 });
+		const reopened = tracker();
+		reopened.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(reopened.entries()).toEqual([
+			{ record: record(), status: 'confirmed', confirmedRound: 5 }
+		]);
+		expect(storage.getItem(key())).toBeNull();
+	});
 
 	function groupInfoForRecord() {
 		const { txIds, firstTxId, lastValid } = record();

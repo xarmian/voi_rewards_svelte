@@ -224,7 +224,7 @@ export function createPendingTracker({
 }
 
 // Capture the tracker and display data for both hooks before starting the send.
-// Persist before submission and handle late outcomes even after the modal closes.
+// Persist before submission, and if the modal has closed, keep a confirmed record for the next open to show.
 export function createOutcomeHandler({
 	tracker,
 	record,
@@ -244,6 +244,7 @@ export function createOutcomeHandler({
 			tracker.persist(record(pending, index));
 		},
 		onOutcome(outcome, index) {
+			if (outcome.status === 'confirmed' && signal.aborted) return;
 			if (outcome.status === 'pending') void tracker.add(record(outcome, index));
 			// groupInfo sets firstTxId to txIds[0].
 			else if (outcome.status === 'confirmed')
