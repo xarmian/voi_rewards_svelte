@@ -327,6 +327,23 @@ describe('pending send tracker', () => {
 		]);
 	});
 
+	it('shows a refusal that arrives after the window was reopened', async () => {
+		const closed = tracker();
+		closed.persist(record());
+		closed.stop();
+		const reopened = tracker();
+		reopened.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(reopened.entries().map((entry) => entry.status)).toEqual(['pending']);
+		closed.refuse('tx-a');
+		await vi.advanceTimersByTimeAsync(10);
+		expect(reopened.entries()).toEqual([{ record: record(), status: 'rejected' }]);
+		expect(loadPending('sender', storage)).toEqual([]);
+		const polls = vi.mocked(deps.pendingInfo).mock.calls.length;
+		await vi.advanceTimersByTimeAsync(10);
+		expect(deps.pendingInfo).toHaveBeenCalledTimes(polls);
+	});
+
 	it('shows a refusal that arrived while closed in the next window only', () => {
 		const active = tracker();
 		active.persist(record());
@@ -512,13 +529,14 @@ describe('pending send tracker', () => {
 		expect(active.entries()).toEqual([{ record: expected, status: 'pending' }]);
 	});
 
-	it('forwards the same deps including algodRound and indexerHasBlock to trackPending', async () => {
+	it('forwards every dependency to trackPending', async () => {
 		const spy = vi.spyOn(sendAndConfirmModule, 'trackPending');
 		try {
 			const active = tracker();
 			const result = active.add(record());
 			await vi.advanceTimersByTimeAsync(0);
-			expect(spy.mock.calls[0][1]).toBe(deps);
+			expect(spy.mock.calls[0][1].indexerSearch).toBe(deps.indexerSearch);
+			expect(deps.pendingInfo).toHaveBeenCalledWith('tx-a');
 			expect(spy.mock.calls[0][1].algodRound).toBe(deps.algodRound);
 			expect(spy.mock.calls[0][1].indexerHasBlock).toBe(deps.indexerHasBlock);
 			expect(deps.algodRound).toHaveBeenCalled();

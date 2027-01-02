@@ -164,6 +164,20 @@ export function createPendingTracker({
 		item.tracking = undefined;
 	}
 
+	function refuse(firstTxId: string) {
+		const item = items.get(firstTxId);
+		// The network has this payment, so a refused second copy of it changes nothing.
+		if (item?.entry.status === 'confirmed') return;
+		if (item) {
+			stopPolling(item);
+			item.entry = { record: item.entry.record, status: 'rejected' };
+			onChange(entries());
+		}
+		// A running tracker with this entry has a window open that now shows the refusal.
+		if (item && running) removePending(wallet, firstTxId, storage);
+		else markRefused(wallet, firstTxId, storage);
+	}
+
 	function start(item: Item): Promise<TrackedOutcome> {
 		const { entry } = item;
 		const pending = pendingOutcome(entry.record);
@@ -186,7 +200,22 @@ export function createPendingTracker({
 		if (item.tracking) return item.tracking;
 		const controller = new AbortController();
 		item.controller = controller;
-		item.tracking = trackPending(pending, deps, { intervalMs, signal: controller.signal })
+		const polled: TrackingDependencies = {
+			...deps,
+			pendingInfo(txId) {
+				// The window that sent this can learn of a refusal after this one opened. It leaves the
+				// answer in the saved record.
+				const { firstTxId } = entry.record;
+				if (
+					loadPending(wallet, storage).some(
+						(saved) => saved.firstTxId === firstTxId && saved.refused
+					)
+				)
+					refuse(firstTxId);
+				return deps.pendingInfo(txId);
+			}
+		};
+		item.tracking = trackPending(pending, polled, { intervalMs, signal: controller.signal })
 			.then((outcome) => {
 				// A stopped poll may finish after resume has already started a replacement.
 				if (controller.signal.aborted || item.controller !== controller) return pending;
@@ -227,19 +256,7 @@ export function createPendingTracker({
 			else item.entry = { record: item.entry.record, ...outcome };
 			onChange(entries());
 		},
-		refuse(firstTxId) {
-			const item = items.get(firstTxId);
-			// The network has this payment, so a refused second copy of it changes nothing.
-			if (item?.entry.status === 'confirmed') return;
-			if (item) {
-				stopPolling(item);
-				item.entry = { record: item.entry.record, status: 'rejected' };
-				onChange(entries());
-			}
-			// A running tracker with this entry has a window open that now shows the refusal.
-			if (item && running) removePending(wallet, firstTxId, storage);
-			else markRefused(wallet, firstTxId, storage);
-		},
+		refuse,
 		async add(record) {
 			addPending(record, storage);
 			let item = items.get(record.firstTxId);
